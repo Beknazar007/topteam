@@ -175,19 +175,25 @@ function BlocksBoard() {
                         {r.partner_name ? (
                           // Пара — в две строки, чтобы на телефоне были видны оба имени
                           <div className="font-bold leading-tight" aria-label={pairLabel(r)}>
-                            <span className="block truncate">{r.display_name} +</span>
-                            <span className="block truncate">{r.partner_name}</span>
+                            <span className="block break-words">{r.display_name} +</span>
+                            <span className="block break-words">{r.partner_name}</span>
                           </div>
                         ) : (
-                          <div className="truncate font-bold">{pairLabel(r)}</div>
+                          <div className="break-words font-bold leading-tight">{pairLabel(r)}</div>
                         )}
                         {r.is_pr && !wod.paired && <div className="text-[12px] font-bold text-gold">🏆 Личный рекорд</div>}
                       </div>
                     </Link>
-                    <div className="shrink-0 text-right">
-                      <div className="num text-lg font-black">{formatScore(wod.score_type, r.score, r.capped)}</div>
+                    {/* Результат не шире 40% строки и переносится («CAP · 123 / повт.»), чтобы имя читалось целиком */}
+                    <div className="max-w-[40%] shrink-0 text-right">
+                      <div className="num break-words text-lg font-black leading-tight">
+                        {formatScore(wod.score_type, r.score, r.capped)}
+                      </div>
                       {iAmPartner && (
-                        <button onClick={() => unlink(r)} className="min-h-[32px] text-[13px] font-bold text-muted underline">
+                        <button
+                          onClick={() => unlink(r)}
+                          className="mt-1 min-h-[48px] rounded-xl border border-line px-3 text-[13px] font-bold text-muted"
+                        >
                           Отвязаться
                         </button>
                       )}

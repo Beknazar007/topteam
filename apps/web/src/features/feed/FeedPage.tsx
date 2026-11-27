@@ -122,9 +122,21 @@ function FeedCard({ item, fired: firedInit, myId }: { item: FeedItem; fired: boo
           <Avatar name={name} url={item.profiles?.avatar_url} size={38} />
         </Link>
         <div className="min-w-0 flex-1">
-          <Link to={own ? '/profile' : `/athlete/${item.user_id}`} className="block truncate font-bold">
-            {pairName ?? name}
-          </Link>
+          {pairName ? (
+            // Пара — в две строки, как на доске: на 390px иначе обрезается имя напарника
+            <Link
+              to={own ? '/profile' : `/athlete/${item.user_id}`}
+              aria-label={pairName}
+              className="block font-bold leading-tight"
+            >
+              <span className="block break-words">{name} +</span>
+              <span className="block break-words">{String(p.partner_name)}</span>
+            </Link>
+          ) : (
+            <Link to={own ? '/profile' : `/athlete/${item.user_id}`} className="block truncate font-bold">
+              {name}
+            </Link>
+          )}
           <div className="text-[12px] text-muted">{timeAgo(item.created_at)}</div>
         </div>
       </div>
