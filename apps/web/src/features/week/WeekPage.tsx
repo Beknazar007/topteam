@@ -7,10 +7,12 @@ import { Spinner } from '../../components/ui/Spinner';
 import { formatTime } from '../../lib/format';
 import { useMe } from '../../lib/me';
 import { errorText, supabase } from '../../lib/supabase';
+import { PairedToggle } from '../wod/NewWodPage';
 import {
   addDays,
   bishkekToday,
   formatDay,
+  isLoggable,
   KIND_LABEL,
   KINDS,
   useWeekWods,
@@ -152,6 +154,7 @@ export function WeekPage() {
                   <button onClick={() => setEditing(b)} className="min-w-0 flex-1 text-left">
                     <div className={`text-[11px] font-black uppercase tracking-wider ${KIND_COLOR[b.kind]}`}>
                       {KIND_LABEL[b.kind]}
+                      {b.paired && <span className="ml-1.5 normal-case tracking-normal text-text">🤝 В парах</span>}
                     </div>
                     <div className="truncate font-bold">{b.title}</div>
                   </button>
@@ -212,6 +215,7 @@ function EditBlock({ wod, onDone }: { wod: Wod; onDone: () => void }) {
   const [description, setDescription] = useState(wod.description);
   const [note, setNote] = useState(wod.coach_note ?? '');
   const [capMin, setCapMin] = useState(wod.time_cap_sec ? String(wod.time_cap_sec / 60) : '');
+  const [paired, setPaired] = useState(wod.paired);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const capSec = capMin.trim() ? Math.round(Number(capMin.replace(',', '.')) * 60) : null;
@@ -225,6 +229,8 @@ function EditBlock({ wod, onDone }: { wod: Wod; onDone: () => void }) {
       p_coach_note: note,
       p_time_cap_sec: capSec,
       p_kind: kind,
+      // В разминке/заминке пар нет; при результатах в блоке сервер ответит paired_locked (AC-2)
+      p_paired: paired && isLoggable({ kind }),
     });
     setBusy(false);
     if (e) return setError(errorText(e));
@@ -253,6 +259,7 @@ function EditBlock({ wod, onDone }: { wod: Wod; onDone: () => void }) {
         ))}
       </div>
       <input className={input} maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+      {isLoggable({ kind }) && <PairedToggle checked={paired} onChange={setPaired} />}
       <textarea
         className={`${input} min-h-[120px]`}
         maxLength={2000}
