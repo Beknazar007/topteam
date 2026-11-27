@@ -3,7 +3,7 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "developer",
+  "next": "verifier",
   "waiting_for": null,
   "review_iteration": 1,
   "verify_attempt": {
@@ -100,6 +100,12 @@
       "at": "2026-11-27T22:05+06:00",
       "result": "подтверждено: tests/team-results 26 passed / 4 failed, весь набор 39 → 35 passed / 4 failed (те же); 3 бага воспроизводятся (лента обрезает напарника; колонка результата сжимает имя на доске, в т.ч. в обычных блоках; «Отвязаться» на доске 32px); стенд чистый; поправки к отчёту: название outsider-теста про invalid_partner (проверено в AC-12)",
       "next": "developer (исправить 3 бага UI, затем verifier, reviewer, qa)"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-11-27T22:20+06:00",
+      "result": "исправлены 3 бага UI qa: лента — пара в две строки (FeedPage), доска — колонка результата ≤40% с переносом, имена без truncate (LeaderboardPage), «Отвязаться» на доске — кнопка 48px; e2e 39/39 passed, tests/team-results 30/30; db 0 FAIL, lint ok, vitest 32 passed, build ok; 390px без гориз. скролла; самопроверка проход 1 — все ✓",
+      "next": "verifier (режим developer, попытка 1)"
     }
   ]
 }
