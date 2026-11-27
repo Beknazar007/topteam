@@ -3,7 +3,7 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "developer",
+  "next": "verifier",
   "waiting_for": null,
   "review_iteration": 0,
   "verify_attempt": {
@@ -20,7 +20,26 @@
     "user_guide": [],
     "scenario": null,
     "videos": null,
-    "verify": null
+    "verify": null,
+    "code": [
+      "supabase/migrations/20261127000012_team_results.sql",
+      "supabase/tests/db.test.mjs",
+      "apps/web/src/lib/pair.ts",
+      "apps/web/src/lib/pair.test.ts",
+      "apps/web/src/lib/wod.ts",
+      "apps/web/src/lib/social.ts",
+      "apps/web/src/lib/stats.ts",
+      "apps/web/src/lib/supabase.ts",
+      "apps/web/src/features/wod/NewWodPage.tsx",
+      "apps/web/src/features/week/WeekPage.tsx",
+      "apps/web/src/features/today/TodayPage.tsx",
+      "apps/web/src/features/wod/ResultSheet.tsx",
+      "apps/web/src/features/wod/Celebration.tsx",
+      "apps/web/src/features/leaderboard/LeaderboardPage.tsx",
+      "apps/web/src/features/feed/FeedPage.tsx",
+      "apps/web/src/features/profile/ProfileView.tsx",
+      "apps/web/src/features/profile/StatsPage.tsx"
+    ]
   },
   "history": [
     {
@@ -40,6 +59,12 @@
       "at": "2026-11-27T21:00+06:00",
       "result": "план: миграция 20261127000012_team_results (wods.paired, results.partner_id/logged_by, вью с category), RPC log_result/unlink_pair_result/pair_candidates/delete_result, 19 групп тестов БД; объём L",
       "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-11-27T21:20+06:00",
+      "result": "шаги 1–9 плана: миграция 20261127000012_team_results (apply/revert_result_game, log_result+p_partner, unlink_pair_result, pair_candidates, delete_result/daily_podium/athlete_points по парам), +111 проверок БД (222 OK, 0 FAIL), фронтенд (lib/pair.ts, 9 экранов), vitest 32 passed, lint/build ok, 390px без гориз. скролла; самопроверка проход 1 — все ✓",
+      "next": "verifier (режим developer, попытка 1)"
     }
   ]
 }
