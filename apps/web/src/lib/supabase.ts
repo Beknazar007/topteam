@@ -31,6 +31,11 @@ export function errorText(e: unknown): string {
     invalid_invite_code: 'Неверный код зала',
     not_authenticated: 'Нужно войти заново',
     forbidden: 'Недостаточно прав',
+    // раньше already_logged: поиск идёт по вхождению подстроки
+    partner_already_logged: 'Напарник уже записан в этом блоке — выберите другого напарника',
+    invalid_partner: 'Этого напарника выбрать нельзя',
+    paired_locked: 'В блоке уже есть результаты — режим «В парах» менять нельзя',
+    invalid_paired: 'Разминку и заминку нельзя сделать парной',
     invalid_date: 'Неверная дата',
     already_logged: 'Ты уже записал результат этого WOD',
     wod_closed: 'Запись закрыта: WOD старше 3 дней',
@@ -44,6 +49,8 @@ export function errorText(e: unknown): string {
     cannot_change_own_role: 'Свою роль менять нельзя',
     not_loggable: 'В этот блок результат не записывается',
     invalid_kind: 'Неверный тип блока',
+    // после wod_not_found: поиск идёт по вхождению подстроки
+    not_found: 'Не найдено',
   };
   for (const [k, v] of Object.entries(map)) if (msg.includes(k)) return v;
   return 'Что-то пошло не так. Попробуй ещё раз.';
