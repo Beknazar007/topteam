@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { Segmented } from '../../components/ui/Segmented';
 import { encodeRoundsReps, formatTime } from '../../lib/format';
 import { useMe, type Scale } from '../../lib/me';
+import { filterCandidates, pairErrorText, usePairCandidates, type PairCandidate } from '../../lib/pair';
 import { errorText, supabase } from '../../lib/supabase';
 import { FORMAT_LABEL, type LogResponse, type Wod } from '../../lib/wod';
 
@@ -24,6 +26,10 @@ export function ResultForm({ wod, onDone }: { wod: Wod; onDone: (r: LogResponse)
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Парный блок: напарник (null — «Без напарника», нечётное число людей в группе) и экран выбора
+  const [partner, setPartner] = useState<PairCandidate | null>(null);
+  const [picking, setPicking] = useState(false);
+  const candidates = usePairCandidates(wod.id, wod.paired);
 
   const score = (() => {
     switch (wod.score_type) {
@@ -55,15 +61,24 @@ export function ResultForm({ wod, onDone }: { wod: Wod; onDone: (r: LogResponse)
       p_capped: capped,
       p_rpe: rpe,
       p_note: note.trim() || null,
+      p_partner: wod.paired ? (partner?.user_id ?? null) : null,
     });
     setBusy(false);
-    if (e) return setError(errorText(e));
+    if (e) {
+      // Напарника успел записать кто-то другой: показать имя и обновить список (AC-11)
+      const pairErr = pairErrorText(e.message, partner?.display_name);
+      if (pairErr) void candidates.refetch();
+      return setError(pairErr ?? errorText(e));
+    }
     // Обновить всё, что зависит от результата
     void qc.invalidateQueries({ queryKey: ['me'] });
     void qc.invalidateQueries({ queryKey: ['wod-results'] });
     void qc.invalidateQueries({ queryKey: ['prs'] });
     void qc.invalidateQueries({ queryKey: ['leaderboard'] });
     void qc.invalidateQueries({ queryKey: ['feed'] });
+    void qc.invalidateQueries({ queryKey: ['pair-candidates'] });
+    void qc.invalidateQueries({ queryKey: ['athlete'] });
+    void qc.invalidateQueries({ queryKey: ['mylog'] });
     if ('vibrate' in navigator) navigator.vibrate?.(30);
     onDone(data as LogResponse);
   };
@@ -81,6 +96,21 @@ export function ResultForm({ wod, onDone }: { wod: Wod; onDone: (r: LogResponse)
     </label>
   );
 
+  if (picking)
+    return (
+      <PartnerPicker
+        list={candidates.data}
+        loading={candidates.isLoading}
+        selected={partner?.user_id ?? null}
+        onPick={(c) => {
+          setPartner(c);
+          setError(null);
+          setPicking(false);
+        }}
+        onBack={() => setPicking(false)}
+      />
+    );
+
   return (
     <>
       <div className="mb-3">
@@ -88,8 +118,29 @@ export function ResultForm({ wod, onDone }: { wod: Wod; onDone: (r: LogResponse)
         <div className="text-sm text-muted">
           {FORMAT_LABEL[wod.format]}
           {wod.time_cap_sec ? ` · кап ${formatTime(wod.time_cap_sec)}` : ''}
+          {wod.paired ? ' · 🤝 В парах' : ''}
         </div>
       </div>
+
+      {wod.paired && (
+        <div className="mb-3">
+          <div className="mb-1.5 text-sm font-bold">Напарник</div>
+          <button
+            type="button"
+            onClick={() => setPicking(true)}
+            className="flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-line bg-surface2 px-4 py-2 text-left"
+          >
+            {partner ? (
+              <Avatar name={partner.display_name} url={partner.avatar_url} size={32} />
+            ) : (
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface text-lg">🤝</span>
+            )}
+            <span className="min-w-0 flex-1 truncate font-extrabold">{partner ? partner.display_name : 'Без напарника'}</span>
+            <span className="shrink-0 text-sm font-bold text-accent">Выбрать</span>
+          </button>
+          <p className="mt-1 text-[12px] text-muted">Один общий результат на двоих — напарнику вводить ничего не нужно.</p>
+        </div>
+      )}
 
       <Segmented
         value={scale}
@@ -153,6 +204,70 @@ export function ResultForm({ wod, onDone }: { wod: Wod; onDone: (r: LogResponse)
         {busy ? 'Сохраняем…' : 'Сохранить'}
       </Button>
       {error && <p className="mt-3 text-center text-sm font-semibold text-accent">{error}</p>}
+    </>
+  );
+}
+
+/** Выбор напарника: участники зала (кроме меня); уже записанные — неактивны (AC-5, AC-6). */
+function PartnerPicker({
+  list,
+  loading,
+  selected,
+  onPick,
+  onBack,
+}: {
+  list: PairCandidate[] | undefined;
+  loading: boolean;
+  selected: string | null;
+  onPick: (c: PairCandidate | null) => void;
+  onBack: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const shown = filterCandidates(list ?? [], query);
+  const row = 'flex min-h-[52px] w-full min-w-0 items-center gap-3 rounded-2xl px-3 py-2 text-left';
+
+  return (
+    <>
+      <div className="mb-3 flex items-center justify-between">
+        <button type="button" onClick={onBack} className="text-sm font-bold text-muted">
+          ← Назад
+        </button>
+        <div className="text-[18px] font-black">Напарник</div>
+        <span className="w-12" />
+      </div>
+      <input
+        className="mb-3 w-full rounded-2xl border border-line bg-surface2 px-4 py-3 text-base font-semibold outline-none focus:border-accent"
+        placeholder="Поиск по имени"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {/* grid-cols-1 = minmax(0, 1fr): длинное имя обрезается, а не растягивает шторку вбок */}
+      <div className="grid grid-cols-1 gap-1.5">
+        <button type="button" onClick={() => onPick(null)} className={`${row} ${selected === null ? 'bg-accent/15' : 'bg-surface2'}`}>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-lg">🤝</span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-extrabold">Без напарника</span>
+            <span className="block text-[12px] text-muted">если в группе нечётное число людей</span>
+          </span>
+        </button>
+        {loading && <div className="py-4 text-center text-sm text-muted">Загружаем участников…</div>}
+        {shown.map((c) => (
+          <button
+            key={c.user_id}
+            type="button"
+            disabled={c.logged}
+            onClick={() => onPick(c)}
+            className={`${row} ${selected === c.user_id ? 'bg-accent/15' : 'bg-surface2'} disabled:opacity-50`}
+          >
+            <Avatar name={c.display_name} url={c.avatar_url} size={36} />
+            <span className="min-w-0 flex-1 truncate font-bold">{c.display_name}</span>
+            {c.logged && <span className="shrink-0 text-[12px] font-semibold text-muted">уже записан</span>}
+          </button>
+        ))}
+        {!loading && list && shown.length === 0 && (
+          <div className="py-4 text-center text-sm text-muted">{query ? 'Никого не нашли' : 'В зале пока нет других участников'}</div>
+        )}
+      </div>
     </>
   );
 }

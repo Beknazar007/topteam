@@ -355,6 +355,7 @@ function Journal({ log }: { log: LogEntry[] }) {
                         <div className="text-[12px] text-muted">
                           {KIND_LABEL[r.wods!.kind]} · {r.scale} · в {bishkekTimeOf(r.created_at)}
                           {late ? ` (${dayMonth(bishkekDateOf(r.created_at))})` : ''}
+                          {r.partner?.display_name ? ` · 🤝 в паре с ${r.partner.display_name}` : ''}
                         </div>
                       </div>
                       <div className="num shrink-0 text-right font-black">

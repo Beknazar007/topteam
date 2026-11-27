@@ -7,6 +7,7 @@ import { Segmented } from '../../components/ui/Segmented';
 import { Spinner } from '../../components/ui/Spinner';
 import { formatScore } from '../../lib/format';
 import { useMe, type Scale } from '../../lib/me';
+import { filterBoard, pairLabel, type CategoryFilter } from '../../lib/pair';
 import { rankRows } from '../../lib/rank';
 import { useLeaderboard, type BoardRow } from '../../lib/social';
 import { errorText, supabase } from '../../lib/supabase';
@@ -44,32 +45,46 @@ function BlocksBoard() {
   const [wodId, setWodId] = useState<string | null>(null);
   const wod = past.find((w) => w.id === wodId) ?? past[0];
   const [scale, setScale] = useState<Scale>(me.data?.profile.default_scale ?? 'RX');
-  const [sex, setSex] = useState<'all' | 'm' | 'f'>('all');
+  const [sex, setSex] = useState<CategoryFilter>('all');
   const board = useLeaderboard(wod?.id);
   const coach = me.data?.role === 'coach' || me.data?.role === 'owner';
   const myId = me.data?.profile.id;
+  // «Смешанные» есть только у парных блоков (AC-19); при переходе к обычному блоку — «Все»
+  const cat: CategoryFilter = !wod?.paired && sex === 'x' ? 'all' : sex;
 
   const rows = useMemo(() => {
     if (!wod || !board.data) return [];
-    const filtered = board.data.filter((r) => r.scale === scale && (sex === 'all' || r.sex === sex));
-    return rankRows(filtered, wod.score_type);
-  }, [board.data, wod, scale, sex]);
+    // В обычном блоке category = пол, в парном — пол пары (m / f / x)
+    return rankRows(filterBoard(board.data, scale, cat), wod.score_type);
+  }, [board.data, wod, scale, cat]);
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
     for (const r of board.data ?? []) c[r.scale] = (c[r.scale] ?? 0) + 1;
     return c;
   }, [board.data]);
 
+  const refresh = () => {
+    for (const k of ['leaderboard', 'wod-results', 'me', 'prs', 'feed', 'athlete', 'mylog', 'pair-candidates'])
+      void qc.invalidateQueries({ queryKey: [k] });
+  };
   const remove = async (r: BoardRow) => {
     const own = r.user_id === myId;
-    const msg = own
-      ? 'Удалить свой результат? XP за него снимется, и ты сможешь записать заново.'
-      : `Удалить результат ${r.display_name}? XP за него снимется.`;
+    const msg = r.partner_id
+      ? 'Удалить общий результат? У обоих снимется XP.'
+      : own
+        ? 'Удалить свой результат? XP за него снимется, и ты сможешь записать заново.'
+        : `Удалить результат ${r.display_name}? XP за него снимется.`;
     if (!confirm(msg)) return;
     const { error } = await supabase.rpc('delete_result', { p_result: r.result_id });
     if (error) return alert(errorText(error));
-    for (const k of ['leaderboard', 'wod-results', 'me', 'prs', 'feed', 'athlete'])
-      void qc.invalidateQueries({ queryKey: [k] });
+    refresh();
+  };
+  // Напарник убирает общий результат у себя; у записавшего он остаётся (AC-15, AC-16)
+  const unlink = async (r: BoardRow) => {
+    if (!r.partner_result_id || !confirm('Убрать этот результат у себя?')) return;
+    const { error } = await supabase.rpc('unlink_pair_result', { p_result: r.partner_result_id });
+    if (error) return alert(errorText(error));
+    refresh();
   };
 
   return (
@@ -111,12 +126,13 @@ function BlocksBoard() {
           />
           <div className="mt-2">
             <Segmented
-              value={sex}
+              value={cat}
               onChange={setSex}
               options={[
                 { value: 'all', label: 'Все' },
                 { value: 'm', label: 'Мужчины' },
                 { value: 'f', label: 'Женщины' },
+                ...(wod.paired ? [{ value: 'x' as const, label: 'Смешанные' }] : []),
               ]}
             />
           </div>
@@ -129,34 +145,61 @@ function BlocksBoard() {
                 Запиши результат первым — и займи 1-е место.
               </EmptyState>
             ) : (
-              rows.map((r) => (
-                <div
-                  key={r.result_id}
-                  className={`mb-2 flex items-center gap-3 rounded-2xl border px-3 py-2.5 ${
-                    r.user_id === myId ? 'border-accent/60 bg-accent/10' : 'border-line bg-surface'
-                  }`}
-                >
-                  <div className="num w-7 text-center text-lg font-black">{MEDAL[r.place] || r.place}</div>
-                  <Link
-                    to={r.user_id === myId ? '/profile' : `/athlete/${r.user_id}`}
-                    className="flex min-w-0 flex-1 items-center gap-2.5"
+              rows.map((r) => {
+                const mineRow = r.user_id === myId || (r.partner_id !== null && r.partner_id === myId);
+                const iAmPartner = r.partner_id !== null && r.partner_id === myId && Boolean(r.partner_result_id);
+                return (
+                  <div
+                    key={r.result_id}
+                    className={`mb-2 flex items-center gap-3 rounded-2xl border px-3 py-2.5 ${
+                      mineRow ? 'border-accent/60 bg-accent/10' : 'border-line bg-surface'
+                    }`}
                   >
-                    <Avatar name={r.display_name} url={r.avatar_url} size={36} />
-                    <div className="min-w-0">
-                      <div className="truncate font-bold">{r.display_name}</div>
-                      {r.is_pr && <div className="text-[12px] font-bold text-gold">🏆 Личный рекорд</div>}
+                    <div className="num w-7 shrink-0 text-center text-lg font-black">{MEDAL[r.place] || r.place}</div>
+                    <Link
+                      to={r.user_id === myId ? '/profile' : `/athlete/${r.user_id}`}
+                      className="flex min-w-0 flex-1 items-center gap-2.5"
+                    >
+                      {r.partner_name ? (
+                        // Две аватарки пары внахлёст
+                        <span className="flex shrink-0">
+                          <Avatar name={r.display_name} url={r.avatar_url} size={30} />
+                          <span className="-ml-2.5 rounded-full ring-2 ring-surface">
+                            <Avatar name={r.partner_name} url={r.partner_avatar_url} size={30} />
+                          </span>
+                        </span>
+                      ) : (
+                        <Avatar name={r.display_name} url={r.avatar_url} size={36} />
+                      )}
+                      <div className="min-w-0">
+                        {r.partner_name ? (
+                          // Пара — в две строки, чтобы на телефоне были видны оба имени
+                          <div className="font-bold leading-tight" aria-label={pairLabel(r)}>
+                            <span className="block truncate">{r.display_name} +</span>
+                            <span className="block truncate">{r.partner_name}</span>
+                          </div>
+                        ) : (
+                          <div className="truncate font-bold">{pairLabel(r)}</div>
+                        )}
+                        {r.is_pr && !wod.paired && <div className="text-[12px] font-bold text-gold">🏆 Личный рекорд</div>}
+                      </div>
+                    </Link>
+                    <div className="shrink-0 text-right">
+                      <div className="num text-lg font-black">{formatScore(wod.score_type, r.score, r.capped)}</div>
+                      {iAmPartner && (
+                        <button onClick={() => unlink(r)} className="min-h-[32px] text-[13px] font-bold text-muted underline">
+                          Отвязаться
+                        </button>
+                      )}
                     </div>
-                  </Link>
-                  <div className="num text-right text-lg font-black">
-                    {formatScore(wod.score_type, r.score, r.capped)}
+                    {(coach || r.user_id === myId) && (
+                      <button onClick={() => remove(r)} aria-label="Удалить результат" className="shrink-0 pl-1 text-muted">
+                        ⋯
+                      </button>
+                    )}
                   </div>
-                  {(coach || r.user_id === myId) && (
-                    <button onClick={() => remove(r)} aria-label="Удалить результат" className="pl-1 text-muted">
-                      ⋯
-                    </button>
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </>
