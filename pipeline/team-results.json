@@ -1,0 +1,45 @@
+{
+  "feature": "team-results",
+  "title": "Парные результаты",
+  "branch": "feature/team-results",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
+  "next": "developer",
+  "waiting_for": null,
+  "review_iteration": 0,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/team-results.md",
+    "plan": "specs/team-results.plan.md",
+    "review": null,
+    "e2e": [],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": null
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-11-27T08:51+06:00",
+      "result": "спека-черновик: 23 AC, 4 открытых вопроса",
+      "next": "architect"
+    },
+    {
+      "agent": "human",
+      "at": "2026-11-27",
+      "result": "spec_approval открыты (ответы на 4 вопроса внесены в спеку)",
+      "next": "architect"
+    },
+    {
+      "agent": "architect",
+      "at": "2026-11-27T21:00+06:00",
+      "result": "план: миграция 20261127000012_team_results (wods.paired, results.partner_id/logged_by, вью с category), RPC log_result/unlink_pair_result/pair_candidates/delete_result, 19 групп тестов БД; объём L",
+      "next": "developer"
+    }
+  ]
+}
