@@ -3,8 +3,8 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "verifier",
-  "waiting_for": null,
+  "next": "release",
+  "waiting_for": "pr_merge",
   "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
@@ -125,6 +125,13 @@
       "at": "2026-11-27T22:30+06:00",
       "result": "повторный прогон после исправлений 194ca85: весь набор 39 passed / 0 failed, tests/team-results 30 passed / 0 failed; прежние 4 падения (390px: доска пар и «(без напарника)», «CAP · N повт.» на доске, имя напарника в ленте, «Отвязаться» на доске 48px) закрыты; новых багов нет; 390px без гориз. скролла; тесты не менялись; самопроверка проход 1 — все ✓",
       "next": "verifier (режим qa, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-11-27T22:45+06:00",
+      "result": "подтверждено (повторный прогон): весь набор 39 passed / 0 failed, tests/team-results 30 passed / 0 failed; прежние 4 падения зелёные; AC-1…AC-23 в названиях тестов; e2e не менялись с 026e1e8; стенд чистый; поправок к отчёту нет",
+      "next": "ворота pr_merge (мерж = деплой в прод) → release"
     }
   ]
 }

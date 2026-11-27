@@ -90,3 +90,26 @@
 
 Расхождения в работе: нет
 Поправки к отчёту: нет
+
+## qa · попытка 1 (повторный прогон после исправлений) — 2026-11-27 — ПОДТВЕРЖДЕНО
+Перезапущено на HEAD d73aab3 (локальный стенд 127.0.0.1:54321/54322, vite dev :5186): весь набор `npx playwright test` — 39 passed, 0 failed (1.3 мин) · `npx playwright test tests/team-results` — 30 passed, 0 failed (1.0 мин) · после прогонов база стенда проверена SQL-запросом.
+
+| Утверждение агента / пункт списка | Что увидел | Итог |
+|---|---|---|
+| Тесты `e2e/tests/team-results/*.spec.ts` (30) не менялись с прошлого прогона | `git diff --name-only 026e1e8 HEAD` — только FeedPage.tsx, LeaderboardPage.tsx, pipeline, reviews; в `e2e/` изменений нет. Тестов 30: coach 3, athlete 20, partner 4, outsider 3 | ✓ |
+| Каждый AC-1…AC-23 в названии хотя бы одного теста | все 23 есть; AC-8 и AC-9 — в общем тесте «AC-7, AC-8, AC-9: …» (athlete.spec.ts:84), дневной лимит AC-8 покрыт тестами БД (как в прошлой проверке) | ✓ |
+| Весь набор: 39 passed, 0 failed | 39 passed, 0 failed (smoke, qr-join, ios — зелёные) | ✓ |
+| tests/team-results: 30 passed | 30 passed, 0 failed | ✓ |
+| Прежние 4 падения (athlete.spec.ts:341, :362, :374, partner.spec.ts:66) проходят | все четыре — passed в обоих прогонах | ✓ |
+| 390px без горизонтального скролла | тесты 390px (athlete.spec.ts:329, :341, :362, :374, :383) зелёные; `expectNoHScroll` вызывается в 22 местах набора team-results | ✓ |
+| Багов нет | ни одного упавшего теста в двух прогонах | ✓ |
+| `expect` в каждом тесте; нет `only`/`fixme`/`skip`/`waitForTimeout` | поиск по `tests/team-results` — 0 совпадений; тесты не менялись с проверенного прогона 026e1e8 | ✓ |
+| Запреты (чужая роль, прямой URL, RPC forbidden) | AC-3, AC-15, AC-22, AC-23 — зелёные | ✓ |
+| Мобильный проект Pixel 7 | проект `mobile` = `devices['Pixel 7']` | ✓ |
+| qa не менял код приложения | коммит d73aab3 — только `pipeline/team-results.json` | ✓ |
+| Нет адресов прода | `topteam-kl7.pages.dev`, `ayvhxjbhfypzixnuwshy` в `tests/team-results/` — 0 совпадений; стенд 127.0.0.1 | ✓ |
+| Стенд чистый после прогонов | блоков `E2E%` — 0; `xp.workout_daily_limit` = 2, `result.max_age_days` = 3 | ✓ |
+| Коммит состояния d73aab3; самопроверка проход 1 — все ✓ | HEAD = d73aab3, рабочее дерево было чистым; расхождений не нашёл | ✓ |
+
+Расхождения в работе: нет
+Поправки к отчёту: нет
