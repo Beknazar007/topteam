@@ -3,7 +3,7 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "verifier",
+  "next": "developer",
   "waiting_for": null,
   "review_iteration": 1,
   "verify_attempt": {
@@ -93,6 +93,13 @@
       "at": "2026-11-27T21:57+06:00",
       "result": "30 e2e-тестов (coach 3, athlete 20, partner 4, outsider 3), AC-1…AC-23 покрыты; прогон tests/team-results: 26 passed, 4 failed; весь набор: 35 passed, 4 failed (smoke, qr-join, ios — зелёные). 4 бага (все мелочи UI, замечания ревью 1, 2, 4 подтвердились): обрезка имени напарника в ленте; имя сжимается на доске при «CAP · N повт.» и в строках пар/«(без напарника)» на 390px; «Отвязаться» на доске 32px. Сид: вчерашний парный блок «AMRAP 10 в парах».",
       "next": "verifier (режим qa, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-11-27T22:05+06:00",
+      "result": "подтверждено: tests/team-results 26 passed / 4 failed, весь набор 39 → 35 passed / 4 failed (те же); 3 бага воспроизводятся (лента обрезает напарника; колонка результата сжимает имя на доске, в т.ч. в обычных блоках; «Отвязаться» на доске 32px); стенд чистый; поправки к отчёту: название outsider-теста про invalid_partner (проверено в AC-12)",
+      "next": "developer (исправить 3 бага UI, затем verifier, reviewer, qa)"
     }
   ]
 }
