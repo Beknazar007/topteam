@@ -3,7 +3,7 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "reviewer",
+  "next": "qa",
   "waiting_for": null,
   "review_iteration": 1,
   "verify_attempt": {
@@ -15,7 +15,7 @@
   "artifacts": {
     "spec": "specs/team-results.md",
     "plan": "specs/team-results.plan.md",
-    "review": null,
+    "review": "reviews/team-results.md",
     "e2e": [],
     "user_guide": [],
     "scenario": null,
@@ -72,6 +72,12 @@
       "at": "2026-11-27T21:45+06:00",
       "result": "подтверждено: db 12 миграций + 222 OK / 0 FAIL, lint 0, vitest 32 passed, build ok, 390px — 10 экранов без гориз. скролла; 2 поправки к отчёту (AC-4 только UI → qa; тест publish-day использует аргументы seed.mjs)",
       "next": "reviewer (review_iteration + 1)"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-11-27T21:30+06:00",
+      "result": "итерация 1 — одобрено: 0 блокеров, 0 важных, 6 мелочей (обрезка имени пары в ленте, CAP сжимает имя на доске, «Уже записали» +2 за пару, «Отвязаться» 32px, ссылка только на записавшего, порядок деплоя web после миграции); db/lint/vitest/build ok",
+      "next": "qa"
     }
   ]
 }
