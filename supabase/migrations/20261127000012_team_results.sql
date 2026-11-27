@@ -1,0 +1,342 @@
+-- TopTeam: парные результаты («В парах», specs/team-results.md, план specs/team-results.plan.md).
+-- Парный результат — две строки results (записавший и напарник) с одинаковыми scale/score/capped:
+-- на unique (wod_id, user_id) держится правило «одна пара на блок», а XP, серия, профиль и номинации
+-- считаются по строкам пользователя без переделки.
+--   строка записавшего: logged_by is null, partner_id = напарник (null — без напарника или он отвязался);
+--   строка напарника:   logged_by = записавший, partner_id = записавший, rpe/note = null.
+-- Данные прода не переносятся: у старых строк paired = false, partner_id = logged_by = null.
+
+-- ===== Шаг 1: колонки, ограничения, форматирование результата, доска =====
+alter table public.wods add column if not exists paired boolean not null default false;
+
+alter table public.results
+  add column if not exists partner_id uuid constraint results_partner_id_fkey references public.profiles on delete set null,
+  add column if not exists logged_by  uuid constraint results_logged_by_fkey  references public.profiles on delete set null;
+alter table public.results drop constraint if exists results_partner_not_self;
+alter table public.results add constraint results_partner_not_self check (partner_id is distinct from user_id);
+alter table public.results drop constraint if exists results_logged_by_not_self;
+alter table public.results add constraint results_logged_by_not_self check (logged_by is distinct from user_id);
+create index if not exists results_partner_idx on public.results (partner_id) where partner_id is not null;
+
+-- Текст результата для уведомлений — то же, что formatScore в apps/web/src/lib/format.ts
+create or replace function public.format_score(p_type text, p_score numeric, p_capped boolean) returns text
+language sql immutable set search_path = public as $$
+  select case
+    when coalesce(p_capped, false) then 'CAP · ' || trunc(p_score)::bigint || ' повт.'
+    when p_type = 'time' then
+      case when round(p_score) >= 3600
+           then (round(p_score)::bigint / 3600) || ':' || lpad(((round(p_score)::bigint % 3600) / 60)::text, 2, '0')
+                || ':' || lpad((round(p_score)::bigint % 60)::text, 2, '0')
+           else (round(greatest(p_score, 0))::bigint / 60) || ':' || lpad((round(greatest(p_score, 0))::bigint % 60)::text, 2, '0') end
+    when p_type = 'rounds_reps' then
+      (trunc(p_score)::bigint / 1000) || ' р.'
+      || case when trunc(p_score)::bigint % 1000 > 0 then ' + ' || (trunc(p_score)::bigint % 1000) else '' end
+    when p_type = 'reps' then trunc(p_score)::bigint || ' повт.'
+    when p_type = 'weight' then
+      case when p_score = trunc(p_score) then trunc(p_score)::bigint::text else round(p_score, 1)::text end || ' кг'
+    else '✓'
+  end
+$$;
+
+-- Доска: одна строка на запись (строки напарников скрыты, их данные — в колонках partner_*).
+-- Категория: в обычном блоке — пол; в парном — пол пары (m+m → m, f+f → f, m+f → x),
+-- у записи без напарника — пол записавшего. Места считаются внутри (блок × уровень × категория);
+-- в обычных блоках category = sex, поэтому места не меняются.
+-- create or replace: прежние колонки в том же порядке, новые — в конце, гранты сохраняются.
+create or replace view public.wod_leaderboard with (security_invoker = true) as
+select r.id as result_id, r.wod_id, r.user_id, r.scale, r.score, r.capped, r.is_pr, r.created_at,
+       p.display_name, p.avatar_url, p.sex,
+       rank() over (
+         partition by r.wod_id, r.scale,
+           case when not w.paired or r.partner_id is null then p.sex
+                when p.sex is null or pp.sex is null then null
+                when p.sex = pp.sex then p.sex else 'x' end
+         order by r.capped,
+                  case when w.score_type = 'time' and not r.capped then r.score end asc,
+                  case when w.score_type <> 'time' or r.capped then r.score end desc
+       ) as place,
+       w.paired,
+       r.partner_id,
+       pp.display_name as partner_name,
+       pp.avatar_url as partner_avatar_url,
+       pp.sex as partner_sex,
+       pr.id as partner_result_id,
+       case when not w.paired or r.partner_id is null then p.sex
+            when p.sex is null or pp.sex is null then null
+            when p.sex = pp.sex then p.sex else 'x' end as category
+from public.results r
+join public.wods w on w.id = r.wod_id
+join public.profiles p on p.id = r.user_id
+left join public.profiles pp on pp.id = r.partner_id
+left join public.results pr on pr.wod_id = r.wod_id and pr.user_id = r.partner_id and pr.logged_by = r.user_id
+where not r.hidden and r.logged_by is null;
+
+-- ===== Шаг 2: игровая часть записи и удаления результата — во внутренних функциях =====
+-- Перенесено из log_result / delete_result (20261119000010_week_plan.sql) один в один, чтобы вызывать
+-- для каждого из пары. Отличие одно: личный рекорд (PR, «Первый замер») не считается в парном блоке —
+-- там сделана половина работы (спека, «Принятые решения» п. 7).
+
+-- XP, серия, PR, бейджи и уровень за уже вставленную строку r пользователя p_user.
+create or replace function public.apply_result_game(p_user uuid, r public.results, w public.wods) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := p_user;
+  today date := bishkek_today();
+  prof profiles;
+  s user_stats;
+  old_pr personal_records;
+  items jsonb := '[]';
+  total int;
+  counted boolean;
+  same_day boolean;
+  v_pr_key text;
+  is_pr boolean := false;
+  baseline boolean := false;
+  old_score numeric;
+  streak_up boolean := false;
+  lvl_before int;
+  lvl_after int;
+  xp_now int;
+  badges_got jsonb;
+begin
+  perform roll_week(uid);
+  select * into s from user_stats where user_id = uid for update;
+  select * into prof from profiles where id = uid;
+  lvl_before := level_for_xp(s.xp);
+
+  -- Один тренировочный день = одна тренировка (блоки дня: Сила, WOD…), плюс дневной лимит тренировок
+  same_day := exists (select 1 from results r2 join wods w2 on w2.id = r2.wod_id
+                      where r2.user_id = uid and r2.id <> r.id and w2.gym_id = w.gym_id and w2.wod_date = w.wod_date);
+  counted := not same_day and (select count(*) from xp_events
+              where user_id = uid and reason = 'workout' and bishkek_date(created_at) = today) < cfg('xp.workout_daily_limit');
+  if counted then
+    items := items || jsonb_build_object('reason', 'workout', 'label', 'Тренировка', 'amount', cfg('xp.workout'));
+    items := items || jsonb_build_object('reason', 'scale', 'label', r.scale, 'amount', cfg('xp.scale_' || lower(r.scale)));
+  elsif same_day then
+    items := items || jsonb_build_object('reason', 'block', 'label', 'Ещё блок дня', 'amount', cfg('xp.extra_block'));
+  end if;
+  if (counted or same_day) and w.benchmark_id is not null then
+    items := items || jsonb_build_object('reason', 'benchmark', 'label', 'Бенчмарк', 'amount', cfg('xp.benchmark'));
+  end if;
+
+  -- Личный рекорд: бенчмарк + уровень, или упражнение + NRM. Капнутые и парные результаты не участвуют.
+  if not r.capped and not w.paired then
+    v_pr_key := case
+      when w.benchmark_id is not null then 'b:' || w.benchmark_id || ':' || r.scale
+      when w.exercise_id is not null and w.score_type = 'weight' then 'e:' || w.exercise_id || ':' || w.rep_max
+    end;
+  end if;
+  if v_pr_key is not null then
+    select * into old_pr from personal_records where user_id = uid and personal_records.pr_key = v_pr_key for update;
+    if not found then
+      insert into personal_records (user_id, pr_key, result_id, score, achieved_at) values (uid, v_pr_key, r.id, r.score, now());
+      baseline := true;
+      items := items || jsonb_build_object('reason', 'baseline', 'label', 'Первый замер', 'amount', cfg('xp.baseline'));
+    elsif (w.score_type = 'time' and r.score < old_pr.score) or (w.score_type <> 'time' and r.score > old_pr.score) then
+      is_pr := true;
+      old_score := old_pr.score;
+      update personal_records set result_id = r.id, score = r.score, achieved_at = now()
+      where user_id = uid and personal_records.pr_key = v_pr_key;
+      update results set is_pr = true where id = r.id;
+      if (select count(*) from xp_events where user_id = uid and reason = 'pr'
+          and bishkek_date(created_at) = today) < cfg('xp.pr_daily_limit') then
+        items := items || jsonb_build_object('reason', 'pr', 'label', 'Личный рекорд', 'amount', cfg('xp.pr'));
+      end if;
+      s.pr_count := s.pr_count + 1;
+    end if;
+  end if;
+
+  -- Недельная серия
+  if counted then
+    s.workouts := s.workouts + 1;
+    s.week_workouts := s.week_workouts + 1;
+    if s.week_workouts = prof.week_goal then
+      s.streak_weeks := s.streak_weeks + 1;
+      s.best_streak := greatest(s.best_streak, s.streak_weeks);
+      streak_up := true;
+      if s.streak_weeks % cfg('streak.freeze_every') = 0 then
+        s.freezes := least(s.freezes + 1, cfg('streak.freeze_max'));
+      end if;
+    end if;
+    if s.streak_weeks > 0 then
+      items := items || jsonb_build_object('reason', 'streak', 'label', 'Серия ×' || s.streak_weeks,
+        'amount', least(cfg('xp.streak_per_week') * s.streak_weeks, cfg('xp.streak_max')));
+    end if;
+  end if;
+
+  insert into xp_events (user_id, reason, amount, ref_id)
+  select uid, i->>'reason', (i->>'amount')::int, r.id::text
+  from jsonb_array_elements(items) i where (i->>'amount')::int > 0;
+  select coalesce(sum((i->>'amount')::int), 0) into total from jsonb_array_elements(items) i;
+
+  update user_stats set
+    xp = xp + total, workouts = s.workouts, week_workouts = s.week_workouts, streak_weeks = s.streak_weeks,
+    best_streak = s.best_streak, freezes = s.freezes, pr_count = s.pr_count
+  where user_id = uid;
+
+  -- Пост результата ставит вызывающий (до этой функции, чтобы порядок постов в ленте остался прежним)
+  if streak_up then
+    insert into feed_items (gym_id, user_id, kind, payload)
+    values (w.gym_id, uid, 'streak', jsonb_build_object('weeks', s.streak_weeks));
+  end if;
+
+  badges_got := check_badges(uid, w.gym_id); -- начисляет XP за бейджи сама
+
+  select xp into xp_now from user_stats where user_id = uid;
+  lvl_after := level_for_xp(xp_now);
+  update user_stats set level = lvl_after where user_id = uid;
+  if lvl_after > lvl_before then
+    insert into feed_items (gym_id, user_id, kind, payload)
+    values (w.gym_id, uid, 'level', jsonb_build_object('level', lvl_after));
+  end if;
+
+  return jsonb_build_object(
+    'items', items, 'total', total, 'is_pr', is_pr, 'baseline', baseline, 'old_score', old_score,
+    'xp', xp_now, 'level_before', lvl_before, 'level_after', lvl_after,
+    'streak', s.streak_weeks, 'streak_up', streak_up, 'week_workouts', s.week_workouts, 'week_goal', prof.week_goal,
+    'badges', badges_got);
+end $$;
+
+-- Откатить XP и счётчики за результат r (строку не удаляет, PR не восстанавливает).
+create or replace function public.revert_result_game(r public.results, w public.wods) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_back int;
+  v_counted boolean;
+begin
+  perform 1 from user_stats where user_id = r.user_id for update;
+  select coalesce(sum(amount), 0), bool_or(reason = 'workout') into v_back, v_counted
+  from xp_events where user_id = r.user_id and ref_id = r.id::text
+    and reason in ('workout','scale','benchmark','baseline','pr','streak','block');
+  delete from xp_events where user_id = r.user_id and ref_id = r.id::text
+    and reason in ('workout','scale','benchmark','baseline','pr','streak','block');
+
+  update user_stats set
+    xp = greatest(xp - v_back, 0),
+    level = level_for_xp(greatest(xp - v_back, 0)),
+    workouts = greatest(workouts - (coalesce(v_counted, false))::int, 0),
+    week_workouts = case when coalesce(v_counted, false) and week_start = bishkek_week_start()
+                          and bishkek_date(r.created_at) >= week_start
+                         then greatest(week_workouts - 1, 0) else week_workouts end,
+    pr_count = greatest(pr_count - r.is_pr::int, 0)
+  where user_id = r.user_id;
+end $$;
+
+revoke execute on function public.format_score(text, numeric, boolean) from public, anon, authenticated;
+revoke execute on function public.apply_result_game(uuid, public.results, public.wods) from public, anon, authenticated;
+revoke execute on function public.revert_result_game(public.results, public.wods) from public, anon, authenticated;
+
+-- Запись результата (поведение прежнее, игра — в apply_result_game)
+create or replace function public.log_result(
+  p_wod uuid,
+  p_scale text,
+  p_score numeric,
+  p_capped boolean default false,
+  p_rpe int default null,
+  p_note text default null
+) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  uid uuid := auth.uid();
+  today date := bishkek_today();
+  w wods;
+  r results;
+  g jsonb;
+  v_feed bigint;
+  v_place int;
+begin
+  if uid is null then raise exception 'not_authenticated'; end if;
+  select * into w from wods where id = p_wod;
+  if not found or not is_gym_member(w.gym_id) then raise exception 'wod_not_found'; end if;
+  if w.wod_date > today or w.wod_date < today - cfg('result.max_age_days') then raise exception 'wod_closed'; end if;
+  if w.kind in ('warmup','cooldown') then raise exception 'not_loggable'; end if;
+  if p_scale is null or p_scale not in ('RX','Scaled','Beginner') then raise exception 'invalid_scale'; end if;
+
+  p_capped := coalesce(p_capped, false) and w.score_type = 'time';
+  if w.score_type = 'none' then p_score := 1; end if;
+  if p_score is null or p_score < 0
+     or (w.score_type <> 'weight' and p_score <> trunc(p_score))
+     or (w.score_type = 'time' and not p_capped and (p_score < 1 or p_score > 10800))
+     or (w.score_type = 'time' and p_capped and p_score > 10000)
+     or (w.score_type = 'weight' and (p_score <= 0 or p_score > 400))
+     or (w.score_type = 'reps' and p_score > 10000)
+     or (w.score_type = 'rounds_reps' and (p_score <= 0 or p_score > 999999))
+  then raise exception 'invalid_score'; end if;
+  if p_rpe is not null and (p_rpe < 1 or p_rpe > 10) then raise exception 'invalid_rpe'; end if;
+
+  begin
+    insert into results (wod_id, user_id, scale, score, capped, rpe, note)
+    values (p_wod, uid, p_scale, p_score, p_capped, p_rpe, nullif(left(trim(coalesce(p_note, '')), 500), ''))
+    returning * into r;
+  exception when unique_violation then
+    raise exception 'already_logged';
+  end;
+
+  -- Пост результата — до игры, как раньше (результат, затем серия/бейджи/уровень); PR дописывается после
+  insert into feed_items (gym_id, user_id, kind, result_id, payload)
+  values (w.gym_id, uid, 'result', r.id, jsonb_build_object(
+    'wod_id', w.id, 'title', w.title, 'score_type', w.score_type, 'score', p_score, 'capped', p_capped,
+    'scale', p_scale, 'is_pr', false, 'old_score', null))
+  returning id into v_feed;
+
+  g := apply_result_game(uid, r, w);
+
+  if (g->>'is_pr')::boolean then
+    update feed_items set payload = payload || jsonb_build_object('is_pr', true, 'old_score', g->'old_score')
+    where id = v_feed;
+  end if;
+
+  select place into v_place from wod_leaderboard where result_id = r.id;
+
+  return jsonb_build_object(
+    'result_id', r.id, 'score', p_score, 'score_type', w.score_type, 'capped', p_capped, 'scale', p_scale,
+    'is_pr', g->'is_pr', 'baseline', g->'baseline', 'old_score', g->'old_score', 'place', v_place,
+    'xp_items', g->'items', 'xp_total', g->'total', 'badges', g->'badges',
+    'xp', g->'xp', 'level_before', g->'level_before', 'level_after', g->'level_after',
+    'streak', g->'streak', 'streak_up', g->'streak_up', 'week_workouts', g->'week_workouts', 'week_goal', g->'week_goal');
+end $$;
+
+-- Удаление результата (поведение прежнее, откат игры — в revert_result_game)
+create or replace function public.delete_result(p_result uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  r results;
+  w wods;
+  v_key text;
+  best record;
+begin
+  select * into r from results where id = p_result for update;
+  if not found then raise exception 'not_found'; end if;
+  select * into w from wods where id = r.wod_id;
+  if r.user_id is distinct from auth.uid() and not has_gym_role(w.gym_id, array['coach','owner']) then
+    raise exception 'forbidden';
+  end if;
+
+  perform revert_result_game(r, w);
+
+  if not r.capped and not w.paired then
+    v_key := case
+      when w.benchmark_id is not null then 'b:' || w.benchmark_id || ':' || r.scale
+      when w.exercise_id is not null and w.score_type = 'weight' then 'e:' || w.exercise_id || ':' || w.rep_max
+    end;
+  end if;
+
+  delete from results where id = r.id; -- каскадом: посты ленты, PR со ссылкой на результат
+
+  if v_key is not null and not exists (select 1 from personal_records where user_id = r.user_id and pr_key = v_key) then
+    select r2.id, r2.score, r2.created_at into best
+    from results r2 join wods w2 on w2.id = r2.wod_id
+    where r2.user_id = r.user_id and not r2.capped and not w2.paired
+      and (case when w.benchmark_id is not null
+                then w2.benchmark_id = w.benchmark_id and r2.scale = r.scale
+                else w2.exercise_id = w.exercise_id and w2.rep_max = w.rep_max and w2.score_type = 'weight' end)
+    order by case when w.score_type = 'time' then r2.score end asc,
+             case when w.score_type <> 'time' then r2.score end desc,
+             r2.created_at
+    limit 1;
+    if best.id is not null then
+      insert into personal_records (user_id, pr_key, result_id, score, achieved_at)
+      values (r.user_id, v_key, best.id, best.score, best.created_at);
+    end if;
+  end if;
+end $$;
