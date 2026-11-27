@@ -3,9 +3,9 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "verifier",
+  "next": "reviewer",
   "waiting_for": null,
-  "review_iteration": 0,
+  "review_iteration": 1,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -20,7 +20,7 @@
     "user_guide": [],
     "scenario": null,
     "videos": null,
-    "verify": null,
+    "verify": "reviews/team-results.verify.md",
     "code": [
       "supabase/migrations/20261127000012_team_results.sql",
       "supabase/tests/db.test.mjs",
@@ -65,6 +65,13 @@
       "at": "2026-11-27T21:20+06:00",
       "result": "шаги 1–9 плана: миграция 20261127000012_team_results (apply/revert_result_game, log_result+p_partner, unlink_pair_result, pair_candidates, delete_result/daily_podium/athlete_points по парам), +111 проверок БД (222 OK, 0 FAIL), фронтенд (lib/pair.ts, 9 экранов), vitest 32 passed, lint/build ok, 390px без гориз. скролла; самопроверка проход 1 — все ✓",
       "next": "verifier (режим developer, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-11-27T21:45+06:00",
+      "result": "подтверждено: db 12 миграций + 222 OK / 0 FAIL, lint 0, vitest 32 passed, build ok, 390px — 10 экранов без гориз. скролла; 2 поправки к отчёту (AC-4 только UI → qa; тест publish-day использует аргументы seed.mjs)",
+      "next": "reviewer (review_iteration + 1)"
     }
   ]
 }
