@@ -353,20 +353,55 @@ begin
     'paired', w.paired, 'partner_id', p_partner, 'partner_name', partner.display_name);
 end $$;
 
--- Удаление результата (поведение прежнее, откат игры — в revert_result_game)
+-- Удаление результата: автор (исправить и перезаписать) или тренер/владелец (ошибочный результат).
+-- Общий результат пары удаляет записавший или тренер — у обоих (AC-17); напарник может только отвязаться
+-- (unlink_pair_result), удалить общий результат он не может (AC-15). Тренер может передать строку любого из пары.
+-- Строки пары блокируются всегда в одном порядке — сначала строка записавшего, затем напарника
+-- (так же в unlink_pair_result), чтобы встречные удаление и отвязка не блокировали друг друга.
 create or replace function public.delete_result(p_result uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   r results;
+  pr results;
   w wods;
+  v_target uuid;
   v_key text;
   best record;
+  v_name text;
 begin
-  select * into r from results where id = p_result for update;
+  select * into r from results where id = p_result;
   if not found then raise exception 'not_found'; end if;
   select * into w from wods where id = r.wod_id;
-  if r.user_id is distinct from auth.uid() and not has_gym_role(w.gym_id, array['coach','owner']) then
-    raise exception 'forbidden';
+  if r.logged_by is not null then
+    if not has_gym_role(w.gym_id, array['coach','owner']) then raise exception 'forbidden'; end if;
+    select id into v_target from results where wod_id = r.wod_id and user_id = r.logged_by;
+  else
+    if r.user_id is distinct from auth.uid() and not has_gym_role(w.gym_id, array['coach','owner']) then
+      raise exception 'forbidden';
+    end if;
+    v_target := r.id;
+  end if;
+
+  select * into r from results where id = v_target for update;
+  if not found then raise exception 'not_found'; end if;
+  if r.partner_id is not null then
+    select * into pr from results where wod_id = r.wod_id and user_id = r.partner_id and logged_by = r.user_id for update;
+  end if;
+
+  if pr.id is not null then
+    -- Пара: откат у обоих, блокировки user_stats в порядке user_id (как в log_result)
+    perform 1 from user_stats where user_id in (r.user_id, pr.user_id) order by user_id for update;
+    perform revert_result_game(r, w);
+    perform revert_result_game(pr, w);
+    delete from results where id = pr.id;
+    delete from results where id = r.id; -- каскадом: пост ленты пары
+    if (select notify from profiles where id = pr.user_id) then
+      select display_name into v_name from profiles where id = auth.uid();
+      insert into notifications (user_id, kind, text, ref)
+      values (pr.user_id, 'pair_deleted',
+              coalesce(v_name, 'Тренер') || ' удалил ваш общий результат в «' || w.title || '»', 'pair_deleted:' || r.id);
+    end if;
+    return; -- парный блок рекордов не даёт — восстанавливать нечего
   end if;
 
   perform revert_result_game(r, w);
@@ -380,6 +415,7 @@ begin
 
   delete from results where id = r.id; -- каскадом: посты ленты, PR со ссылкой на результат
 
+  -- Лучший оставшийся PR — только из личных результатов (парные рекордом не считаются)
   if v_key is not null and not exists (select 1 from personal_records where user_id = r.user_id and pr_key = v_key) then
     select r2.id, r2.score, r2.created_at into best
     from results r2 join wods w2 on w2.id = r2.wod_id
@@ -596,3 +632,41 @@ begin
   return got;
 end $$;
 revoke execute on function public.check_badges(uuid, uuid) from public, anon, authenticated;
+
+-- ===== Шаг 5: отвязка напарника =====
+-- Напарник убирает общий результат у себя (AC-16): у него откатываются XP и тренировка, строка удаляется;
+-- у записавшего результат, XP и серия остаются (он тренировался), на доске — «<Имя> (без напарника)».
+-- Право — только у самого напарника (user_id = auth.uid()), а не по роли: тренер удаляет через delete_result.
+create or replace function public.unlink_pair_result(p_result uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  r results;
+  lr results;
+  w wods;
+  v_name text;
+begin
+  select * into r from results where id = p_result;
+  if not found then raise exception 'not_found'; end if;
+  if r.user_id is distinct from auth.uid() or r.logged_by is null then raise exception 'forbidden'; end if;
+  select * into w from wods where id = r.wod_id;
+
+  -- Порядок блокировок как в delete_result: строка записавшего, затем строка напарника
+  select * into lr from results where wod_id = r.wod_id and user_id = r.logged_by for update;
+  select * into r from results where id = p_result for update;
+  if not found then raise exception 'not_found'; end if; -- записавший успел удалить общий результат
+
+  perform revert_result_game(r, w);
+  delete from results where id = r.id;
+  if lr.id is not null then
+    update results set partner_id = null where id = lr.id;
+    -- Пост пары остаётся у записавшего (с 🔥 и комментариями), но уже без напарника
+    update feed_items set payload = payload - 'partner_id' - 'partner_name' where result_id = lr.id and kind = 'result';
+    select display_name into v_name from profiles where id = r.user_id;
+    if (select notify from profiles where id = lr.user_id) then
+      insert into notifications (user_id, kind, text, ref)
+      values (lr.user_id, 'pair_unlinked', v_name || ' отвязался от общего результата в «' || w.title || '»', 'pair_unlinked:' || r.id);
+    end if;
+  end if;
+end $$;
+revoke execute on function public.unlink_pair_result(uuid) from public, anon;
+grant execute on function public.unlink_pair_result(uuid) to authenticated;
