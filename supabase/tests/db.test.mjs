@@ -281,3 +281,56 @@ const moS = yd.slice(0, 8) + '01';
 const moSt = (await as(N.a, `select code from nomination_standings($1, 'month', $2::date)`, [g2.id, moS])).rows.map(r => r.code);
 ok('месяц: есть Атлет, Железная серия, Прогресс', ['athlete_month', 'iron_month', 'progress_month'].every(c => moSt.includes(c)));
 ok('award_due работает', (await db.query(`select award_due() n`)).rows[0].n >= 0);
+
+// ===== Парные результаты («В парах») =====
+// Ошибка с конкретным кодом (а не любая)
+const expectCode = async (label, code, p) => { try { await p; console.log('FAIL', label, '— ожидалась ошибка', code); process.exitCode = 1; } catch (e) { ok(`${label} → ${e.message}`, e.message === code); } };
+// Своя площадка: зал Pair Box, владелец po (ж), тренер pc (м), атлеты p1…p4 (м), p5…p7 (ж).
+const P = {
+  po: 'bbbbbbbb-0000-0000-0000-000000000000', pc: 'bbbbbbbb-0000-0000-0000-00000000000c',
+  p1: 'bbbbbbbb-0000-0000-0000-000000000001', p2: 'bbbbbbbb-0000-0000-0000-000000000002',
+  p3: 'bbbbbbbb-0000-0000-0000-000000000003', p4: 'bbbbbbbb-0000-0000-0000-000000000004',
+  p5: 'bbbbbbbb-0000-0000-0000-000000000005', p6: 'bbbbbbbb-0000-0000-0000-000000000006',
+  p7: 'bbbbbbbb-0000-0000-0000-000000000007',
+};
+const pSex = { po: 'f', pc: 'm', p1: 'm', p2: 'm', p3: 'm', p4: 'm', p5: 'f', p6: 'f', p7: 'f' };
+for (const [k, id] of Object.entries(P)) {
+  await db.query(`insert into auth.users values ($1)`, [id]);
+  await db.query(`insert into profiles (id, tg_id, display_name, sex) values ($1, $2, $3, $4)`, [id, Math.floor(Math.random()*1e9), k, pSex[k]]);
+}
+const pg = (await as(P.po, `select * from create_gym('Pair Box', 'Бишкек')`)).rows[0];
+for (const k of Object.keys(P).filter(k => k !== 'po')) await as(P[k], `select join_gym($1)`, [pg.invite_code]);
+await as(P.po, `select set_member_role($1, $2, 'coach')`, [pg.id, P.pc]);
+const mkWod = (u, extra = '', params = []) => as(u, `select * from create_wod(p_gym => $1, p_date => $2::date${extra})`, [pg.id, today, ...params]).then(x => x.rows[0]);
+
+// AC-1 / AC-3: отметка «В парах»
+const pw = await mkWod(P.pc, `, p_title => 'Pair Chipper', p_format => 'for_time', p_score_type => 'time', p_description => 'x', p_paired => true`);
+ok('AC-1: тренер создал парный блок', pw.paired === true);
+const pf = await mkWod(P.pc, `, p_benchmark_id => $3, p_paired => true`, [fran]);
+const pn = await mkWod(P.pc, `, p_title => 'Solo', p_format => 'for_time', p_score_type => 'time', p_description => 'x'`);
+ok('обычный блок по умолчанию не парный', pf.paired === true && pn.paired === false);
+const tog = (u, w, paired, kind = null) => as(u, `select * from update_wod($1, $2, $3, null, null, $4, $5)`, [w.id, w.title, w.description, kind, paired]).then(x => x.rows[0]);
+ok('AC-1: update_wod без результатов выключает и включает «В парах»', (await tog(P.pc, pn, true)).paired === true && (await tog(P.pc, pn, false)).paired === false);
+ok('update_wod без p_paired режим не меняет', (await as(P.pc, `select * from update_wod($1, 'Pair Chipper', 'x', null, null, null)`, [pw.id])).rows[0].paired === true);
+await expectCode('AC-3: атлет не создаёт парный блок', 'forbidden', mkWod(P.p1, `, p_title => 'x', p_format => 'other', p_score_type => 'none', p_description => 'x', p_paired => true`));
+await expectCode('AC-3: атлет не меняет «В парах»', 'forbidden', tog(P.p1, pn, true));
+await expectCode('AC-3: посторонний не меняет «В парах»', 'forbidden', tog(U.out, pn, true));
+await expectCode('разминка не может быть парной (create_wod)', 'invalid_paired', mkWod(P.pc, `, p_title => 'W', p_format => 'other', p_score_type => 'none', p_description => 'x', p_kind => 'warmup', p_paired => true`));
+await expectCode('разминка не может быть парной (update_wod)', 'invalid_paired', tog(P.pc, pw, null, 'warmup'));
+
+// AC-2: режим нельзя менять, когда есть результаты
+const pl = await mkWod(P.pc, `, p_title => 'Locked', p_format => 'amrap', p_score_type => 'reps', p_description => 'x', p_paired => true`);
+await as(P.p7, `select log_result(p_wod => $1, p_scale => 'RX', p_score => 50)`, [pl.id]);
+await expectCode('AC-2: с результатами «В парах» не выключается', 'paired_locked', tog(P.pc, pl, false));
+const pnl = await mkWod(P.pc, `, p_title => 'Locked solo', p_format => 'amrap', p_score_type => 'reps', p_description => 'x'`);
+await as(P.p7, `select log_result(p_wod => $1, p_scale => 'RX', p_score => 50)`, [pnl.id]);
+await expectCode('AC-2: с результатами «В парах» не включается', 'paired_locked', tog(P.pc, pnl, true));
+ok('AC-2: правка названия блока с результатами без смены режима проходит',
+  (await as(P.pc, `select * from update_wod($1, 'Locked 2', 'x', null, null, null, true)`, [pl.id])).rows[0].title === 'Locked 2');
+
+// copy_week переносит отметку «В парах»
+const pWk = (await db.query(`select bishkek_week_start()::text d`)).rows[0].d;
+const pCopied = (await as(P.pc, `select copy_week($1, $2::date, ($2::date + 7)) n`, [pg.id, pWk])).rows[0].n;
+const pCopy = (await db.query(`select paired from wods where gym_id=$1 and title='Pair Chipper' and wod_date = $2::date + 7`, [pg.id, today])).rows[0];
+ok(`copy_week перенёс парный блок с отметкой (${pCopied} бл.)`, pCopied > 0 && pCopy?.paired === true);
+ok('copy_week: обычный блок остался обычным', (await db.query(`select paired from wods where gym_id=$1 and title='Solo' and wod_date = $2::date + 7`, [pg.id, today])).rows[0]?.paired === false);

@@ -340,3 +340,123 @@ begin
     end if;
   end if;
 end $$;
+
+-- ===== Шаг 3: отметка блока «В парах» =====
+-- Сигнатуры меняются: старые версии удаляем, иначе появятся перегрузки и вызовы с именованными
+-- аргументами (фронтенд, publish-day.mjs, e2e/stand/seed.mjs) станут неоднозначными.
+drop function if exists public.create_wod(uuid, date, text, text, text, text, int, int, int, int, text, text, boolean);
+create or replace function public.create_wod(
+  p_gym uuid,
+  p_date date,
+  p_title text default null,
+  p_format text default null,
+  p_score_type text default null,
+  p_description text default null,
+  p_time_cap_sec int default null,
+  p_benchmark_id int default null,
+  p_exercise_id int default null,
+  p_rep_max int default null,
+  p_coach_note text default null,
+  p_kind text default null,
+  p_show_early boolean default null,
+  p_paired boolean default false
+) returns public.wods
+language plpgsql security definer set search_path = public as $$
+declare
+  bm benchmarks;
+  w wods;
+  v_kind text;
+begin
+  if not has_gym_role(p_gym, array['coach','owner']) then raise exception 'forbidden'; end if;
+  if p_date < bishkek_today() - 14 or p_date > bishkek_today() + 60 then raise exception 'invalid_date'; end if;
+
+  if p_benchmark_id is not null then
+    select * into bm from benchmarks where id = p_benchmark_id;
+    if not found then raise exception 'invalid_benchmark'; end if;
+  end if;
+  v_kind := coalesce(p_kind, case when coalesce(p_format, bm.format) = 'max_weight' then 'strength' else 'wod' end);
+  if v_kind not in ('warmup','skill','strength','wod','accessory','cooldown') then raise exception 'invalid_kind'; end if;
+  -- В разминку и заминку результаты не пишутся — парной она быть не может
+  if coalesce(p_paired, false) and v_kind in ('warmup','cooldown') then raise exception 'invalid_paired'; end if;
+
+  insert into wods (gym_id, wod_date, title, format, score_type, description, time_cap_sec,
+                    benchmark_id, exercise_id, rep_max, coach_note, created_by, kind, position, show_early, paired)
+  values (
+    p_gym, p_date,
+    coalesce(nullif(trim(p_title), ''), bm.name),
+    coalesce(p_format, bm.format),
+    coalesce(p_score_type, bm.score_type, case when p_format = 'max_weight' then 'weight' end),
+    coalesce(nullif(trim(p_description), ''), bm.description, ''),
+    coalesce(p_time_cap_sec, bm.time_cap_sec),
+    p_benchmark_id, p_exercise_id, p_rep_max, nullif(trim(p_coach_note), ''), auth.uid(),
+    v_kind,
+    (select coalesce(max(position) + 1, 0) from wods where gym_id = p_gym and wod_date = p_date),
+    coalesce(p_show_early, (select bool_or(show_early) from wods where gym_id = p_gym and wod_date = p_date), false),
+    coalesce(p_paired, false)
+  )
+  returning * into w;
+  return w;
+end $$;
+
+-- p_paired = null — не менять. Режим нельзя переключить, когда в блоке уже есть результаты:
+-- личные и парные строки устроены по-разному (AC-2).
+drop function if exists public.update_wod(uuid, text, text, text, int, text);
+create or replace function public.update_wod(
+  p_wod uuid, p_title text, p_description text, p_coach_note text, p_time_cap_sec int, p_kind text,
+  p_paired boolean default null
+) returns public.wods
+language plpgsql security definer set search_path = public as $$
+declare
+  w wods;
+begin
+  select * into w from wods where id = p_wod;
+  if not found then raise exception 'wod_not_found'; end if;
+  if not has_gym_role(w.gym_id, array['coach','owner']) then raise exception 'forbidden'; end if;
+  if coalesce(p_kind, w.kind) not in ('warmup','skill','strength','wod','accessory','cooldown') then raise exception 'invalid_kind'; end if;
+  if coalesce(p_kind, w.kind) in ('warmup','cooldown') and exists (select 1 from results where wod_id = p_wod) then
+    raise exception 'wod_has_results';
+  end if;
+  if p_paired is not null and p_paired <> w.paired and exists (select 1 from results where wod_id = p_wod) then
+    raise exception 'paired_locked';
+  end if;
+  if coalesce(p_paired, w.paired) and coalesce(p_kind, w.kind) in ('warmup','cooldown') then
+    raise exception 'invalid_paired';
+  end if;
+  update wods set
+    title = coalesce(nullif(trim(p_title), ''), title),
+    description = coalesce(p_description, ''),
+    coach_note = nullif(trim(coalesce(p_coach_note, '')), ''),
+    time_cap_sec = p_time_cap_sec,
+    kind = coalesce(p_kind, kind),
+    paired = coalesce(p_paired, paired)
+  where id = p_wod returning * into w;
+  return w;
+end $$;
+
+-- Скопировать неделю: + отметка «В парах»
+create or replace function public.copy_week(p_gym uuid, p_from date, p_to date) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  n int := 0;
+  k int;
+  c int;
+begin
+  if not has_gym_role(p_gym, array['coach','owner']) then raise exception 'forbidden'; end if;
+  if p_to < bishkek_week_start() - 7 or p_to > bishkek_today() + 60 or p_from = p_to then raise exception 'invalid_date'; end if;
+  for k in 0..6 loop
+    continue when exists (select 1 from wods where gym_id = p_gym and wod_date = p_to + k);
+    insert into wods (gym_id, wod_date, title, format, score_type, description, time_cap_sec,
+                      benchmark_id, exercise_id, rep_max, coach_note, created_by, kind, position, show_early, paired)
+    select gym_id, p_to + k, title, format, score_type, description, time_cap_sec,
+           benchmark_id, exercise_id, rep_max, coach_note, auth.uid(), kind, position, false, paired
+    from wods where gym_id = p_gym and wod_date = p_from + k;
+    get diagnostics c = row_count;
+    n := n + c;
+  end loop;
+  return n;
+end $$;
+
+revoke execute on function public.create_wod(uuid, date, text, text, text, text, int, int, int, int, text, text, boolean, boolean) from public, anon;
+revoke execute on function public.update_wod(uuid, text, text, text, int, text, boolean) from public, anon;
+grant execute on function public.create_wod(uuid, date, text, text, text, text, int, int, int, int, text, text, boolean, boolean) to authenticated;
+grant execute on function public.update_wod(uuid, text, text, text, int, text, boolean) to authenticated;
