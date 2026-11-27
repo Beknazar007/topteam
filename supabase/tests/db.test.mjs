@@ -552,3 +552,12 @@ ok('AC-17: тренер удалил пару p7+p6 по строке напар
   && (await cnt(`select count(*)::int c from xp_events where ref_id = any($1)`, [[p6Row.id, p7Row.id]])) === 0);
 ok('AC-17: уведомление напарнику — с именем тренера', (await db.query(`select text from notifications where user_id=$1 and kind='pair_deleted'`, [P.p6])).rows[0]?.text
   === 'pc удалил ваш общий результат в «Pair Chipper»');
+
+// Старые вызовы продолжают работать: одна версия каждой функции (без перегрузок),
+// позиционный log_result из e2e/stand/seed.mjs и именованный create_wod из publish-day.mjs
+const overloads = (await db.query(`select proname, count(*)::int c from pg_proc where pronamespace = 'public'::regnamespace
+  and proname in ('create_wod','update_wod','log_result','delete_result','unlink_pair_result','pair_candidates') group by proname`)).rows;
+ok('нет перегрузок create_wod / update_wod / log_result / …', overloads.length === 6 && overloads.every(r => r.c === 1));
+const pSeed = await mkWod(P.pc, `, p_title => 'Seed-style', p_format => 'for_time', p_score_type => 'time', p_description => 'x', p_time_cap_sec => null, p_benchmark_id => null, p_exercise_id => null, p_rep_max => null, p_kind => 'wod'`);
+ok('create_wod с именованными аргументами publish-day.mjs — обычный блок', pSeed.paired === false);
+ok('позиционный log_result(wod, scale, score) как в seed.mjs', (await as(P.p5, `select log_result($1, $2, $3) r`, [pSeed.id, 'RX', 600])).rows[0].r.result_id);
