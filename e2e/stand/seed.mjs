@@ -111,6 +111,24 @@ for (const [i, key] of athletes.entries()) {
     await as(key, `select log_result($1, $2, $3)`, [w.id, scale, score]);
   }
 }
+
+// --- парный блок вчера (фича team-results): пары м+м, ж+ж, смешанная и один без напарника — для доски, ленты и видео.
+// Отдельный, 4-й блок дня: сегодняшняя программа (видео «Записать результат» >> nth=1) не меняется.
+const [pairWod] = await as(
+  'coach',
+  `select * from create_wod(p_gym => $1, p_date => $2::date, p_title => $3, p_format => 'amrap', p_score_type => 'rounds_reps',
+     p_description => $4, p_time_cap_sec => 600, p_kind => 'accessory', p_paired => true)`,
+  [gym.id, day(-1), 'AMRAP 10 в парах', '10 мин AMRAP на двоих, работа по очереди:\n10 burpees\n15 wall balls 9/6\n200 м бег'],
+);
+for (const [logger, partner, scale, score] of [
+  ['nurlan', 'ermek', 'RX', 8012],   // м+м
+  ['aizhan', 'sezim', 'RX', 6010],   // ж+ж
+  ['coach', 'athlete', 'RX', 7005],  // смешанная: записала тренер, Бакыт — напарник
+]) {
+  await as(logger, `select log_result(p_wod => $1, p_scale => $2, p_score => $3, p_partner => $4)`, [pairWod.id, scale, score, ids[partner]]);
+}
+// Владелец — без напарника (нечётное число): на доске «Мужчины» две записи, есть подиум
+await as('owner', `select log_result(p_wod => $1, p_scale => 'RX', p_score => 5000)`, [pairWod.id]);
 await db.query(`update game_config set value = 3 where key = 'result.max_age_days'`);
 
 // Время записи — вечер того дня, как в жизни (для «во сколько записывает» в мониторинге)
@@ -122,4 +140,4 @@ for (let n = -7; n <= -1; n++) await db.query(`select daily_podium($1::date)`, [
 for (let n = -7; n <= -1; n++) await db.query(`select award_nominations($1, 'day', $2::date)`, [gym.id, day(n)]);
 
 await db.end();
-console.log(`Стенд готов: зал «${GYM.name}» (код ${gym.invite_code}), сегодня ${today}, блоков ${wods.length}, людей ${Object.keys(ids).length}`);
+console.log(`Стенд готов: зал «${GYM.name}» (код ${gym.invite_code}), сегодня ${today}, блоков ${wods.length + 1}, людей ${Object.keys(ids).length}`);
