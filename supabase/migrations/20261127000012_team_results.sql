@@ -670,3 +670,90 @@ begin
 end $$;
 revoke execute on function public.unlink_pair_result(uuid) from public, anon;
 grant execute on function public.unlink_pair_result(uuid) to authenticated;
+
+-- ===== Шаг 6: итоги дня и очки номинаций — обоим партнёрам =====
+-- Доска = блок × уровень × категория (в обычных блоках категория = пол, поведение прежнее).
+-- Размер доски — число записей (пар); место записи получают оба: записавший и напарник (partner_result_id).
+create or replace function public.daily_podium(p_date date default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  d date := coalesce(p_date, bishkek_today());
+  x record;
+  n int := 0;
+  amt int;
+  v_ref text;
+begin
+  for x in
+    select b.wod_id, b.scale, b.category, b.place, b.gym_id, b.title, u.uid as user_id,
+           case when u.uid = b.user_id then b.partner_name else b.display_name end as mate
+    from (
+      select lb.user_id, lb.wod_id, lb.scale, lb.category, lb.place, lb.partner_result_id, lb.partner_name, lb.display_name,
+             w.gym_id, w.title,
+             count(*) over (partition by lb.wod_id, lb.scale, lb.category) as board_size
+      from wod_leaderboard lb join wods w on w.id = lb.wod_id
+      where w.wod_date = d and w.score_type <> 'none'
+    ) b
+    left join results pr on pr.id = b.partner_result_id
+    cross join lateral unnest(array[b.user_id, pr.user_id]) as u(uid)
+    where b.place <= 3 and b.board_size >= 2 and u.uid is not null
+  loop
+    v_ref := 'podium:' || x.wod_id || ':' || x.scale || ':' || coalesce(x.category, '-');
+    continue when exists (select 1 from xp_events where user_id = x.user_id and reason = 'podium' and ref_id = v_ref);
+
+    amt := cfg('xp.podium_' || x.place);
+    insert into xp_events (user_id, reason, amount, ref_id) values (x.user_id, 'podium', amt, v_ref);
+    update user_stats set xp = xp + amt, podiums = podiums + 1, wins = wins + (x.place = 1)::int
+    where user_id = x.user_id;
+    perform award_badge(x.user_id, 'podium', x.gym_id);
+    if x.place = 1 then perform award_badge(x.user_id, 'champion', x.gym_id); end if;
+    update user_stats set level = level_for_xp(xp) where user_id = x.user_id;
+
+    if (select notify from profiles where id = x.user_id) then
+      insert into notifications (user_id, kind, text, ref)
+      values (x.user_id, 'podium',
+              (array['🥇','🥈','🥉'])[x.place] || ' ' || x.place || '-е место в «' || x.title || '» (' || x.scale || ')'
+              || coalesce(' в паре с ' || x.mate, '') || '! +' || amt || ' XP',
+              v_ref);
+    end if;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Очки атлетов: места считаются внутри категории; напарник получает то же «обогнал(а)», что и запись пары,
+-- а день и «+5 за результат в блоке» — по своей строке results (AC-20).
+create or replace function public.athlete_points(p_gym uuid, p_from date, p_to date)
+returns table (user_id uuid, sex text, days int, blocks int, prs int, beaten int, points int)
+language sql stable security definer set search_path = public as $$
+  with ranked as (
+    select lb.result_id, lb.partner_result_id,
+           (count(*) over (partition by lb.wod_id, lb.scale, lb.category)
+            - count(*) over (partition by lb.wod_id, lb.scale, lb.category order by lb.place))::int as beaten
+    from wod_leaderboard lb join wods w on w.id = lb.wod_id
+    where w.gym_id = p_gym and w.wod_date between p_from and p_to
+      and w.score_type <> 'none' and w.kind not in ('warmup','cooldown')
+  ),
+  ranked_all as (
+    select result_id, beaten from ranked
+    union all
+    select partner_result_id, beaten from ranked where partner_result_id is not null
+  ),
+  res as (
+    select r.id, r.user_id, r.is_pr, w.wod_date
+    from results r join wods w on w.id = r.wod_id
+    where w.gym_id = p_gym and w.wod_date between p_from and p_to and not r.hidden
+  )
+  select p.id, p.sex,
+         count(distinct res.wod_date)::int,
+         count(res.id)::int,
+         (count(*) filter (where res.is_pr))::int,
+         coalesce(sum(rk.beaten), 0)::int,
+         (10 * count(distinct res.wod_date) + 5 * count(rk.result_id)
+          + 5 * coalesce(sum(rk.beaten), 0) + 5 * count(*) filter (where res.is_pr))::int
+  from res
+  join profiles p on p.id = res.user_id
+  left join ranked_all rk on rk.result_id = res.id
+  group by p.id, p.sex
+$$;
+revoke execute on function public.daily_podium(date) from public, anon, authenticated;
+revoke execute on function public.athlete_points(uuid, date, date) from public, anon, authenticated;

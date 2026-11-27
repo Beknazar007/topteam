@@ -464,6 +464,27 @@ ok('удаление личного Fran не восстанавливает PR 
 // Прямая запись в таблицу — как и раньше, запрещена
 await expectErr('прямой insert парной строки атлетом запрещён', as(P.p5, `insert into results (wod_id, user_id, scale, score, partner_id) values ($1, auth.uid(), 'RX', 1, $2)`, [pn.id, P.p6]));
 
+// AC-20: итоги дня и очки номинаций — обоим партнёрам
+const podOf = async (u) => (await db.query(`select amount, ref_id from xp_events where user_id=$1 and reason='podium'`, [u])).rows;
+const podN = (await db.query(`select daily_podium() n`)).rows[0].n;
+ok(`AC-20: итоги дня — награждены 7 (пары «М» RX: 4, «Ж» RX: p7, p6, p5) (${podN})`, podN === 7);
+const pod1 = await podOf(P.p1), pod2 = await podOf(P.p2), pod3 = await podOf(P.p3), pod4 = await podOf(P.p4);
+ok('AC-20: 1-е место пары — +20 обоим (p1, p2)', pod1.length === 1 && pod1[0].amount === 20 && pod2.length === 1 && pod2[0].amount === 20
+  && pod1[0].ref_id === `podium:${pw.id}:RX:m` && pod2[0].ref_id === pod1[0].ref_id);
+ok('AC-20: 2-е место пары — +15 обоим (p3, p4)', pod3.length === 1 && pod3[0].amount === 15 && pod4.length === 1 && pod4[0].amount === 15);
+ok('AC-20: «Женщины»: p7 и p6 — 1-е, p5 — 2-е', (await podOf(P.p7))[0]?.amount === 20 && (await podOf(P.p6))[0]?.amount === 20 && (await podOf(P.p5))[0]?.amount === 15);
+ok('AC-20: доска «Смешанные» с одной парой не награждается', (await podOf(P.pc)).length === 0 && (await podOf(P.po)).length === 0);
+ok('AC-20: «Чемпион дня» обоим из пары', (await cnt(`select count(*)::int c from user_badges where user_id = any($1) and code='champion'`, [[P.p1, P.p2]])) === 2);
+ok('AC-20: уведомление напарнику — «в паре с p1»', (await db.query(`select text from notifications where user_id=$1 and kind='podium'`, [P.p2])).rows[0]?.text
+  === '🥇 1-е место в «Pair Chipper» (RX) в паре с p1! +20 XP');
+ok('AC-20: p4 с выключенными уведомлениями — без уведомления о месте', (await cnt(`select count(*)::int c from notifications where user_id=$1 and kind='podium'`, [P.p4])) === 0);
+ok('AC-20: повторный запуск итогов ничего не дублирует', (await db.query(`select daily_podium() n`)).rows[0].n === 0);
+const ptsP = Object.fromEntries((await db.query(`select * from athlete_points($1, $2::date, $2::date)`, [pg.id, today])).rows.map(r => [r.user_id, r]));
+ok(`AC-20: очки напарника p2 = очкам p1 (день 1, блок 1, обогнал 1: ${ptsP[P.p2]?.points})`,
+  ptsP[P.p2]?.days === 1 && ptsP[P.p2]?.blocks === 1 && ptsP[P.p2]?.beaten === 1 && ptsP[P.p2]?.points === 20
+  && ptsP[P.p1]?.days === 1 && ptsP[P.p1]?.blocks === 1 && ptsP[P.p1]?.beaten === 1 && ptsP[P.p1]?.points === ptsP[P.p2]?.points);
+ok('AC-20: напарник p6 обогнала p5 вместе с p7', ptsP[P.p6]?.beaten === 1 && ptsP[P.p5]?.beaten === 0);
+
 // AC-15 / AC-23 / AC-22: кто не может удалить или отвязать общий результат
 const fake = 'cccccccc-0000-0000-0000-000000000001';
 await expectCode('AC-15: напарник p2 не удаляет общий результат', 'forbidden', as(P.p2, `select delete_result($1)`, [p2Row.id]));
@@ -490,8 +511,9 @@ ok('AC-16: строки p2 нет', !(await rowOf(P.p2, pw)));
 ok(`AC-16: XP p2 −${p2Back}, тренировка и неделя −1`, p2Back > 0 && p2AfterUnlink.xp === p2BeforeUnlink.xp - p2Back
   && p2AfterUnlink.workouts === p2BeforeUnlink.workouts - 1 && p2AfterUnlink.week_workouts === p2BeforeUnlink.week_workouts - 1
   && (await cnt(`select count(*)::int c from xp_events where ref_id=$1`, [p2Row.id])) === 0);
-ok('AC-16: XP p2 вернулся к значению до записи (без учёта бейджей)', p2AfterUnlink.xp === p2St0.xp
-  + (await cnt(`select coalesce(sum(amount),0)::int c from xp_events where user_id=$1 and reason='badge' and created_at >= (select created_at from results where id=$2)`, [P.p2, p1Row.id])));
+// Бейджи и место дня (итоги уже подведены) — отдельные награды, отвязка их не снимает, как и удаление результата
+ok('AC-16: XP p2 вернулся к значению до записи (без учёта бейджей и места дня)', p2AfterUnlink.xp === p2St0.xp
+  + (await cnt(`select coalesce(sum(amount),0)::int c from xp_events where user_id=$1 and reason in ('badge','podium') and created_at >= (select created_at from results where id=$2)`, [P.p2, p1Row.id])));
 ok('AC-16: у p1 результат, XP и тренировка остались', (await rowOf(P.p1, pw))?.partner_id === null
   && p1AfterUnlink.xp === p1BeforeUnlink.xp && p1AfterUnlink.workouts === p1BeforeUnlink.workouts);
 const solo = (await as(P.p1, `select * from wod_leaderboard where wod_id=$1 and user_id=$2`, [pw.id, P.p1])).rows[0];
