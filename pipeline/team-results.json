@@ -3,7 +3,7 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "reviewer",
+  "next": "qa",
   "waiting_for": null,
   "review_iteration": 2,
   "verify_attempt": {
@@ -113,6 +113,12 @@
       "at": "2026-11-27T22:40+06:00",
       "result": "подтверждено (круг после багов qa): изменены только FeedPage/LeaderboardPage + состояние; db 234 OK / 0 FAIL, lint 0, vitest 32 passed, build ok; e2e 39/39, tests/team-results 30/30; 390px — доска и лента без гориз. скролла, имена пар целиком, «Отвязаться» 48px; поправок к отчёту нет",
       "next": "reviewer (review_iteration + 1)"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-11-27T22:18+06:00",
+      "result": "итерация 2 — одобрено: 3 бага qa закрыты (замечания 1, 2, 4); 0 блокеров, 0 важных, 2 новые мелочи («+» переносится отдельной строкой при длинном имени — неразрывный пробел; комментарий в seed.mjs); db 234 OK / 0 FAIL, lint 0, vitest 32 passed, build ok",
+      "next": "qa"
     }
   ]
 }
