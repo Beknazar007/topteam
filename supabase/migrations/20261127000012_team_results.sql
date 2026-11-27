@@ -226,24 +226,32 @@ revoke execute on function public.format_score(text, numeric, boolean) from publ
 revoke execute on function public.apply_result_game(uuid, public.results, public.wods) from public, anon, authenticated;
 revoke execute on function public.revert_result_game(public.results, public.wods) from public, anon, authenticated;
 
--- Запись результата (поведение прежнее, игра — в apply_result_game)
+-- Запись результата. Игра (XP, серия, PR, бейджи) — в apply_result_game, для каждого из пары.
+-- p_partner — напарник в парном блоке (null — без напарника). Сигнатура меняется: старую удаляем,
+-- чтобы вызовы с именованными аргументами не стали неоднозначными.
+drop function if exists public.log_result(uuid, text, numeric, boolean, int, text);
 create or replace function public.log_result(
   p_wod uuid,
   p_scale text,
   p_score numeric,
   p_capped boolean default false,
   p_rpe int default null,
-  p_note text default null
+  p_note text default null,
+  p_partner uuid default null
 ) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   today date := bishkek_today();
   w wods;
+  prof profiles;
+  partner profiles;
   r results;
+  pr results;
   g jsonb;
   v_feed bigint;
   v_place int;
+  u uuid;
 begin
   if uid is null then raise exception 'not_authenticated'; end if;
   select * into w from wods where id = p_wod;
@@ -264,26 +272,74 @@ begin
   then raise exception 'invalid_score'; end if;
   if p_rpe is not null and (p_rpe < 1 or p_rpe > 10) then raise exception 'invalid_rpe'; end if;
 
-  begin
-    insert into results (wod_id, user_id, scale, score, capped, rpe, note)
-    values (p_wod, uid, p_scale, p_score, p_capped, p_rpe, nullif(left(trim(coalesce(p_note, '')), 500), ''))
-    returning * into r;
-  exception when unique_violation then
-    raise exception 'already_logged';
-  end;
+  -- Напарник: только в парном блоке, не сам атлет и только участник зала этого блока (AC-12, AC-13, AC-22)
+  if p_partner is not null then
+    if not w.paired or p_partner = uid then raise exception 'invalid_partner'; end if;
+    select * into partner from profiles where id = p_partner;
+    if not found or not exists (select 1 from gym_members where gym_id = w.gym_id and user_id = p_partner) then
+      raise exception 'invalid_partner';
+    end if;
+  end if;
+  select * into prof from profiles where id = uid;
 
-  -- Пост результата — до игры, как раньше (результат, затем серия/бейджи/уровень); PR дописывается после
+  -- Понятные ошибки заранее; гонку (двое записывают одного напарника одновременно) ловит unique (wod_id, user_id) ниже
+  if exists (select 1 from results where wod_id = p_wod and user_id = uid) then raise exception 'already_logged'; end if;
+  if p_partner is not null and exists (select 1 from results where wod_id = p_wod and user_id = p_partner) then
+    raise exception 'partner_already_logged';
+  end if;
+
+  -- Строки вставляем в порядке возрастания user_id: два встречных запроса (А записывает Б, Б записывает А)
+  -- ждут друг друга на одной и той же строке, а не блокируют взаимно; второй получит понятную ошибку.
+  -- Любая ошибка откатывает всю транзакцию — ни у кого ничего не сохраняется (AC-11).
+  for u in select x from unnest(array[uid, p_partner]) x where x is not null order by x loop
+    if u = uid then
+      begin
+        insert into results (wod_id, user_id, scale, score, capped, rpe, note, partner_id)
+        values (p_wod, uid, p_scale, p_score, p_capped, p_rpe, nullif(left(trim(coalesce(p_note, '')), 500), ''), p_partner)
+        returning * into r;
+      exception when unique_violation then
+        raise exception 'already_logged';
+      end;
+    else
+      begin
+        insert into results (wod_id, user_id, scale, score, capped, partner_id, logged_by)
+        values (p_wod, p_partner, p_scale, p_score, p_capped, uid, uid)
+        returning * into pr;
+      exception when unique_violation then
+        raise exception 'partner_already_logged';
+      end;
+    end if;
+  end loop;
+
+  -- Пост результата — один, от записавшего; ставится до игры, как раньше (результат, затем серия/бейджи/уровень)
   insert into feed_items (gym_id, user_id, kind, result_id, payload)
   values (w.gym_id, uid, 'result', r.id, jsonb_build_object(
     'wod_id', w.id, 'title', w.title, 'score_type', w.score_type, 'score', p_score, 'capped', p_capped,
-    'scale', p_scale, 'is_pr', false, 'old_score', null))
+    'scale', p_scale, 'is_pr', false, 'old_score', null)
+    || case when w.paired then jsonb_build_object('paired', true, 'partner_id', p_partner, 'partner_name', partner.display_name)
+            else '{}'::jsonb end)
   returning id into v_feed;
 
-  g := apply_result_game(uid, r, w);
+  -- Игра — каждому из пары, в том же порядке user_id (блокировки user_stats в одном порядке)
+  for u in select x from unnest(array[uid, p_partner]) x where x is not null order by x loop
+    if u = uid then g := apply_result_game(uid, r, w);
+    else perform apply_result_game(p_partner, pr, w);
+    end if;
+  end loop;
 
   if (g->>'is_pr')::boolean then
     update feed_items set payload = payload || jsonb_build_object('is_pr', true, 'old_score', g->'old_score')
     where id = v_feed;
+  end if;
+
+  -- Напарнику — уведомление в Telegram (AC-14)
+  if p_partner is not null and partner.notify then
+    insert into notifications (user_id, kind, text, ref)
+    values (p_partner, 'pair_logged',
+            '🤝 ' || prof.display_name || ' записал ваш общий результат в «' || w.title || '»: '
+            || format_score(w.score_type, p_score, p_capped) || ' (' || p_scale
+            || '). Не тренировались вместе — нажмите «Отвязаться» в приложении',
+            'pair:' || r.id);
   end if;
 
   select place into v_place from wod_leaderboard where result_id = r.id;
@@ -293,7 +349,8 @@ begin
     'is_pr', g->'is_pr', 'baseline', g->'baseline', 'old_score', g->'old_score', 'place', v_place,
     'xp_items', g->'items', 'xp_total', g->'total', 'badges', g->'badges',
     'xp', g->'xp', 'level_before', g->'level_before', 'level_after', g->'level_after',
-    'streak', g->'streak', 'streak_up', g->'streak_up', 'week_workouts', g->'week_workouts', 'week_goal', g->'week_goal');
+    'streak', g->'streak', 'streak_up', g->'streak_up', 'week_workouts', g->'week_workouts', 'week_goal', g->'week_goal',
+    'paired', w.paired, 'partner_id', p_partner, 'partner_name', partner.display_name);
 end $$;
 
 -- Удаление результата (поведение прежнее, откат игры — в revert_result_game)
@@ -460,3 +517,82 @@ revoke execute on function public.create_wod(uuid, date, text, text, text, text,
 revoke execute on function public.update_wod(uuid, text, text, text, int, text, boolean) from public, anon;
 grant execute on function public.create_wod(uuid, date, text, text, text, text, int, int, int, int, text, text, boolean, boolean) to authenticated;
 grant execute on function public.update_wod(uuid, text, text, text, int, text, boolean) to authenticated;
+
+-- ===== Шаг 4: парная запись — кандидаты в напарники, бейджи =====
+revoke execute on function public.log_result(uuid, text, numeric, boolean, int, text, uuid) from public, anon;
+grant execute on function public.log_result(uuid, text, numeric, boolean, int, text, uuid) to authenticated;
+
+-- Кого можно выбрать напарником: все участники зала блока, кроме вызывающего.
+-- logged = у человека уже есть результат в блоке (в шторке — неактивен, «уже записан»). Сначала свободные.
+create or replace function public.pair_candidates(p_wod uuid)
+returns table (user_id uuid, display_name text, avatar_url text, sex text, logged boolean)
+language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  w wods;
+begin
+  select * into w from wods where id = p_wod;
+  -- Как в log_result: постороннему и атлету другого зала блок «не найден» (AC-22)
+  if not found or not is_gym_member(w.gym_id) then raise exception 'wod_not_found'; end if;
+  return query
+  select p.id, p.display_name, p.avatar_url, p.sex,
+         exists (select 1 from results r where r.wod_id = p_wod and r.user_id = p.id) as logged
+  from gym_members m join profiles p on p.id = m.user_id
+  where m.gym_id = w.gym_id and m.user_id <> auth.uid()
+  order by 5, p.display_name;
+end $$;
+revoke execute on function public.pair_candidates(uuid) from public, anon;
+grant execute on function public.pair_candidates(uuid) to authenticated;
+
+-- Бейджи: за конкретный бенчмарк (Fran, Murph, первый Hero, «Девушки») и «Переход на RX»
+-- парный результат не засчитывается — сделана половина работы. Бейджи за тренировки и серию — как раньше.
+create or replace function public.check_badges(p_user uuid, p_gym uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  s user_stats;
+  got jsonb := '[]';
+  c text;
+  cond boolean;
+begin
+  select * into s from user_stats where user_id = p_user;
+  for c, cond in
+    select t.code, t.ok from (values
+      ('first_result', s.workouts >= 1),
+      ('workouts_10',  s.workouts >= 10),
+      ('workouts_50',  s.workouts >= 50),
+      ('workouts_100', s.workouts >= 100),
+      ('first_pr',     s.pr_count >= 1),
+      ('prs_10',       s.pr_count >= 10),
+      ('streak_4',     s.streak_weeks >= 4),
+      ('streak_12',    s.streak_weeks >= 12),
+      ('streak_26',    s.streak_weeks >= 26),
+      ('fires_given_50', s.fires_given >= 50),
+      ('fires_got_100',  s.fires_received >= 100),
+      ('double_pr', (select count(*) from results
+                     where user_id = p_user and is_pr and bishkek_date(created_at) = bishkek_today()) >= 2),
+      ('fran', exists (select 1 from results r join wods w on w.id = r.wod_id join benchmarks b on b.id = w.benchmark_id
+                       where r.user_id = p_user and b.name = 'Fran' and not w.paired)),
+      ('murph', exists (select 1 from results r join wods w on w.id = r.wod_id join benchmarks b on b.id = w.benchmark_id
+                        where r.user_id = p_user and b.name = 'Murph' and not w.paired)),
+      ('first_hero', exists (select 1 from results r join wods w on w.id = r.wod_id join benchmarks b on b.id = w.benchmark_id
+                             where r.user_id = p_user and b.category = 'hero' and not w.paired)),
+      ('girls_5', (select count(distinct w.benchmark_id) from results r join wods w on w.id = r.wod_id
+                   join benchmarks b on b.id = w.benchmark_id where r.user_id = p_user and b.category = 'girl' and not w.paired) >= 5),
+      ('rx_upgrade', (select count(*) from results r join wods w on w.id = r.wod_id
+                      where r.user_id = p_user and r.scale = 'Scaled' and not w.paired
+                        and r.created_at < (select min(r2.created_at) from results r2 join wods w2 on w2.id = r2.wod_id
+                                            where r2.user_id = p_user and r2.scale = 'RX' and not w2.paired)) >= 5)
+    ) as t(code, ok)
+  loop
+    if cond and award_badge(p_user, c, p_gym) then
+      got := got || (select jsonb_build_object('code', code, 'name', name, 'emoji', emoji, 'rarity', rarity,
+                                               'xp', cfg('xp.badge_r' || rarity))
+                     from badges where code = c);
+    end if;
+  end loop;
+  if jsonb_array_length(got) > 0 then
+    update user_stats set level = level_for_xp(xp) where user_id = p_user;
+  end if;
+  return got;
+end $$;
+revoke execute on function public.check_badges(uuid, uuid) from public, anon, authenticated;
