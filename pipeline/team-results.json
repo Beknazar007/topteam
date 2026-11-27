@@ -3,7 +3,7 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "qa",
+  "next": "verifier",
   "waiting_for": null,
   "review_iteration": 2,
   "verify_attempt": {
@@ -119,6 +119,12 @@
       "at": "2026-11-27T22:18+06:00",
       "result": "итерация 2 — одобрено: 3 бага qa закрыты (замечания 1, 2, 4); 0 блокеров, 0 важных, 2 новые мелочи («+» переносится отдельной строкой при длинном имени — неразрывный пробел; комментарий в seed.mjs); db 234 OK / 0 FAIL, lint 0, vitest 32 passed, build ok",
       "next": "qa"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-11-27T22:30+06:00",
+      "result": "повторный прогон после исправлений 194ca85: весь набор 39 passed / 0 failed, tests/team-results 30 passed / 0 failed; прежние 4 падения (390px: доска пар и «(без напарника)», «CAP · N повт.» на доске, имя напарника в ленте, «Отвязаться» на доске 48px) закрыты; новых багов нет; 390px без гориз. скролла; тесты не менялись; самопроверка проход 1 — все ✓",
+      "next": "verifier (режим qa, попытка 1)"
     }
   ]
 }
