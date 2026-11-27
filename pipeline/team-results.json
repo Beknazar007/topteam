@@ -3,9 +3,9 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "verifier",
+  "next": "reviewer",
   "waiting_for": null,
-  "review_iteration": 1,
+  "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -106,6 +106,13 @@
       "at": "2026-11-27T22:20+06:00",
       "result": "исправлены 3 бага UI qa: лента — пара в две строки (FeedPage), доска — колонка результата ≤40% с переносом, имена без truncate (LeaderboardPage), «Отвязаться» на доске — кнопка 48px; e2e 39/39 passed, tests/team-results 30/30; db 0 FAIL, lint ok, vitest 32 passed, build ok; 390px без гориз. скролла; самопроверка проход 1 — все ✓",
       "next": "verifier (режим developer, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-11-27T22:40+06:00",
+      "result": "подтверждено (круг после багов qa): изменены только FeedPage/LeaderboardPage + состояние; db 234 OK / 0 FAIL, lint 0, vitest 32 passed, build ok; e2e 39/39, tests/team-results 30/30; 390px — доска и лента без гориз. скролла, имена пар целиком, «Отвязаться» 48px; поправок к отчёту нет",
+      "next": "reviewer (review_iteration + 1)"
     }
   ]
 }
