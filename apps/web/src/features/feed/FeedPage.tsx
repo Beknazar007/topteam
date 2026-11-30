@@ -57,6 +57,8 @@ function FeedCard({ item, fired: firedInit, myId }: { item: FeedItem; fired: boo
   const own = item.user_id === myId;
   const name = item.profiles?.display_name ?? 'Атлет';
   const p = item.payload;
+  // Пост пары один — от записавшего; в шапке оба имени (AC-21). PR у парного результата не бывает.
+  const pairName = item.kind === 'result' && p.partner_name ? `${name} + ${String(p.partner_name)}` : null;
 
   const toggleFire = async () => {
     if (own) return;
@@ -120,9 +122,21 @@ function FeedCard({ item, fired: firedInit, myId }: { item: FeedItem; fired: boo
           <Avatar name={name} url={item.profiles?.avatar_url} size={38} />
         </Link>
         <div className="min-w-0 flex-1">
-          <Link to={own ? '/profile' : `/athlete/${item.user_id}`} className="block truncate font-bold">
-            {name}
-          </Link>
+          {pairName ? (
+            // Пара — в две строки, как на доске: на 390px иначе обрезается имя напарника
+            <Link
+              to={own ? '/profile' : `/athlete/${item.user_id}`}
+              aria-label={pairName}
+              className="block font-bold leading-tight"
+            >
+              <span className="block break-words">{name} +</span>
+              <span className="block break-words">{String(p.partner_name)}</span>
+            </Link>
+          ) : (
+            <Link to={own ? '/profile' : `/athlete/${item.user_id}`} className="block truncate font-bold">
+              {name}
+            </Link>
+          )}
           <div className="text-[12px] text-muted">{timeAgo(item.created_at)}</div>
         </div>
       </div>
@@ -131,11 +145,12 @@ function FeedCard({ item, fired: firedInit, myId }: { item: FeedItem; fired: boo
         <div className={`rounded-2xl px-4 py-3 ${p.is_pr ? 'bg-gradient-to-br from-gold/20 to-surface2' : 'bg-surface2'}`}>
           <div className="text-[12px] font-bold uppercase tracking-wider text-muted">
             {String(p.title)} · {String(p.scale)}
+            {p.paired ? ' · 🤝 В парах' : ''}
           </div>
           <div className="num text-[28px] font-black leading-tight">
             {formatScore(p.score_type as ScoreType, Number(p.score), Boolean(p.capped))}
           </div>
-          {Boolean(p.is_pr) && (
+          {Boolean(p.is_pr) && !p.paired && (
             <div className="text-sm font-bold text-gold">
               🏆 Личный рекорд
               {p.old_score != null && ` · было ${formatScore(p.score_type as ScoreType, Number(p.old_score))}`}
@@ -159,7 +174,9 @@ function FeedCard({ item, fired: firedInit, myId }: { item: FeedItem; fired: boo
               scoreText: formatScore(p.score_type as ScoreType, Number(p.score), Boolean(p.capped)),
               scale: String(p.scale),
               isPr: Boolean(p.is_pr),
-              sub: p.is_pr && p.old_score != null ? `было ${formatScore(p.score_type as ScoreType, Number(p.old_score))}` : null,
+              sub: pairName
+                ? `в паре с ${String(p.partner_name)}`
+                : p.is_pr && p.old_score != null ? `было ${formatScore(p.score_type as ScoreType, Number(p.old_score))}` : null,
               date: formatDay(new Date(new Date(item.created_at).getTime() + 6 * 3600_000).toISOString().slice(0, 10)),
             }}
           />

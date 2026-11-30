@@ -21,8 +21,10 @@ export function Celebration({ r, wod, onClose }: { r: LogResponse; wod: Wod; onC
     return () => window.clearInterval(id);
   }, [r, levelUp]);
 
+  // Парный результат — не рекорд: ни «было…», ни «Новый рекорд» (AC-9)
+  const pairText = r.paired ? (r.partner_name ? `в паре с ${r.partner_name}` : 'без напарника') : null;
   const diff =
-    r.is_pr && r.old_score != null
+    !r.paired && r.is_pr && r.old_score != null
       ? r.score_type === 'time'
         ? `было ${formatScore('time', r.old_score)} · −${formatScore('time', r.old_score - r.score)}`
         : `было ${formatScore(r.score_type, r.old_score)}`
@@ -30,12 +32,19 @@ export function Celebration({ r, wod, onClose }: { r: LogResponse; wod: Wod; onC
 
   return (
     <div className="text-center">
-      <div className={`text-sm font-black uppercase tracking-[0.12em] ${r.is_pr ? 'text-gold' : 'text-accent'}`}>
-        {r.is_pr ? '🏆 Новый рекорд' : r.baseline ? '📍 Первый замер' : '💪 Результат записан'}
+      <div className={`text-sm font-black uppercase tracking-[0.12em] ${r.is_pr && !r.paired ? 'text-gold' : 'text-accent'}`}>
+        {r.paired
+          ? '🤝 Результат пары записан'
+          : r.is_pr
+            ? '🏆 Новый рекорд'
+            : r.baseline
+              ? '📍 Первый замер'
+              : '💪 Результат записан'}
       </div>
       <div className="num my-1 text-[44px] font-black leading-tight">{formatScore(r.score_type, r.score, r.capped)}</div>
       <div className="text-sm text-muted">
         {r.scale}
+        {pairText ? ` · ${pairText}` : ''}
         {r.place ? ` · ${r.place}-е место` : ''}
         {diff ? ` · ${diff}` : ''}
       </div>
@@ -83,8 +92,8 @@ export function Celebration({ r, wod, onClose }: { r: LogResponse; wod: Wod; onC
             title: wod.title,
             scoreText: formatScore(r.score_type, r.score, r.capped),
             scale: r.scale,
-            isPr: r.is_pr,
-            sub: diff ?? (r.place ? `${r.place}-е место` : null),
+            isPr: r.is_pr && !r.paired,
+            sub: pairText ?? diff ?? (r.place ? `${r.place}-е место` : null),
             date: formatDay(wod.wod_date),
           }}
         />

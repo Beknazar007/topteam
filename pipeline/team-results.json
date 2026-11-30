@@ -1,0 +1,137 @@
+{
+  "feature": "team-results",
+  "title": "Парные результаты",
+  "branch": "feature/team-results",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
+  "next": "release",
+  "waiting_for": "pr_merge",
+  "review_iteration": 2,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/team-results.md",
+    "plan": "specs/team-results.plan.md",
+    "review": "reviews/team-results.md",
+    "e2e": [
+      "e2e/tests/team-results/coach.spec.ts",
+      "e2e/tests/team-results/athlete.spec.ts",
+      "e2e/tests/team-results/partner.spec.ts",
+      "e2e/tests/team-results/outsider.spec.ts",
+      "e2e/tests/team-results/pair-stand.ts",
+      "e2e/stand/seed.mjs",
+      "e2e/README.md",
+      "e2e/playwright-report/index.html"
+    ],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": "reviews/team-results.verify.md",
+    "code": [
+      "supabase/migrations/20261127000012_team_results.sql",
+      "supabase/tests/db.test.mjs",
+      "apps/web/src/lib/pair.ts",
+      "apps/web/src/lib/pair.test.ts",
+      "apps/web/src/lib/wod.ts",
+      "apps/web/src/lib/social.ts",
+      "apps/web/src/lib/stats.ts",
+      "apps/web/src/lib/supabase.ts",
+      "apps/web/src/features/wod/NewWodPage.tsx",
+      "apps/web/src/features/week/WeekPage.tsx",
+      "apps/web/src/features/today/TodayPage.tsx",
+      "apps/web/src/features/wod/ResultSheet.tsx",
+      "apps/web/src/features/wod/Celebration.tsx",
+      "apps/web/src/features/leaderboard/LeaderboardPage.tsx",
+      "apps/web/src/features/feed/FeedPage.tsx",
+      "apps/web/src/features/profile/ProfileView.tsx",
+      "apps/web/src/features/profile/StatsPage.tsx"
+    ]
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-11-27T08:51+06:00",
+      "result": "спека-черновик: 23 AC, 4 открытых вопроса",
+      "next": "architect"
+    },
+    {
+      "agent": "human",
+      "at": "2026-11-27",
+      "result": "spec_approval открыты (ответы на 4 вопроса внесены в спеку)",
+      "next": "architect"
+    },
+    {
+      "agent": "architect",
+      "at": "2026-11-27T21:00+06:00",
+      "result": "план: миграция 20261127000012_team_results (wods.paired, results.partner_id/logged_by, вью с category), RPC log_result/unlink_pair_result/pair_candidates/delete_result, 19 групп тестов БД; объём L",
+      "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-11-27T21:20+06:00",
+      "result": "шаги 1–9 плана: миграция 20261127000012_team_results (apply/revert_result_game, log_result+p_partner, unlink_pair_result, pair_candidates, delete_result/daily_podium/athlete_points по парам), +111 проверок БД (222 OK, 0 FAIL), фронтенд (lib/pair.ts, 9 экранов), vitest 32 passed, lint/build ok, 390px без гориз. скролла; самопроверка проход 1 — все ✓",
+      "next": "verifier (режим developer, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-11-27T21:45+06:00",
+      "result": "подтверждено: db 12 миграций + 222 OK / 0 FAIL, lint 0, vitest 32 passed, build ok, 390px — 10 экранов без гориз. скролла; 2 поправки к отчёту (AC-4 только UI → qa; тест publish-day использует аргументы seed.mjs)",
+      "next": "reviewer (review_iteration + 1)"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-11-27T21:30+06:00",
+      "result": "итерация 1 — одобрено: 0 блокеров, 0 важных, 6 мелочей (обрезка имени пары в ленте, CAP сжимает имя на доске, «Уже записали» +2 за пару, «Отвязаться» 32px, ссылка только на записавшего, порядок деплоя web после миграции); db/lint/vitest/build ok",
+      "next": "qa"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-11-27T21:57+06:00",
+      "result": "30 e2e-тестов (coach 3, athlete 20, partner 4, outsider 3), AC-1…AC-23 покрыты; прогон tests/team-results: 26 passed, 4 failed; весь набор: 35 passed, 4 failed (smoke, qr-join, ios — зелёные). 4 бага (все мелочи UI, замечания ревью 1, 2, 4 подтвердились): обрезка имени напарника в ленте; имя сжимается на доске при «CAP · N повт.» и в строках пар/«(без напарника)» на 390px; «Отвязаться» на доске 32px. Сид: вчерашний парный блок «AMRAP 10 в парах».",
+      "next": "verifier (режим qa, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-11-27T22:05+06:00",
+      "result": "подтверждено: tests/team-results 26 passed / 4 failed, весь набор 39 → 35 passed / 4 failed (те же); 3 бага воспроизводятся (лента обрезает напарника; колонка результата сжимает имя на доске, в т.ч. в обычных блоках; «Отвязаться» на доске 32px); стенд чистый; поправки к отчёту: название outsider-теста про invalid_partner (проверено в AC-12)",
+      "next": "developer (исправить 3 бага UI, затем verifier, reviewer, qa)"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-11-27T22:20+06:00",
+      "result": "исправлены 3 бага UI qa: лента — пара в две строки (FeedPage), доска — колонка результата ≤40% с переносом, имена без truncate (LeaderboardPage), «Отвязаться» на доске — кнопка 48px; e2e 39/39 passed, tests/team-results 30/30; db 0 FAIL, lint ok, vitest 32 passed, build ok; 390px без гориз. скролла; самопроверка проход 1 — все ✓",
+      "next": "verifier (режим developer, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-11-27T22:40+06:00",
+      "result": "подтверждено (круг после багов qa): изменены только FeedPage/LeaderboardPage + состояние; db 234 OK / 0 FAIL, lint 0, vitest 32 passed, build ok; e2e 39/39, tests/team-results 30/30; 390px — доска и лента без гориз. скролла, имена пар целиком, «Отвязаться» 48px; поправок к отчёту нет",
+      "next": "reviewer (review_iteration + 1)"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-11-27T22:18+06:00",
+      "result": "итерация 2 — одобрено: 3 бага qa закрыты (замечания 1, 2, 4); 0 блокеров, 0 важных, 2 новые мелочи («+» переносится отдельной строкой при длинном имени — неразрывный пробел; комментарий в seed.mjs); db 234 OK / 0 FAIL, lint 0, vitest 32 passed, build ok",
+      "next": "qa"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-11-27T22:30+06:00",
+      "result": "повторный прогон после исправлений 194ca85: весь набор 39 passed / 0 failed, tests/team-results 30 passed / 0 failed; прежние 4 падения (390px: доска пар и «(без напарника)», «CAP · N повт.» на доске, имя напарника в ленте, «Отвязаться» на доске 48px) закрыты; новых багов нет; 390px без гориз. скролла; тесты не менялись; самопроверка проход 1 — все ✓",
+      "next": "verifier (режим qa, попытка 1)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-11-27T22:45+06:00",
+      "result": "подтверждено (повторный прогон): весь набор 39 passed / 0 failed, tests/team-results 30 passed / 0 failed; прежние 4 падения зелёные; AC-1…AC-23 в названиях тестов; e2e не менялись с 026e1e8; стенд чистый; поправок к отчёту нет",
+      "next": "ворота pr_merge (мерж = деплой в прод) → release"
+    }
+  ]
+}

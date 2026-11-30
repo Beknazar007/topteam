@@ -3,6 +3,7 @@ import { supabase } from './supabase';
 import type { Profile, Role, Stats } from './me';
 import type { Scale } from './me';
 import type { ScoreType } from './format';
+import type { Category } from './pair';
 
 type Who = { display_name: string; avatar_url: string | null };
 
@@ -38,6 +39,13 @@ export interface BoardRow {
   avatar_url: string | null;
   sex: 'm' | 'f' | null;
   created_at: string;
+  paired: boolean;
+  partner_id: string | null;
+  partner_name: string | null;
+  partner_avatar_url: string | null;
+  partner_result_id: string | null;
+  /** m / f / x (смешанная пара); в обычном блоке = sex */
+  category: Category | null;
 }
 
 const PAGE = 20;
@@ -116,6 +124,8 @@ export interface HistoryRow {
   capped: boolean;
   is_pr: boolean;
   created_at: string;
+  partner_id: string | null;
+  partner: { display_name: string } | null;
   wods: { title: string; wod_date: string; score_type: ScoreType } | null;
 }
 export interface Badge {
@@ -139,7 +149,7 @@ export function useAthlete(userId: string | undefined, gymId: string | undefined
         supabase.from('personal_records').select('pr_key, score, achieved_at').eq('user_id', userId!),
         supabase
           .from('results')
-          .select('id, scale, score, capped, is_pr, created_at, wods(title, wod_date, score_type)')
+          .select('id, scale, score, capped, is_pr, created_at, partner_id, partner:profiles!results_partner_id_fkey(display_name), wods(title, wod_date, score_type)')
           .eq('user_id', userId!)
           .order('created_at', { ascending: false })
           .limit(30),

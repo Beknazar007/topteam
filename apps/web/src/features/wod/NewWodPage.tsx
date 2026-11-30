@@ -48,6 +48,8 @@ type Draft = {
   exerciseId: number | null;
   repMax: number;
   note: string;
+  /** «В парах»: двое записывают один общий результат */
+  paired: boolean;
 };
 
 let nextKey = 1;
@@ -65,6 +67,7 @@ function newDraft(kind: WodKind = 'wod'): Draft {
     exerciseId: null,
     repMax: 1,
     note: '',
+    paired: false,
   };
   return withKind(d, kind);
 }
@@ -73,6 +76,8 @@ const noScoreKind = (k: WodKind) => k === 'warmup' || k === 'cooldown';
 
 /** Смена типа блока с разумными настройками по умолчанию */
 function withKind(d: Draft, k: WodKind): Draft {
+  // В разминку и заминку результаты не пишутся — парной она быть не может
+  if (noScoreKind(k)) d = { ...d, paired: false };
   if (k === 'strength') return { ...d, kind: k, mode: 'strength' };
   if (k === 'warmup' || k === 'cooldown' || k === 'skill' || k === 'accessory')
     return { ...d, kind: k, mode: 'custom', format: 'other', scoreType: 'none' };
@@ -96,7 +101,13 @@ function draftProblem(d: Draft): string | null {
 
 /** Аргументы create_wod для блока */
 function draftArgs(d: Draft, gym: string, date: string, exercises: Exercise[] | undefined) {
-  const base = { p_gym: gym, p_date: date, p_coach_note: d.note.trim() || null, p_kind: d.kind };
+  const base = {
+    p_gym: gym,
+    p_date: date,
+    p_coach_note: d.note.trim() || null,
+    p_kind: d.kind,
+    p_paired: d.paired && !noScoreKind(d.kind),
+  };
   const mode = effModeOf(d);
   if (mode === 'benchmark') return { ...base, p_benchmark_id: d.benchmarkId };
   if (mode === 'strength') {
@@ -486,6 +497,12 @@ function BlockForm({
         </div>
       )}
 
+      {!noScore && (
+        <div className="mt-4">
+          <PairedToggle checked={d.paired} onChange={(v) => set('paired', v)} />
+        </div>
+      )}
+
       <Label>Заметка тренера</Label>
       <textarea
         className={`${input} min-h-[60px]`}
@@ -495,6 +512,25 @@ function BlockForm({
         onChange={(e) => set('note', e.target.value)}
       />
     </>
+  );
+}
+
+/** Переключатель «В парах» для формы блока (новый блок и правка в плане недели). */
+export function PairedToggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <label className={`flex min-h-[52px] items-center gap-3 rounded-2xl bg-surface2 px-4 py-2.5 ${disabled ? 'opacity-60' : ''}`}>
+      <input
+        type="checkbox"
+        className="h-6 w-6 shrink-0 accent-accent"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span className="min-w-0">
+        <span className="block font-extrabold">🤝 В парах</span>
+        <span className="block text-[13px] text-muted">Двое записывают один общий результат</span>
+      </span>
+    </label>
   );
 }
 

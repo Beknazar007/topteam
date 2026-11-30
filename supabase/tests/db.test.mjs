@@ -281,3 +281,283 @@ const moS = yd.slice(0, 8) + '01';
 const moSt = (await as(N.a, `select code from nomination_standings($1, 'month', $2::date)`, [g2.id, moS])).rows.map(r => r.code);
 ok('месяц: есть Атлет, Железная серия, Прогресс', ['athlete_month', 'iron_month', 'progress_month'].every(c => moSt.includes(c)));
 ok('award_due работает', (await db.query(`select award_due() n`)).rows[0].n >= 0);
+
+// ===== Парные результаты («В парах») =====
+// Ошибка с конкретным кодом (а не любая)
+const expectCode = async (label, code, p) => { try { await p; console.log('FAIL', label, '— ожидалась ошибка', code); process.exitCode = 1; } catch (e) { ok(`${label} → ${e.message}`, e.message === code); } };
+// Своя площадка: зал Pair Box, владелец po (ж), тренер pc (м), атлеты p1…p4 (м), p5…p7 (ж).
+const P = {
+  po: 'bbbbbbbb-0000-0000-0000-000000000000', pc: 'bbbbbbbb-0000-0000-0000-00000000000c',
+  p1: 'bbbbbbbb-0000-0000-0000-000000000001', p2: 'bbbbbbbb-0000-0000-0000-000000000002',
+  p3: 'bbbbbbbb-0000-0000-0000-000000000003', p4: 'bbbbbbbb-0000-0000-0000-000000000004',
+  p5: 'bbbbbbbb-0000-0000-0000-000000000005', p6: 'bbbbbbbb-0000-0000-0000-000000000006',
+  p7: 'bbbbbbbb-0000-0000-0000-000000000007',
+};
+const pSex = { po: 'f', pc: 'm', p1: 'm', p2: 'm', p3: 'm', p4: 'm', p5: 'f', p6: 'f', p7: 'f' };
+for (const [k, id] of Object.entries(P)) {
+  await db.query(`insert into auth.users values ($1)`, [id]);
+  await db.query(`insert into profiles (id, tg_id, display_name, sex) values ($1, $2, $3, $4)`, [id, Math.floor(Math.random()*1e9), k, pSex[k]]);
+}
+const pg = (await as(P.po, `select * from create_gym('Pair Box', 'Бишкек')`)).rows[0];
+for (const k of Object.keys(P).filter(k => k !== 'po')) await as(P[k], `select join_gym($1)`, [pg.invite_code]);
+await as(P.po, `select set_member_role($1, $2, 'coach')`, [pg.id, P.pc]);
+const mkWod = (u, extra = '', params = []) => as(u, `select * from create_wod(p_gym => $1, p_date => $2::date${extra})`, [pg.id, today, ...params]).then(x => x.rows[0]);
+
+// AC-1 / AC-3: отметка «В парах»
+const pw = await mkWod(P.pc, `, p_title => 'Pair Chipper', p_format => 'for_time', p_score_type => 'time', p_description => 'x', p_paired => true`);
+ok('AC-1: тренер создал парный блок', pw.paired === true);
+const pf = await mkWod(P.pc, `, p_benchmark_id => $3, p_paired => true`, [fran]);
+const pn = await mkWod(P.pc, `, p_title => 'Solo', p_format => 'for_time', p_score_type => 'time', p_description => 'x'`);
+ok('обычный блок по умолчанию не парный', pf.paired === true && pn.paired === false);
+const tog = (u, w, paired, kind = null) => as(u, `select * from update_wod($1, $2, $3, null, null, $4, $5)`, [w.id, w.title, w.description, kind, paired]).then(x => x.rows[0]);
+ok('AC-1: update_wod без результатов выключает и включает «В парах»', (await tog(P.pc, pn, true)).paired === true && (await tog(P.pc, pn, false)).paired === false);
+ok('update_wod без p_paired режим не меняет', (await as(P.pc, `select * from update_wod($1, 'Pair Chipper', 'x', null, null, null)`, [pw.id])).rows[0].paired === true);
+await expectCode('AC-3: атлет не создаёт парный блок', 'forbidden', mkWod(P.p1, `, p_title => 'x', p_format => 'other', p_score_type => 'none', p_description => 'x', p_paired => true`));
+await expectCode('AC-3: атлет не меняет «В парах»', 'forbidden', tog(P.p1, pn, true));
+await expectCode('AC-3: посторонний не меняет «В парах»', 'forbidden', tog(U.out, pn, true));
+await expectCode('разминка не может быть парной (create_wod)', 'invalid_paired', mkWod(P.pc, `, p_title => 'W', p_format => 'other', p_score_type => 'none', p_description => 'x', p_kind => 'warmup', p_paired => true`));
+await expectCode('разминка не может быть парной (update_wod)', 'invalid_paired', tog(P.pc, pw, null, 'warmup'));
+
+// AC-2: режим нельзя менять, когда есть результаты
+const pl = await mkWod(P.pc, `, p_title => 'Locked', p_format => 'amrap', p_score_type => 'reps', p_description => 'x', p_paired => true`);
+await as(P.p7, `select log_result(p_wod => $1, p_scale => 'RX', p_score => 50)`, [pl.id]);
+await expectCode('AC-2: с результатами «В парах» не выключается', 'paired_locked', tog(P.pc, pl, false));
+const pnl = await mkWod(P.pc, `, p_title => 'Locked solo', p_format => 'amrap', p_score_type => 'reps', p_description => 'x'`);
+await as(P.p7, `select log_result(p_wod => $1, p_scale => 'RX', p_score => 50)`, [pnl.id]);
+await expectCode('AC-2: с результатами «В парах» не включается', 'paired_locked', tog(P.pc, pnl, true));
+ok('AC-2: правка названия блока с результатами без смены режима проходит',
+  (await as(P.pc, `select * from update_wod($1, 'Locked 2', 'x', null, null, null, true)`, [pl.id])).rows[0].title === 'Locked 2');
+
+// copy_week переносит отметку «В парах»
+const pWk = (await db.query(`select bishkek_week_start()::text d`)).rows[0].d;
+const pCopied = (await as(P.pc, `select copy_week($1, $2::date, ($2::date + 7)) n`, [pg.id, pWk])).rows[0].n;
+const pCopy = (await db.query(`select paired from wods where gym_id=$1 and title='Pair Chipper' and wod_date = $2::date + 7`, [pg.id, today])).rows[0];
+ok(`copy_week перенёс парный блок с отметкой (${pCopied} бл.)`, pCopied > 0 && pCopy?.paired === true);
+ok('copy_week: обычный блок остался обычным', (await db.query(`select paired from wods where gym_id=$1 and title='Solo' and wod_date = $2::date + 7`, [pg.id, today])).rows[0]?.paired === false);
+
+// format_score — тот же текст, что formatScore во фронтенде
+const fs_ = async (t, s, c = false) => (await db.query(`select format_score($1, $2, $3) f`, [t, s, c])).rows[0].f;
+ok('format_score: 754 → 12:34, 3725 → 1:02:05', (await fs_('time', 754)) === '12:34' && (await fs_('time', 3725)) === '1:02:05');
+ok('format_score: раунды, повторы, вес, кап, без результата',
+  (await fs_('rounds_reps', 5012)) === '5 р. + 12' && (await fs_('rounds_reps', 5000)) === '5 р.' && (await fs_('reps', 50)) === '50 повт.'
+  && (await fs_('weight', 92.5)) === '92.5 кг' && (await fs_('weight', 100)) === '100 кг' && (await fs_('time', 150, true)) === 'CAP · 150 повт.' && (await fs_('none', 1)) === '✓');
+await expectErr('format_score — внутренняя, атлету недоступна', as(P.p1, `select format_score('time', 1, false)`));
+
+const plog = (u, w, scale, score, partner = null, extra = {}) =>
+  as(u, `select log_result(p_wod => $1, p_scale => $2, p_score => $3, p_capped => $4, p_partner => $5) r`, [w.id, scale, score, extra.capped ?? false, partner]).then(x => x.rows[0].r);
+const stOf = async (u) => (await db.query(`select xp, workouts, week_workouts, pr_count from user_stats where user_id=$1`, [u])).rows[0];
+const rowOf = async (u, w) => (await db.query(`select * from results where user_id=$1 and wod_id=$2`, [u, w.id])).rows[0];
+const cnt = async (sql, params = []) => (await db.query(sql, params)).rows[0].c;
+
+// Кандидаты в напарники видны только своему залу (AC-5, AC-22)
+const cand0 = (await as(P.p5, `select * from pair_candidates($1)`, [pw.id])).rows;
+ok(`AC-5: кандидаты — все участники зала, кроме себя (${cand0.length})`, cand0.length === 8 && !cand0.some(c => c.user_id === P.p5));
+await expectCode('AC-22: посторонний не видит кандидатов', 'wod_not_found', as(U.out, `select * from pair_candidates($1)`, [pw.id]));
+await expectCode('AC-22: атлет другого зала не видит кандидатов', 'wod_not_found', as(N.b, `select * from pair_candidates($1)`, [pw.id]));
+
+// AC-7 / AC-8: p1 записывает себя и p2
+const p1St0 = await stOf(P.p1), p2St0 = await stOf(P.p2);
+const pr1 = await plog(P.p1, pw, 'RX', 754, P.p2);
+const p1Row = await rowOf(P.p1, pw), p2Row = await rowOf(P.p2, pw);
+ok('AC-7: у обоих одинаковые уровень, результат и кап', p1Row && p2Row && p1Row.scale === p2Row.scale && Number(p1Row.score) === 754 && Number(p2Row.score) === 754 && p1Row.capped === p2Row.capped);
+ok('AC-7: строка напарника — logged_by = p1, partner_id = p1', p2Row.logged_by === P.p1 && p2Row.partner_id === P.p1 && p2Row.rpe === null && p2Row.note === null);
+ok('AC-7: строка записавшего — partner_id = p2, logged_by пуст', p1Row.partner_id === P.p2 && p1Row.logged_by === null);
+ok('AC-7: ответ — paired, partner_name = p2', pr1.paired === true && pr1.partner_name === 'p2' && pr1.partner_id === P.p2 && pr1.result_id === p1Row.id);
+const xpRows = async (u, ref) => (await db.query(`select reason from xp_events where user_id=$1 and ref_id=$2 order by reason`, [u, ref])).rows.map(r => r.reason).join();
+ok('AC-8: XP за тренировку и уровень у p1 (ref = его строка)', (await xpRows(P.p1, p1Row.id)) === 'scale,workout');
+ok('AC-8: XP за тренировку и уровень у p2 (ref = его строка)', (await xpRows(P.p2, p2Row.id)) === 'scale,workout');
+const p1St1 = await stOf(P.p1), p2St1 = await stOf(P.p2);
+ok('AC-8: тренировка и неделя +1 у обоих', p1St1.workouts === p1St0.workouts + 1 && p1St1.week_workouts === p1St0.week_workouts + 1
+  && p2St1.workouts === p2St0.workouts + 1 && p2St1.week_workouts === p2St0.week_workouts + 1);
+ok('AC-8: празднование записавшего — его XP', pr1.xp === p1St1.xp && pr1.xp_total === 60);
+ok('AC-9: без PR и первого замера', pr1.is_pr === false && pr1.baseline === false && !pr1.xp_items.some(i => ['baseline','pr'].includes(i.reason)));
+ok('AC-14: уведомление p2 — точный текст', (await db.query(`select text, ref from notifications where user_id=$1 and kind='pair_logged'`, [P.p2])).rows[0]?.text
+  === '🤝 p1 записал ваш общий результат в «Pair Chipper»: 12:34 (RX). Не тренировались вместе — нажмите «Отвязаться» в приложении');
+ok('AC-14: записавшему уведомление не ставится', (await cnt(`select count(*)::int c from notifications where user_id=$1 and kind='pair_logged'`, [P.p1])) === 0);
+
+// AC-9: парный Fran — не рекорд и не бейдж Fran; p4 с выключенными уведомлениями
+await db.query(`update profiles set notify = false where id = $1`, [P.p4]);
+const pr3 = await plog(P.p3, pf, 'RX', 300, P.p4);
+ok('AC-9: парный Fran — XP за бенчмарк есть, PR/замера нет', pr3.xp_items.some(i => i.reason === 'benchmark') && !pr3.is_pr && !pr3.baseline);
+ok('AC-9: личных рекордов Fran нет ни у p3, ни у p4', (await cnt(`select count(*)::int c from personal_records where user_id = any($1) and pr_key like $2`, [[P.p3, P.p4], `b:${fran}:%`])) === 0);
+ok('AC-9: строки не помечены PR, нет XP baseline/pr', (await cnt(`select count(*)::int c from results where wod_id=$1 and is_pr`, [pf.id])) === 0
+  && (await cnt(`select count(*)::int c from xp_events where user_id = any($1) and reason in ('baseline','pr')`, [[P.p3, P.p4]])) === 0);
+ok('AC-9: бейдж «Fran» не выдан, «Первая кровь» — обоим', (await cnt(`select count(*)::int c from user_badges where user_id = any($1) and code='fran'`, [[P.p3, P.p4]])) === 0
+  && (await cnt(`select count(*)::int c from user_badges where user_id = any($1) and code='first_result'`, [[P.p3, P.p4]])) === 2);
+ok('AC-14: p4 с выключенными уведомлениями — уведомления нет', (await cnt(`select count(*)::int c from notifications where user_id=$1`, [P.p4])) === 0);
+
+// AC-10: один результат на блок
+await expectCode('AC-10: p1 повторно в блоке', 'already_logged', plog(P.p1, pw, 'RX', 700));
+await expectCode('AC-10: p2 (уже в паре) сам в блоке', 'already_logged', plog(P.p2, pw, 'RX', 700));
+await expectCode('AC-10: p2 (уже в паре) с другим напарником', 'already_logged', plog(P.p2, pw, 'RX', 700, P.p5));
+
+// AC-11: напарник уже записан — ничего не сохраняется
+const p5Res0 = await cnt(`select count(*)::int c from results where user_id=$1`, [P.p5]);
+const p5Xp0 = await cnt(`select count(*)::int c from xp_events where user_id=$1`, [P.p5]);
+await expectCode('AC-11: p5 выбирает уже записанного p1', 'partner_already_logged', plog(P.p5, pw, 'RX', 700, P.p1));
+await expectCode('AC-11: p5 выбирает напарника из чужой пары (p2)', 'partner_already_logged', plog(P.p5, pw, 'RX', 700, P.p2));
+ok('AC-11: у p5 ни результата, ни XP', (await cnt(`select count(*)::int c from results where user_id=$1`, [P.p5])) === p5Res0
+  && (await cnt(`select count(*)::int c from xp_events where user_id=$1`, [P.p5])) === p5Xp0);
+
+// AC-12 / AC-22: недопустимый напарник
+await expectCode('AC-12: напарник — сам себе', 'invalid_partner', plog(P.p5, pw, 'RX', 700, P.p5));
+await expectCode('AC-12: напарник — посторонний', 'invalid_partner', plog(P.p5, pw, 'RX', 700, U.out));
+await expectCode('AC-22: напарник — атлет другого зала', 'invalid_partner', plog(P.p5, pw, 'RX', 700, N.b));
+await expectCode('AC-12: напарник — несуществующий пользователь', 'invalid_partner', plog(P.p5, pw, 'RX', 700, 'cccccccc-0000-0000-0000-000000000000'));
+await expectCode('AC-22: посторонний записывает в парный блок', 'wod_not_found', plog(U.out, pw, 'RX', 700, P.p1));
+await expectCode('AC-22: атлет другого зала записывает в парный блок', 'wod_not_found', plog(N.b, pw, 'RX', 700));
+ok('AC-12: после отказов у p5 ничего не сохранено', (await cnt(`select count(*)::int c from results where user_id=$1`, [P.p5])) === p5Res0);
+
+// AC-13: в обычном блоке напарника нет; в парном можно без напарника
+await expectCode('AC-13: напарник в обычном блоке', 'invalid_partner', plog(P.p5, pn, 'RX', 700, P.p6));
+const pr5 = await plog(P.p5, pw, 'RX', 900);
+ok('AC-13: без напарника — одна строка, без PR', (await cnt(`select count(*)::int c from results where wod_id=$1 and (user_id=$2 or partner_id=$2 or logged_by=$2)`, [pw.id, P.p5])) === 1
+  && pr5.paired === true && pr5.partner_name === null && pr5.is_pr === false);
+
+// Остальные пары доски: тренер + владелец (м+ж), p6 + p7 (ж+ж); у p6 исчерпан дневной лимит тренировок
+await plog(P.pc, pw, 'Scaled', 1000, P.po);
+await db.query(`insert into xp_events (user_id, reason, amount, ref_id) values ($1, 'workout', 0, 'test-a'), ($1, 'workout', 0, 'test-b')`, [P.p6]);
+const pr7 = await plog(P.p7, pw, 'RX', 850, P.p6);
+const p6Row = await rowOf(P.p6, pw);
+ok('AC-8: дневной лимит считается у каждого — у p6 нет XP за тренировку', !(await xpRows(P.p6, p6Row.id)).includes('workout'));
+ok('AC-8: у записавшей p7 (второй блок дня) — «Ещё блок дня»', pr7.xp_items.some(i => i.reason === 'block'));
+await plog(P.p3, pw, 'RX', 800, P.p4);
+
+// AC-18 / AC-19: доска — одна строка на пару, категории м / ж / смешанные
+const board = (await as(P.p5, `select * from wod_leaderboard where wod_id=$1`, [pw.id])).rows;
+const bRow = (u) => board.find(b => b.user_id === u);
+ok(`AC-18: одна строка на запись (${board.length}), строк напарников нет`, board.length === 5 && !board.some(b => [P.p2, P.p4, P.po, P.p6].includes(b.user_id)));
+ok('AC-18: p1 + p2 — 1-е место в «Мужчины», p3 + p4 — 2-е',
+  bRow(P.p1).category === 'm' && Number(bRow(P.p1).place) === 1 && bRow(P.p1).partner_name === 'p2' && bRow(P.p1).partner_result_id === p2Row.id
+  && bRow(P.p3).category === 'm' && Number(bRow(P.p3).place) === 2);
+ok('AC-19: тренер + владелица — «Смешанные» (x)', bRow(P.pc).category === 'x' && Number(bRow(P.pc).place) === 1);
+ok('AC-19: p7 + p6 — «Женщины», отдельно от p5 без напарника (тоже f)', bRow(P.p7).category === 'f' && bRow(P.p7).partner_name === 'p6'
+  && bRow(P.p5).category === 'f' && bRow(P.p5).partner_id === null && Number(bRow(P.p7).place) === 1 && Number(bRow(P.p5).place) === 2);
+ok('обычный блок: category = sex, partner_* пусты', (await as(P.p7, `select * from wod_leaderboard where wod_id=$1`, [pnl.id])).rows.every(b => b.category === b.sex && b.partner_id === null && b.paired === false));
+ok('log_result возвращает место пары на доске', pr1.place === 1);
+
+// AC-21: один пост на пару
+const posts = (await db.query(`select user_id, payload from feed_items where kind='result' and payload->>'wod_id' = $1`, [pw.id])).rows;
+const p1Post = posts.find(p => p.user_id === P.p1);
+ok('AC-21: у пары p1+p2 один пост — от p1, с именем напарника, без PR', p1Post && p1Post.payload.partner_name === 'p2' && p1Post.payload.paired === true && p1Post.payload.is_pr === false
+  && !posts.some(p => p.user_id === P.p2));
+ok('AC-21: постов результатов = числу записей на доске', posts.length === 5);
+
+// RLS (AC-22) и кандидаты (AC-5, AC-6)
+ok('AC-22: посторонний не видит блок, результаты и доску зала', (await as(U.out, `select count(*)::int c from wods where gym_id=$1`, [pg.id])).rows[0].c === 0
+  && (await as(U.out, `select count(*)::int c from results where wod_id=$1`, [pw.id])).rows[0].c === 0
+  && (await as(U.out, `select count(*)::int c from wod_leaderboard where wod_id=$1`, [pw.id])).rows[0].c === 0);
+ok('AC-22: атлет другого зала не видит результаты и доску', (await as(N.b, `select count(*)::int c from results where wod_id=$1`, [pw.id])).rows[0].c === 0
+  && (await as(N.b, `select count(*)::int c from wod_leaderboard where wod_id=$1`, [pw.id])).rows[0].c === 0);
+const cand = (await as(P.p1, `select * from pair_candidates($1)`, [pf.id])).rows;
+ok('AC-6: в кандидатах Fran p3/p4 «уже записаны», остальные свободны, свободные — первыми',
+  cand.length === 8 && !cand.some(c => c.user_id === P.p1) && cand.find(c => c.user_id === P.p3).logged && cand.find(c => c.user_id === P.p4).logged
+  && cand.filter(c => !c.logged).length === 6 && cand.findIndex(c => c.logged) === 6);
+
+// check_badges: личный Fran даёт бейдж (регрессия); его удаление не делает парный Fran рекордом
+const pfs = await mkWod(P.pc, `, p_benchmark_id => $3`, [fran]);
+const prs3 = await plog(P.p3, pfs, 'RX', 290);
+ok('личный Fran после парного: первый замер и бейдж «Fran»', prs3.baseline && prs3.badges.some(b => b.code === 'fran'));
+await as(P.p3, `select delete_result($1)`, [prs3.result_id]);
+ok('удаление личного Fran не восстанавливает PR из парного', (await cnt(`select count(*)::int c from personal_records where user_id=$1 and pr_key like $2`, [P.p3, `b:${fran}:%`])) === 0);
+
+// Прямая запись в таблицу — как и раньше, запрещена
+await expectErr('прямой insert парной строки атлетом запрещён', as(P.p5, `insert into results (wod_id, user_id, scale, score, partner_id) values ($1, auth.uid(), 'RX', 1, $2)`, [pn.id, P.p6]));
+
+// AC-20: итоги дня и очки номинаций — обоим партнёрам
+const podOf = async (u) => (await db.query(`select amount, ref_id from xp_events where user_id=$1 and reason='podium'`, [u])).rows;
+const podN = (await db.query(`select daily_podium() n`)).rows[0].n;
+ok(`AC-20: итоги дня — награждены 7 (пары «М» RX: 4, «Ж» RX: p7, p6, p5) (${podN})`, podN === 7);
+const pod1 = await podOf(P.p1), pod2 = await podOf(P.p2), pod3 = await podOf(P.p3), pod4 = await podOf(P.p4);
+ok('AC-20: 1-е место пары — +20 обоим (p1, p2)', pod1.length === 1 && pod1[0].amount === 20 && pod2.length === 1 && pod2[0].amount === 20
+  && pod1[0].ref_id === `podium:${pw.id}:RX:m` && pod2[0].ref_id === pod1[0].ref_id);
+ok('AC-20: 2-е место пары — +15 обоим (p3, p4)', pod3.length === 1 && pod3[0].amount === 15 && pod4.length === 1 && pod4[0].amount === 15);
+ok('AC-20: «Женщины»: p7 и p6 — 1-е, p5 — 2-е', (await podOf(P.p7))[0]?.amount === 20 && (await podOf(P.p6))[0]?.amount === 20 && (await podOf(P.p5))[0]?.amount === 15);
+ok('AC-20: доска «Смешанные» с одной парой не награждается', (await podOf(P.pc)).length === 0 && (await podOf(P.po)).length === 0);
+ok('AC-20: «Чемпион дня» обоим из пары', (await cnt(`select count(*)::int c from user_badges where user_id = any($1) and code='champion'`, [[P.p1, P.p2]])) === 2);
+ok('AC-20: уведомление напарнику — «в паре с p1»', (await db.query(`select text from notifications where user_id=$1 and kind='podium'`, [P.p2])).rows[0]?.text
+  === '🥇 1-е место в «Pair Chipper» (RX) в паре с p1! +20 XP');
+ok('AC-20: p4 с выключенными уведомлениями — без уведомления о месте', (await cnt(`select count(*)::int c from notifications where user_id=$1 and kind='podium'`, [P.p4])) === 0);
+ok('AC-20: повторный запуск итогов ничего не дублирует', (await db.query(`select daily_podium() n`)).rows[0].n === 0);
+const ptsP = Object.fromEntries((await db.query(`select * from athlete_points($1, $2::date, $2::date)`, [pg.id, today])).rows.map(r => [r.user_id, r]));
+ok(`AC-20: очки напарника p2 = очкам p1 (день 1, блок 1, обогнал 1: ${ptsP[P.p2]?.points})`,
+  ptsP[P.p2]?.days === 1 && ptsP[P.p2]?.blocks === 1 && ptsP[P.p2]?.beaten === 1 && ptsP[P.p2]?.points === 20
+  && ptsP[P.p1]?.days === 1 && ptsP[P.p1]?.blocks === 1 && ptsP[P.p1]?.beaten === 1 && ptsP[P.p1]?.points === ptsP[P.p2]?.points);
+ok('AC-20: напарник p6 обогнала p5 вместе с p7', ptsP[P.p6]?.beaten === 1 && ptsP[P.p5]?.beaten === 0);
+
+// AC-15 / AC-23 / AC-22: кто не может удалить или отвязать общий результат
+const fake = 'cccccccc-0000-0000-0000-000000000001';
+await expectCode('AC-15: напарник p2 не удаляет общий результат', 'forbidden', as(P.p2, `select delete_result($1)`, [p2Row.id]));
+await expectCode('AC-23: атлет зала p3 не удаляет чужой парный результат', 'forbidden', as(P.p3, `select delete_result($1)`, [p1Row.id]));
+await expectCode('AC-23: атлет зала p3 не удаляет строку напарника', 'forbidden', as(P.p3, `select delete_result($1)`, [p2Row.id]));
+await expectCode('AC-23: атлет зала p3 не отвязывает p2', 'forbidden', as(P.p3, `select unlink_pair_result($1)`, [p2Row.id]));
+await expectCode('записавший p1 не «отвязывает» напарника', 'forbidden', as(P.p1, `select unlink_pair_result($1)`, [p2Row.id]));
+await expectCode('записавший p1 не отвязывает свою строку', 'forbidden', as(P.p1, `select unlink_pair_result($1)`, [p1Row.id]));
+await expectCode('тренер не отвязывает за напарника', 'forbidden', as(P.pc, `select unlink_pair_result($1)`, [p2Row.id]));
+await expectCode('AC-22: посторонний не отвязывает', 'forbidden', as(U.out, `select unlink_pair_result($1)`, [p2Row.id]));
+await expectCode('AC-22: посторонний не удаляет', 'forbidden', as(U.out, `select delete_result($1)`, [p1Row.id]));
+await expectCode('AC-22: атлет другого зала не отвязывает', 'forbidden', as(N.b, `select unlink_pair_result($1)`, [p2Row.id]));
+await expectCode('AC-22: атлет другого зала не удаляет', 'forbidden', as(N.b, `select delete_result($1)`, [p2Row.id]));
+await expectCode('несуществующий результат — unlink', 'not_found', as(P.p2, `select unlink_pair_result($1)`, [fake]));
+await expectCode('несуществующий результат — delete', 'not_found', as(P.p2, `select delete_result($1)`, [fake]));
+ok('после отказов обе строки пары на месте', (await cnt(`select count(*)::int c from results where id = any($1)`, [[p1Row.id, p2Row.id]])) === 2);
+
+// AC-16: p2 отвязывается — у него результат и XP за него пропадают, у p1 остаются
+const p1BeforeUnlink = await stOf(P.p1), p2BeforeUnlink = await stOf(P.p2);
+const p2Back = await cnt(`select coalesce(sum(amount),0)::int c from xp_events where user_id=$1 and ref_id=$2`, [P.p2, p2Row.id]);
+await as(P.p2, `select unlink_pair_result($1)`, [p2Row.id]);
+const p2AfterUnlink = await stOf(P.p2), p1AfterUnlink = await stOf(P.p1);
+ok('AC-16: строки p2 нет', !(await rowOf(P.p2, pw)));
+ok(`AC-16: XP p2 −${p2Back}, тренировка и неделя −1`, p2Back > 0 && p2AfterUnlink.xp === p2BeforeUnlink.xp - p2Back
+  && p2AfterUnlink.workouts === p2BeforeUnlink.workouts - 1 && p2AfterUnlink.week_workouts === p2BeforeUnlink.week_workouts - 1
+  && (await cnt(`select count(*)::int c from xp_events where ref_id=$1`, [p2Row.id])) === 0);
+// Бейджи и место дня (итоги уже подведены) — отдельные награды, отвязка их не снимает, как и удаление результата
+ok('AC-16: XP p2 вернулся к значению до записи (без учёта бейджей и места дня)', p2AfterUnlink.xp === p2St0.xp
+  + (await cnt(`select coalesce(sum(amount),0)::int c from xp_events where user_id=$1 and reason in ('badge','podium') and created_at >= (select created_at from results where id=$2)`, [P.p2, p1Row.id])));
+ok('AC-16: у p1 результат, XP и тренировка остались', (await rowOf(P.p1, pw))?.partner_id === null
+  && p1AfterUnlink.xp === p1BeforeUnlink.xp && p1AfterUnlink.workouts === p1BeforeUnlink.workouts);
+const solo = (await as(P.p1, `select * from wod_leaderboard where wod_id=$1 and user_id=$2`, [pw.id, P.p1])).rows[0];
+ok('AC-16: на доске p1 один, «Мужчины»', solo.partner_id === null && solo.partner_name === null && solo.category === 'm');
+ok('AC-16: записавшему — уведомление об отвязке', (await db.query(`select text from notifications where user_id=$1 and kind='pair_unlinked'`, [P.p1])).rows[0]?.text
+  === 'p2 отвязался от общего результата в «Pair Chipper»');
+const p1PostAfter = (await db.query(`select payload from feed_items where result_id=$1 and kind='result'`, [p1Row.id])).rows[0].payload;
+ok('AC-16: из поста пары убран напарник', !('partner_name' in p1PostAfter) && !('partner_id' in p1PostAfter) && p1PostAfter.paired === true);
+await expectCode('AC-16: повторная отвязка — строки уже нет', 'not_found', as(P.p2, `select unlink_pair_result($1)`, [p2Row.id]));
+const p2Again = await plog(P.p2, pw, 'Scaled', 1100);
+ok('AC-16: p2 может записать блок заново', p2Again.result_id && p2Again.paired === true);
+
+// AC-17: записавший удаляет общий результат — у обоих
+await db.query(`update profiles set notify = true where id = $1`, [P.p4]);
+const p3Row = await rowOf(P.p3, pw), p4Row = await rowOf(P.p4, pw);
+const p3B = await stOf(P.p3), p4B = await stOf(P.p4);
+const p3Back = await cnt(`select coalesce(sum(amount),0)::int c from xp_events where ref_id=$1`, [p3Row.id]);
+const p4Back = await cnt(`select coalesce(sum(amount),0)::int c from xp_events where ref_id=$1`, [p4Row.id]);
+const counted = async (row) => cnt(`select count(*)::int c from xp_events where ref_id=$1 and reason='workout'`, [row.id]);
+const p3Cnt = await counted(p3Row), p4Cnt = await counted(p4Row);
+await as(P.p3, `select delete_result($1)`, [p3Row.id]);
+const p3A = await stOf(P.p3), p4A = await stOf(P.p4);
+ok('AC-17: строк пары p3+p4 нет', !(await rowOf(P.p3, pw)) && !(await rowOf(P.p4, pw)));
+ok(`AC-17: XP откатился у обоих (−${p3Back} / −${p4Back})`, p3A.xp === p3B.xp - p3Back && p4A.xp === p4B.xp - p4Back
+  && p3A.week_workouts === p3B.week_workouts - p3Cnt && p4A.week_workouts === p4B.week_workouts - p4Cnt
+  && p3A.workouts === p3B.workouts - p3Cnt && p4A.workouts === p4B.workouts - p4Cnt);
+ok('AC-17: напарнику — уведомление об удалении', (await db.query(`select text from notifications where user_id=$1 and kind='pair_deleted'`, [P.p4])).rows[0]?.text
+  === 'p3 удалил ваш общий результат в «Pair Chipper»');
+ok('AC-17: пост пары удалён', (await cnt(`select count(*)::int c from feed_items where result_id=$1`, [p3Row.id])) === 0);
+ok('AC-17: p4 может записать блок заново', (await plog(P.p4, pw, 'RX', 820, P.p3)).partner_name === 'p3');
+
+// AC-17: тренер удаляет пару по строке напарника — удаляются обе
+const p7Row = await rowOf(P.p7, pw);
+await as(P.pc, `select delete_result($1)`, [p6Row.id]);
+ok('AC-17: тренер удалил пару p7+p6 по строке напарника', !(await rowOf(P.p6, pw)) && !(await rowOf(P.p7, pw))
+  && (await cnt(`select count(*)::int c from xp_events where ref_id = any($1)`, [[p6Row.id, p7Row.id]])) === 0);
+ok('AC-17: уведомление напарнику — с именем тренера', (await db.query(`select text from notifications where user_id=$1 and kind='pair_deleted'`, [P.p6])).rows[0]?.text
+  === 'pc удалил ваш общий результат в «Pair Chipper»');
+
+// Старые вызовы продолжают работать: одна версия каждой функции (без перегрузок),
+// позиционный log_result из e2e/stand/seed.mjs и именованный create_wod из publish-day.mjs
+const overloads = (await db.query(`select proname, count(*)::int c from pg_proc where pronamespace = 'public'::regnamespace
+  and proname in ('create_wod','update_wod','log_result','delete_result','unlink_pair_result','pair_candidates') group by proname`)).rows;
+ok('нет перегрузок create_wod / update_wod / log_result / …', overloads.length === 6 && overloads.every(r => r.c === 1));
+const pSeed = await mkWod(P.pc, `, p_title => 'Seed-style', p_format => 'for_time', p_score_type => 'time', p_description => 'x', p_time_cap_sec => null, p_benchmark_id => null, p_exercise_id => null, p_rep_max => null, p_kind => 'wod'`);
+ok('create_wod с именованными аргументами publish-day.mjs — обычный блок', pSeed.paired === false);
+ok('позиционный log_result(wod, scale, score) как в seed.mjs', (await as(P.p5, `select log_result($1, $2, $3) r`, [pSeed.id, 'RX', 600])).rows[0].r.result_id);

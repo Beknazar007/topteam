@@ -134,6 +134,7 @@ export function TodayPage() {
                   <span className="w-[72px] shrink-0 font-bold text-muted">{KIND_LABEL[b.kind]}</span>
                   <span className="min-w-0 flex-1">
                     <span className="font-bold">{b.title}</span>
+                    {b.paired && <span className="ml-1.5 text-[12px] font-bold text-accent">🤝 В парах</span>}
                     {b.description && (
                       <span className="block whitespace-pre-wrap text-[13px] text-muted">{b.description}</span>
                     )}
@@ -175,13 +176,23 @@ function WodCard({
     : wod.exercise_id && wod.rep_max
       ? `e:${wod.exercise_id}:${wod.rep_max}`
       : null;
-  const pr = prKey ? prs.data?.get(prKey) : undefined;
+  // В парном блоке рекорды не считаются — свой PR там не показываем
+  const pr = prKey && !wod.paired ? prs.data?.get(prKey) : undefined;
 
   const remove = async () => {
     if (!confirm(`Удалить WOD «${wod.title}»?`)) return;
     const { error } = await supabase.rpc('delete_wod', { p_wod: wod.id });
     if (error) alert(errorText(error));
     else void qc.invalidateQueries({ queryKey: ['wods'] });
+  };
+
+  // Напарник убирает общий результат у себя (AC-15, AC-16); удалить его может только записавший
+  const unlink = async () => {
+    if (!mine || !confirm('Убрать этот результат у себя?')) return;
+    const { error } = await supabase.rpc('unlink_pair_result', { p_result: mine.id });
+    if (error) return alert(errorText(error));
+    for (const k of ['wod-results', 'leaderboard', 'me', 'feed', 'athlete', 'mylog', 'pair-candidates'])
+      void qc.invalidateQueries({ queryKey: [k] });
   };
 
   return (
@@ -192,6 +203,7 @@ function WodCard({
             <span className="grid h-6 w-6 place-items-center rounded-lg bg-accent text-[12px] font-black text-white">{n}</span>
           )}
           {n ? KIND_LABEL[wod.kind] : `${formatDay(wod.wod_date)} · ${KIND_LABEL[wod.kind]}`}
+          {wod.paired && <span className="rounded-lg bg-accent/15 px-2 py-0.5 normal-case tracking-normal text-accent">🤝 В парах</span>}
         </span>
         {isLoggable(wod) && wod.format !== 'other' && (
           <span className="rounded-lg bg-surface2 px-2 py-0.5 text-accent">{FORMAT_LABEL[wod.format]}</span>
@@ -218,13 +230,28 @@ function WodCard({
       {!future &&
         isLoggable(wod) &&
         (mine ? (
-          <div className="mt-3 flex items-center justify-between rounded-2xl bg-surface2 px-4 py-3">
-            <span className="text-sm font-bold text-muted">Твой результат · {mine.scale}</span>
-            <span className="num text-lg font-black">
-              {mine.is_pr && '🏆 '}
-              {formatScore(wod.score_type, Number(mine.score), mine.capped)}
-            </span>
-          </div>
+          <>
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-surface2 px-4 py-3">
+              <span className="min-w-0 text-sm font-bold text-muted">
+                Твой результат · {mine.scale}
+                {mine.partner?.display_name && (
+                  <span className="block truncate font-semibold">🤝 в паре с {mine.partner.display_name}</span>
+                )}
+              </span>
+              <span className="num shrink-0 text-lg font-black">
+                {mine.is_pr && '🏆 '}
+                {formatScore(wod.score_type, Number(mine.score), mine.capped)}
+              </span>
+            </div>
+            {mine.logged_by && (
+              <button
+                onClick={unlink}
+                className="mt-2 h-12 w-full rounded-2xl border border-line font-bold text-muted active:scale-[0.98]"
+              >
+                Отвязаться
+              </button>
+            )}
+          </>
         ) : (
           <button
             onClick={() => openLog(wod)}

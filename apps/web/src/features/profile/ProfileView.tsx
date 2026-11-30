@@ -149,6 +149,7 @@ export function ProfileView({ userId, actions }: { userId: string; actions?: Rea
                 <div className="truncate font-bold">{h.wods?.title}</div>
                 <div className="text-[12px] text-muted">
                   {h.wods ? formatDay(h.wods.wod_date) : ''} · {h.scale}
+                  {h.partner?.display_name ? ` · 🤝 в паре с ${h.partner.display_name}` : ''}
                 </div>
               </div>
               <div className="num shrink-0 text-right font-black">

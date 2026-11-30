@@ -12,6 +12,8 @@ export interface LogEntry {
   capped: boolean;
   is_pr: boolean;
   created_at: string;
+  /** Напарник, если результат парный */
+  partner?: { display_name: string } | null;
   wods: { title: string; kind: WodKind; score_type: ScoreType; wod_date: string } | null;
 }
 export interface XpEntry {
@@ -29,7 +31,7 @@ export function useMyLog(userId: string | undefined, gymId: string | undefined) 
       const [r, x, m] = await Promise.all([
         supabase
           .from('results')
-          .select('id, scale, score, capped, is_pr, created_at, wods(title, kind, score_type, wod_date)')
+          .select('id, scale, score, capped, is_pr, created_at, partner:profiles!results_partner_id_fkey(display_name), wods(title, kind, score_type, wod_date)')
           .eq('user_id', userId!)
           .order('created_at', { ascending: false })
           .limit(5000),

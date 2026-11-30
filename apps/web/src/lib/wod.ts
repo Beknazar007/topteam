@@ -37,6 +37,8 @@ export interface Wod {
   kind: WodKind;
   position: number;
   show_early: boolean;
+  /** «В парах»: двое записывают один общий результат. */
+  paired: boolean;
   created_at: string;
 }
 export interface Result {
@@ -49,6 +51,11 @@ export interface Result {
   is_pr: boolean;
   rpe: number | null;
   note: string | null;
+  /** Напарник (в парном блоке). */
+  partner_id: string | null;
+  /** Кто записал общий результат; заполнено только у напарника — значит, «я напарник». */
+  logged_by: string | null;
+  partner?: { display_name: string } | null;
 }
 export interface Benchmark {
   id: number;
@@ -84,6 +91,9 @@ export interface LogResponse {
   streak_up: boolean;
   week_workouts: number;
   week_goal: number;
+  paired: boolean;
+  partner_id: string | null;
+  partner_name: string | null;
 }
 
 export const FORMAT_LABEL: Record<WodFormat, string> = {
@@ -141,7 +151,11 @@ export function useWodResults(wodIds: string[], userId: string | undefined) {
     queryKey: ['wod-results', wodIds.join(','), userId],
     enabled: wodIds.length > 0 && Boolean(userId),
     queryFn: async () => {
-      const { data, error } = await supabase.from('results').select('*').in('wod_id', wodIds);
+      const { data, error } = await supabase
+        .from('results')
+        // явная связь: у results три связи с profiles (user_id, partner_id, logged_by)
+        .select('*, partner:profiles!results_partner_id_fkey(display_name)')
+        .in('wod_id', wodIds);
       if (error) throw error;
       const rows = data as Result[];
       const mine = new Map<string, Result>();
