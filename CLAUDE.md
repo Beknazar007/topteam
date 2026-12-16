@@ -17,7 +17,7 @@ apps/web/src/components/ общие компоненты (SideNav, карточ�
 supabase/migrations/     SQL-миграции (имя: YYYYMMDDHHMMSS_slug.sql)
 supabase/tests/          db.test.mjs — тесты БД на PGlite (без прода и Docker)
 supabase/functions/      Edge Functions
-supabase/scripts/        migrate.mjs (миграции в прод), publish-day.mjs (программа дня по фото)
+supabase/scripts/        migrate.mjs (миграции в прод), wipe-legacy.mjs и set-owner.mjs (разовые шаги выкатки хифза, только после «да»)
 specs/ reviews/ pipeline/ e2e/ docs/user-guide/ videos/   — артефакты агентов (см. ниже)
 ```
 
@@ -52,7 +52,7 @@ cd supabase/tests && npm ci && npm test            # тесты БД: все м�
 - **Цвета** — классы темы Tailwind (`bg-accent`, `text-muted` …), без hex в компонентах.
 - **Комментарии объясняют «почему».**
 - **Секреты** — только в `.env*` (git-ignored) и в панелях Supabase/Cloudflare/GitHub. service_role и токен бота — никогда во фронтенде.
-- **Боевая база** — никогда не писать при разработке и тестах. Исключение — агент `coach-assistant` публикует программу дня скриптом `publish-day.mjs` после «да» человека.
+- **Боевая база** — никогда не писать при разработке и тестах.
 - **Никогда не трогать** чужие проекты: Supabase `tmc-prod`/`tmc-dev`, Cloudflare `medrese`, `tmc-profit-express`, папку `AI ideas/tmc`.
 - **Git:** работа в ветке `feature/<feature>`; коммит, пуш, мерж — только по явному указанию человека.
 - **Задачи** — в хабе (`hub`, см. глобальный CLAUDE.md): `PR` с `Closes Beknazar007/projects-hub#N`.
@@ -86,8 +86,7 @@ pm → [человек утверждает спеку] → architect → develo
 | video-scriptwriter | `videos/scenarios/<feature>.md` — шаги + озвучка |
 | video-producer | `videos/output/<feature>/<role>-<lang>.mp4` + `.srt` |
 | publisher | `videos/registry.json`; публикует в Telegram только одобренные видео |
-| coach-assistant | вне конвейера: фото доски → программа дня в приложении (после «да») |
 
-**Ручные ворота (агенты их не обходят):** утверждение спеки (`Статус: утверждено` ставит человек), мерж PR (= деплой в прод), тег, одобрение видео (`"approved": true` ставит человек), публикация программы дня по фото. Никаких автопубликаций.
+**Ручные ворота (агенты их не обходят):** утверждение спеки (`Статус: утверждено` ставит человек), мерж PR (= деплой в прод), тег, одобрение видео (`"approved": true` ставит человек). Никаких автопубликаций.
 
 **Здоровье и безопасность.** Советы о травмах, противопоказаниях, питании, весах для новичков — не сочиняются агентами как готовые: пометка `⚠ ТРЕБУЕТ ПРОВЕРКИ ТРЕНЕРОМ` рядом с фрагментом и в отчёте. Названия упражнений и форматов (EMOM, AMRAP, 1RM) пометки не требуют.
