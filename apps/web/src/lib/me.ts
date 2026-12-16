@@ -43,6 +43,32 @@ export function homePath(role: Role | null | undefined): string {
   return isStaff(role) ? '/students' : '/';
 }
 
+type MeClient = Pick<typeof supabase, 'from' | 'rpc'>;
+
+/**
+ * Профиль, группа, роль и признак владельца платформы.
+ * Ошибка любого из трёх запросов — это ошибка загрузки (экран «Повторить»), а не «нет группы» / «не владелец»:
+ * иначе сбой сети отправил бы участника на онбординг (замечание ревью этапа 0, №1).
+ */
+export async function fetchMe(client: MeClient, uid: string): Promise<Me | null> {
+  const [p, m, o] = await Promise.all([
+    client.from('profiles').select('*').eq('id', uid).maybeSingle(),
+    client.from('gym_members').select('role, gyms(*)').eq('user_id', uid).maybeSingle(),
+    client.rpc('is_app_owner'),
+  ]);
+  if (p.error) throw p.error;
+  if (m.error) throw m.error;
+  if (o.error) throw o.error;
+  if (!p.data) return null;
+  const group = (m.data?.gyms as unknown as Group | null) ?? null;
+  return {
+    profile: p.data as Profile,
+    group,
+    role: group ? ((m.data?.role as Role) ?? null) : null,
+    isAppOwner: o.data === true,
+  };
+}
+
 /** Текущий пользователь: профиль, группа (одна, AC-5), роль и признак владельца платформы. */
 export function useMe() {
   const { session } = useAuth();
@@ -50,21 +76,6 @@ export function useMe() {
   return useQuery({
     queryKey: [...ME_KEY, uid],
     enabled: Boolean(uid),
-    queryFn: async (): Promise<Me | null> => {
-      const [p, m, o] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', uid!).maybeSingle(),
-        supabase.from('gym_members').select('role, gyms(*)').eq('user_id', uid!).maybeSingle(),
-        supabase.rpc('is_app_owner'),
-      ]);
-      if (p.error) throw p.error;
-      if (!p.data) return null;
-      const group = (m.data?.gyms as unknown as Group | null) ?? null;
-      return {
-        profile: p.data as Profile,
-        group,
-        role: group ? ((m.data?.role as Role) ?? null) : null,
-        isAppOwner: o.data === true,
-      };
-    },
+    queryFn: () => fetchMe(supabase, uid!),
   });
 }

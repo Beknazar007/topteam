@@ -7,8 +7,12 @@ const token = process.env.SUPABASE_ACCESS_TOKEN;
 if (!token) throw new Error('SUPABASE_ACCESS_TOKEN не задан (node --env-file=supabase/.env.deploy ...)');
 
 const tgId = process.argv[2];
-// Только цифры: значение подставляется в SQL, иначе это была бы инъекция
-if (!/^\d{1,20}$/.test(tgId ?? '')) throw new Error('Укажи Telegram id числом: set-owner.mjs <tg_id> [--confirm]');
+// Только цифры: значение подставляется в SQL, иначе это была бы инъекция.
+// И не больше bigint (app_owners.tg_id): 20 цифр прошли бы регулярку, но запрос упал бы уже на сервере.
+const BIGINT_MAX = 9223372036854775807n;
+if (!/^\d{1,19}$/.test(tgId ?? '') || BigInt(tgId) < 1n || BigInt(tgId) > BIGINT_MAX) {
+  throw new Error('Укажи Telegram id положительным числом до 9223372036854775807: set-owner.mjs <tg_id> [--confirm]');
+}
 const confirm = process.argv.includes('--confirm');
 
 async function q(query) {
