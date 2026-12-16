@@ -8,14 +8,15 @@ export function Segmented<T extends string | number>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="flex gap-1 rounded-2xl bg-surface2 p-1">
+    <div className="flex gap-1 rounded-2xl border border-line bg-surface2 p-1">
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
+          aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`h-11 flex-1 rounded-xl text-sm font-extrabold transition-colors ${
-            value === o.value ? 'bg-accent text-white' : 'text-muted'
+          className={`min-h-12 min-w-0 flex-1 break-words rounded-xl px-1 py-1 text-sm font-extrabold leading-tight transition-colors ${
+            value === o.value ? 'bg-surface text-text shadow-sm' : 'text-muted'
           }`}
         >
           {o.label}

@@ -4,12 +4,9 @@ import { Button } from '../../components/ui/Button';
 import { callFunction, supabase } from '../../lib/supabase';
 import { useAuth, pendingInvite } from '../../lib/auth';
 import { botLink, webApp } from '../../lib/telegram';
+import { useT } from '../../lib/i18n';
 
-const FEATURES = [
-  ['⚡', 'Результат за 10 секунд'],
-  ['🏆', 'Рейтинг зала каждый день'],
-  ['🔥', 'Серии, уровни и бейджи'],
-] as const;
+const FEATURE_ICONS = ['📖', '☝️', '✍️'] as const;
 
 const PENDING_KEY = 'topteam.pendingLogin';
 type Pending = { nonce: string; secret: string; url: string; until: number };
@@ -36,6 +33,7 @@ function randomSecret() {
 }
 
 export function LoginPage() {
+  const t = useT();
   const { session, tgError } = useAuth();
   const [pending, setPending] = useState<Pending | null>(loadPending);
   const [error, setError] = useState<string | null>(null);
@@ -54,15 +52,15 @@ export function LoginPage() {
       savePending(null);
       setPending(null);
       finishing.current = false;
-      if (otpErr) setError('Не удалось войти. Попробуй ещё раз.');
+      if (otpErr) setError(t.login.otpFail);
       return;
     }
     if (status >= 400 && status < 500) {
       savePending(null);
       setPending(null);
-      setError(data.status === 'expired' ? 'Время входа истекло. Нажми кнопку ещё раз.' : 'Вход прерван. Попробуй ещё раз.');
+      setError(data.status === 'expired' ? t.login.expired : t.login.aborted);
     }
-  }, []);
+  }, [t]);
 
   // Опрос раз в 2 сек, пока ждём подтверждения в Telegram (и сразу при возврате в приложение)
   useEffect(() => {
@@ -71,7 +69,7 @@ export function LoginPage() {
       if (pending.until < Date.now()) {
         savePending(null);
         setPending(null);
-        setError('Время входа истекло. Нажми кнопку ещё раз.');
+        setError(t.login.expired);
         return;
       }
       void poll(pending);
@@ -84,7 +82,7 @@ export function LoginPage() {
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [pending, poll]);
+  }, [pending, poll, t]);
 
   if (session) return <Navigate to="/" replace />;
 
@@ -102,27 +100,25 @@ export function LoginPage() {
       setPending(p);
       window.location.href = data.url; // открывает приложение Telegram
     } catch {
-      setError('Сервер входа недоступен. Проверь интернет и попробуй ещё раз.');
+      setError(t.login.serverDown);
     } finally {
       setStarting(false);
     }
   };
 
   return (
-    <div className="flex min-h-[100dvh] flex-col justify-end md:justify-center bg-[radial-gradient(circle_at_70%_25%,rgba(255,107,44,.35),transparent_55%),radial-gradient(circle_at_20%_60%,rgba(194,24,91,.25),transparent_50%)] px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))]">
+    <div className="login-bg flex min-h-[100dvh] flex-col justify-end px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))] md:justify-center">
       <div className="mx-auto w-full max-w-md">
-        <h1 className="text-[44px] font-black leading-[0.95] tracking-tight min-[360px]:text-[52px] md:text-[64px]">
-          TOP<span className="text-accent">TEAM</span>
+        <h1 className="text-[40px] font-black leading-[1] tracking-tight min-[360px]:text-[46px] md:text-[60px]">
+          Kazyk <span className="text-gold">· Хифз</span>
         </h1>
-        <p className="mt-3 text-[17px] leading-snug text-muted">
-          Цифровая доска твоего зала.
-          <br />
-          Записывай. Бей рекорды. Качай уровень.
-        </p>
+        <p className="mt-3 text-[17px] leading-snug text-muted">{t.app.tagline}</p>
         <ul className="my-7 grid gap-2.5">
-          {FEATURES.map(([icon, text]) => (
+          {t.login.features.map((text, i) => (
             <li key={text} className="flex items-center gap-3 font-semibold">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface text-xl">{icon}</span>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface text-xl" aria-hidden>
+                {FEATURE_ICONS[i]}
+              </span>
               {text}
             </li>
           ))}
@@ -130,49 +126,47 @@ export function LoginPage() {
 
         {webApp ? (
           <div className="card mb-3 text-center">
-            <div className="font-extrabold">{tgError ? 'Не удалось войти через Telegram' : 'Входим…'}</div>
+            <div className="font-extrabold">{tgError ? t.login.tgFail : t.login.entering}</div>
             {tgError && (
-              <button className="mt-3 h-11 w-full rounded-2xl bg-tg font-extrabold text-white" onClick={() => window.location.reload()}>
-                Попробовать снова
+              <button className="mt-3 h-12 w-full rounded-2xl bg-tg font-extrabold text-ontg" onClick={() => window.location.reload()}>
+                {t.login.retry}
               </button>
             )}
           </div>
         ) : pending ? (
           <div className="card mb-3 text-center">
             <div className="mb-1 animate-pulse text-2xl">✈️</div>
-            <div className="font-extrabold">Ждём подтверждения в Telegram…</div>
-            <div className="mt-1 text-sm text-muted">
-              Нажми «Start» в боте и вернись в эту вкладку — вход произойдёт автоматически.
-            </div>
-            <a href={pending.url} className="mt-3 inline-block font-bold text-tg">
-              Открыть бота ещё раз
+            <div className="font-extrabold">{t.login.waiting}</div>
+            <div className="mt-1 text-sm text-muted">{t.login.waitingHint}</div>
+            <a href={pending.url} className="mt-3 inline-flex min-h-12 items-center font-bold text-teal">
+              {t.login.openBotAgain}
             </a>
             <button
-              className="mt-2 block w-full text-sm text-muted"
+              className="block h-12 w-full text-sm text-muted"
               onClick={() => {
                 savePending(null);
                 setPending(null);
               }}
             >
-              Отмена
+              {t.common.cancel}
             </button>
           </div>
         ) : (
           <>
             <a
-              // Пришёл по ссылке /join/КОД — код уходит в Telegram, там вступит в зал сам
+              // Пришёл по ссылке /join/КОД — код уходит в Telegram, там вступит в группу сам
               href={botLink(pendingInvite.get() ?? undefined)}
-              className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-tg text-base font-extrabold tracking-wide text-white active:scale-[0.97]"
+              className="flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-tg text-base font-extrabold tracking-wide text-ontg active:scale-[0.97]"
             >
-              ✈️ Открыть в Telegram
+              ✈️ {t.login.openTg}
             </a>
-            <p className="mt-2 text-center text-[13px] text-muted">Приложение откроется прямо в Telegram — без паролей</p>
+            <p className="mt-2 text-center text-[13px] text-muted">{t.login.openTgHint}</p>
             <Button variant="ghost" className="mt-4" onClick={start} disabled={starting}>
-              {starting ? 'Открываем Telegram…' : 'Войти в этом браузере'}
+              {starting ? t.login.opening : t.login.browser}
             </Button>
           </>
         )}
-        {error && <p className="mt-3 text-center text-sm font-semibold text-accent">{error}</p>}
+        {error && <p className="mt-3 text-center text-sm font-semibold text-err">{error}</p>}
       </div>
     </div>
   );

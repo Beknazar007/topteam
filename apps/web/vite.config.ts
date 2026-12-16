@@ -8,14 +8,15 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['apple-touch-icon.png'],
       manifest: {
-        name: 'TopTeam',
-        short_name: 'TopTeam',
-        description: 'Цифровая доска твоего зала: результаты, рекорды, уровни.',
+        name: 'Kazyk · Хифз',
+        short_name: 'Хифз',
+        description: 'Трекер чтения и заучивания Корана',
         lang: 'ru',
-        theme_color: '#0B0C0F',
-        background_color: '#0B0C0F',
+        // Цвета темы «Бумага» (--bg в src/styles/index.css): тема по умолчанию при светлом телефоне
+        theme_color: '#efe6cf',
+        background_color: '#efe6cf',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',

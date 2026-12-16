@@ -2,19 +2,60 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Токены из docs/03-design.md */
+/* Токены двух тем по палитре reference/hifz/style.css (спека specs/hifz.md, раздел «Дизайн», AC-62–AC-65).
+   Тема ставится атрибутом data-theme на <html> (inline-скрипт в index.html до React, затем lib/theme.tsx).
+   «Бумага» — тёплые светлые тона без чисто белого; «Ночь» — тёмные фоны и тёплый мягкий текст без чисто белого.
+   Значения в hex — только здесь: компоненты пользуются классами Tailwind (bg-bg, text-muted …). */
+:root,
+[data-theme='paper'] {
+  --bg: #efe6cf;
+  --surface: #f6eedb;
+  --surface2: #e7dbbb;
+  --line: #d6c69c;
+  --text: #2a2418;
+  --muted: #5f5440;
+  --dim: #7d7158;
+  --gold: #8a6a2a; /* часть A, акцент текста */
+  --teal: #2a6f7d; /* часть B */
+  --ok: #2e7d55;
+  --err: #a8402f;
+  --accent: #c9a355; /* фон главных кнопок */
+  --on-accent: #1a1405; /* текст на главной кнопке */
+  --sheet: #eddfb6; /* лист мусхафа */
+  --ink: #201c14; /* арабский текст листа */
+  --sheet-accent: #8a6a2a;
+  --frame: #bda566;
+  --hl: #e2bf6a; /* подсветка слов фрагмента */
+  --overlay: #2a2418;
+  color-scheme: light;
+}
+
+/* QR-код приглашения — одинаковый в обеих темах: тёмные модули на светлом фоне читаются любым сканером */
 :root {
-  --bg: #0b0c0f;
-  --surface: #15171c;
-  --surface2: #1e2128;
-  --line: #2a2e37;
-  --text: #f3f4f6;
-  --muted: #8b92a0;
-  --accent: #ff6b2c;
-  --xp: #3ddc84;
-  --gold: #ffc83d;
-  --blue: #4da3ff;
-  --purple: #b07cff;
+  --qr-dark: #201c14;
+  --qr-light: #f3ead2;
+}
+
+[data-theme='night'] {
+  --bg: #070708;
+  --surface: #0f0f12;
+  --surface2: #17171b;
+  --line: #26262c;
+  --text: #ece8dc;
+  --muted: #a29e93;
+  --dim: #74716a;
+  --gold: #d9b66a;
+  --teal: #62b6c6;
+  --ok: #65c99c;
+  --err: #ec7a6e;
+  --accent: #d9b66a;
+  --on-accent: #1a1405;
+  --sheet: #050505;
+  --ink: #e6e0cd;
+  --sheet-accent: #d9b66a;
+  --frame: #2c2a25;
+  --hl: #4a3810;
+  --overlay: #000000;
   color-scheme: dark;
 }
 
@@ -35,8 +76,7 @@ body {
   overflow-x: clip;
 }
 
-/* iOS Safari: нативные поля даты/времени имеют свою минимальную ширину и игнорируют width:100% —
-   поле вылезало за экран и сдвигало всю страницу (особенно с длинным форматом «2026-ж., 25-ноя.») */
+/* iOS Safari: нативные поля даты/времени имеют свою минимальную ширину и игнорируют width:100% */
 input[type='date'],
 input[type='time'],
 input[type='datetime-local'] {
@@ -61,6 +101,17 @@ input[type='time']::-webkit-date-and-time-value {
   .num {
     font-variant-numeric: tabular-nums;
   }
+  .field {
+    @apply h-12 w-full rounded-2xl border border-line bg-surface2 px-4 text-base font-semibold text-text outline-none placeholder:text-dim focus:border-gold;
+  }
+}
+
+/* Фон экрана входа: мягкое золотое свечение по цветам темы */
+.login-bg {
+  background:
+    radial-gradient(circle at 70% 20%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 55%),
+    radial-gradient(circle at 20% 65%, color-mix(in srgb, var(--teal) 18%, transparent), transparent 50%),
+    var(--bg);
 }
 
 .pb-safe {
@@ -72,7 +123,7 @@ input[type='time']::-webkit-date-and-time-value {
 }
 /* Место под нижнее меню + полоса жестов iPhone */
 .pb-nav {
-  padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
 }
 @media (min-width: 768px) {
   .pt-safe-5 {

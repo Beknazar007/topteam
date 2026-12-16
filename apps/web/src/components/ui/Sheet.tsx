@@ -15,7 +15,7 @@ export function Sheet({ open, onClose, children }: { open: boolean; onClose: () 
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm md:items-center md:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-30 flex items-end justify-center bg-overlay/60 backdrop-blur-sm md:items-center md:p-6" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"

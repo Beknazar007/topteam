@@ -1,25 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../components/ui/Button';
-import { Segmented } from '../../components/ui/Segmented';
 import { Spinner } from '../../components/ui/Spinner';
 import { pendingInvite } from '../../lib/auth';
-import { ME_KEY, useMe, type Scale } from '../../lib/me';
+import { fmt, useT } from '../../lib/i18n';
+import { homePath, ME_KEY, useMe } from '../../lib/me';
 import { errorText, supabase } from '../../lib/supabase';
+import { LanguagePicker } from '../more/LanguagePicker';
 
-const input =
-  'h-12 w-full rounded-2xl border border-line bg-surface2 px-4 text-base font-semibold outline-none focus:border-accent';
-
+/**
+ * Онбординг (AC-2, AC-3): язык → код группы и «Вступить».
+ * «Создать группу» — только у владельца платформы без группы (решение 2); пола и уровня больше нет.
+ */
 export function OnboardingPage() {
   const me = useMe();
+  const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const refresh = () => qc.invalidateQueries({ queryKey: ME_KEY });
 
-  // Автовступление по коду из QR-ссылки
+  // Автовступление по коду из ссылки-приглашения (/join/КОД или startapp=КОД в Telegram)
   const autoJoined = useRef(false);
   const [joinError, setJoinError] = useState<string | null>(null);
-  // Код из QR/ссылки есть — не показываем поле кода, пока идёт автовступление
   const [joining, setJoining] = useState(() => Boolean(pendingInvite.get()));
   useEffect(() => {
     const code = pendingInvite.get();
@@ -29,37 +32,51 @@ export function OnboardingPage() {
       return;
     }
     autoJoined.current = true;
-    if (me.data.gym) {
-      pendingInvite.clear(); // уже в зале (этом или другом — MVP: один зал)
+    if (me.data.group) {
+      pendingInvite.clear(); // уже в группе: одна группа на человека (AC-5)
       setJoining(false);
       return;
     }
-    supabase.rpc('join_gym', { p_code: code }).then(async ({ error }) => {
+    supabase.rpc('join_group', { p_code: code }).then(async ({ error }) => {
       pendingInvite.clear();
-      if (error) setJoinError(errorText(error));
+      if (error) setJoinError(errorText(error, t));
       else await refresh();
       setJoining(false);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me.data]);
 
-  if (me.isLoading || !me.data || joining) return <Spinner />;
-  const { gym, profile } = me.data;
-  if (gym && profile.sex) return <Navigate to="/" replace />;
+  if (me.isLoading || !me.data || joining) return <Spinner label={t.common.loading} />;
+  const { group, role, profile, isAppOwner } = me.data;
+  if (group && role) return <Navigate to={homePath(role)} replace />;
 
   return (
     <div className="pt-safe-5 mx-auto min-h-full max-w-md px-4 pb-10 md:pt-16">
-      <div className="mb-1 text-sm font-bold text-muted">Привет, {profile.display_name} 👋</div>
-      {!gym ? <GymStep onDone={refresh} initialError={joinError} /> : <ProfileStep onDone={refresh} />}
+      <div className="mb-1 text-sm font-bold text-muted">{fmt(t.onboarding.hello, { name: profile.display_name })}</div>
+      <h1 className="mb-5 text-[28px] font-black leading-tight tracking-tight">{t.app.name}</h1>
+
+      <section className="mb-6">
+        <div className="mb-2 font-extrabold">{t.onboarding.language}</div>
+        <LanguagePicker profile={profile} />
+      </section>
+
+      <JoinForm onDone={refresh} initialError={joinError} />
+
+      {isAppOwner && (
+        <CreateForm
+          onDone={async () => {
+            await refresh();
+            navigate('/students', { replace: true }); // AC-3: после создания — «Ученики»
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function GymStep({ onDone, initialError }: { onDone: () => void; initialError: string | null }) {
-  const [mode, setMode] = useState<'join' | 'create'>('join');
+function JoinForm({ onDone, initialError }: { onDone: () => void; initialError: string | null }) {
+  const t = useT();
   const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [city, setCity] = useState('Бишкек');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   useEffect(() => setError(initialError), [initialError]);
@@ -67,126 +84,73 @@ function GymStep({ onDone, initialError }: { onDone: () => void; initialError: s
   const submit = async () => {
     setBusy(true);
     setError(null);
-    const { error: e } =
-      mode === 'join'
-        ? await supabase.rpc('join_gym', { p_code: code })
-        : await supabase.rpc('create_gym', { p_name: name, p_city: city });
+    const { error: e } = await supabase.rpc('join_group', { p_code: code });
     setBusy(false);
-    if (e) setError(errorText(e));
+    if (e) setError(errorText(e, t));
     else onDone();
   };
 
   return (
-    <>
-      <h1 className="mb-5 text-[28px] font-black leading-tight tracking-tight">Твой зал</h1>
-      <Segmented
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'join', label: 'Вступить' },
-          { value: 'create', label: 'Создать зал' },
-        ]}
-      />
-      <div className="mt-5 grid gap-3">
-        {mode === 'join' ? (
-          <>
-            <p className="text-sm text-muted">
-              Отсканируй QR-код на стене зала или введи код, который дал тренер.
-            </p>
-            <input
-              className={`${input} num text-center text-2xl uppercase tracking-[0.3em]`}
-              placeholder="ABC123"
-              maxLength={6}
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-              autoCapitalize="characters"
-            />
-            <Button onClick={submit} disabled={busy || code.length !== 6}>
-              {busy ? 'Вступаем…' : 'Вступить в зал'}
-            </Button>
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-muted">Ты станешь владельцем зала и сможешь назначать тренеров.</p>
-            <input className={input} placeholder="Название зала" value={name} onChange={(e) => setName(e.target.value)} />
-            <input className={input} placeholder="Город" value={city} onChange={(e) => setCity(e.target.value)} />
-            <Button onClick={submit} disabled={busy || name.trim().length < 2}>
-              {busy ? 'Создаём…' : 'Создать зал'}
-            </Button>
-          </>
-        )}
-        {error && <p className="text-center text-sm font-semibold text-accent">{error}</p>}
-      </div>
-    </>
+    <section className="card grid gap-3">
+      <div className="text-lg font-extrabold">{t.onboarding.joinTitle}</div>
+      <label className="grid gap-1.5">
+        <span className="text-sm font-bold">{t.onboarding.code}</span>
+        <input
+          className="field num text-center text-2xl uppercase tracking-[0.3em]"
+          placeholder="ABC234"
+          maxLength={6}
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+          autoCapitalize="characters"
+          autoComplete="off"
+          inputMode="text"
+        />
+      </label>
+      <p className="text-sm text-muted">{t.onboarding.codeHint}</p>
+      <Button onClick={submit} disabled={busy || code.length !== 6}>
+        {busy ? t.onboarding.joining : t.onboarding.join}
+      </Button>
+      {error && (
+        <p role="alert" className="text-center text-sm font-semibold text-err">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 
-function ProfileStep({ onDone }: { onDone: () => void }) {
-  const [sex, setSex] = useState<'m' | 'f'>('m');
-  const [scale, setScale] = useState<Scale>('Scaled');
-  const [goal, setGoal] = useState(3);
+function CreateForm({ onDone }: { onDone: () => void }) {
+  const t = useT();
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const valid = name.trim().length >= 2 && name.trim().length <= 80;
 
-  const save = async () => {
+  const submit = async () => {
     setBusy(true);
-    const { data } = await supabase.auth.getUser();
-    const { error: e } = await supabase
-      .from('profiles')
-      .update({ sex, default_scale: scale, week_goal: goal })
-      .eq('id', data.user!.id);
+    setError(null);
+    const { error: e } = await supabase.rpc('create_group', { p_name: name });
     setBusy(false);
-    if (e) setError(errorText(e));
+    if (e) setError(errorText(e, t));
     else onDone();
   };
 
   return (
-    <>
-      <h1 className="mb-5 text-[28px] font-black leading-tight tracking-tight">Пара вопросов</h1>
-      <div className="grid gap-5">
-        <Field label="Пол" hint="Для отдельных рейтингов М и Ж">
-          <Segmented
-            value={sex}
-            onChange={setSex}
-            options={[
-              { value: 'm', label: 'Мужской' },
-              { value: 'f', label: 'Женский' },
-            ]}
-          />
-        </Field>
-        <Field label="Твой уровень" hint="Можно менять для каждой тренировки">
-          <Segmented
-            value={scale}
-            onChange={setScale}
-            options={[
-              { value: 'Beginner', label: 'Beginner' },
-              { value: 'Scaled', label: 'Scaled' },
-              { value: 'RX', label: 'RX' },
-            ]}
-          />
-        </Field>
-        <Field label="Цель на неделю" hint="Столько тренировок — и серия 🔥 растёт">
-          <Segmented
-            value={goal}
-            onChange={setGoal}
-            options={[2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }))}
-          />
-        </Field>
-        <Button onClick={save} disabled={busy}>
-          {busy ? 'Сохраняем…' : 'Готово'}
-        </Button>
-        {error && <p className="text-center text-sm font-semibold text-accent">{error}</p>}
-      </div>
-    </>
-  );
-}
-
-function Field({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1 font-extrabold">{label}</div>
-      <div className="mb-2 text-[13px] text-muted">{hint}</div>
-      {children}
-    </div>
+    <section className="card mt-4 grid gap-3">
+      <div className="text-lg font-extrabold">{t.onboarding.createTitle}</div>
+      <p className="text-sm text-muted">{t.onboarding.createHint}</p>
+      <label className="grid gap-1.5">
+        <span className="text-sm font-bold">{t.onboarding.groupName}</span>
+        <input className="field" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <Button onClick={submit} disabled={busy || !valid}>
+        {busy ? t.onboarding.creating : t.onboarding.create}
+      </Button>
+      {error && (
+        <p role="alert" className="text-center text-sm font-semibold text-err">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
