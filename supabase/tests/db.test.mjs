@@ -279,4 +279,203 @@ ok('RPC группы — security definer с search_path', sd.prosecdef === true
   await dup.close();
 }
 
+// ===== Этап 1 =====
+console.log('\n===== Этап 1: мусхаф, страницы недели, нажатия, итоги =====');
+{
+  // Участники этапа: устаз возвращается в группу 1; st3 — для ленивых недель и итогов; st4 — ученик группы 2 (AC-20)
+  await as(U.ustaz, `select * from join_group($1)`, [g1.invite_code]);
+  await as(U.owner, `select set_member_role($1, $2, 'ustaz')`, [g1.id, U.ustaz]);
+  U.st3 = '88888888-8888-8888-8888-888888888888'; U.st4 = '99999999-9999-9999-9999-999999999999';
+  for (const [k, id, tg] of [['st3', U.st3, 1008], ['st4', U.st4, 1009]]) {
+    await db.query(`insert into auth.users values ($1)`, [id]);
+    await db.query(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [id, tg, k]);
+  }
+  await as(U.st3, `select * from join_group($1)`, [g1.invite_code]);
+  await as(U.st4, `select * from join_group($1)`, [g2.invite_code]);
+
+  // Справочник сур
+  const sr = await one(`select count(*)::int c, sum(ayahs)::int a, (select ayahs from surahs where n = 67) mulk, (select name_ru from surahs where n = 67) mulk_ru from surahs`);
+  ok(`surahs: 114 строк, 6236 аятов, Аль-Мульк — 30 (${sr.mulk_ru})`, sr.c === 114 && sr.a === 6236 && sr.mulk === 30 && sr.mulk_ru === 'Аль-Мульк');
+  ok('surahs читает вошедший', (await as(U.out, `select count(*)::int c from surahs`)).rows[0].c === 114);
+  await expectDenied('surahs: аноним не читает', asAnon(`select count(*) from surahs`));
+  await expectErr('surahs: ученик не правит справочник', as(U.st1, `update surahs set ayahs = 1 where n = 1`));
+  for (const t of ['surahs', 'student_settings', 'week_pages', 'readings']) {
+    ok(`RLS включена на ${t}`, (await one(`select relrowsecurity r from pg_class where oid = $1::regclass`, ['public.' + t])).r === true);
+  }
+  for (const f of ['student_week', 'student_stats', 'sync_reps', 'ensure_week', 'hifz_week_at']) {
+    const sd = await one(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+
+  // Время: неделя и части по урокам группы (Вс 18:00, Чт 21:00), Бишкек. 2026-12-13 — воскресенье
+  const wk = async (ts) => (await one(`select hifz_week_at($1, $2::timestamptz)::text w`, [g1.id, ts])).w;
+  ok('неделя: суббота 23:00 → неделя прошлого воскресенья', await wk('2026-12-19 23:00+06') === '2026-12-13');
+  ok('неделя: воскресенье 17:59 → ещё прошлая неделя', await wk('2026-12-20 17:59+06') === '2026-12-13');
+  ok('неделя: воскресенье 18:00 → новая неделя', await wk('2026-12-20 18:00+06') === '2026-12-20');
+  ok('неделя: воскресенье 10:00 до урока → прошлая', await wk('2026-12-13 10:00+06') === '2026-12-06');
+  const b = await one(`select hifz_part_start($1, '2026-12-13', 'A') = '2026-12-13 18:00+06' a1, hifz_part_end($1, '2026-12-13', 'A') = '2026-12-17 21:00+06' a2,
+    hifz_part_start($1, '2026-12-13', 'B') = '2026-12-17 21:00+06' b1, hifz_part_end($1, '2026-12-13', 'B') = '2026-12-20 18:00+06' b2`, [g1.id]);
+  ok('границы частей: A Вс 18:00 → Чт 21:00, B Чт 21:00 → Вс 18:00', b.a1 && b.a2 && b.b1 && b.b2);
+  const cp = await one(`select hifz_current_part($1, '2026-12-17 20:59+06') a, hifz_current_part($1, '2026-12-17 21:00+06') b`, [g1.id]);
+  ok('текущая часть: Чт 20:59 — A, Чт 21:00 — B', cp.a === 'A' && cp.b === 'B');
+  await expectDenied('hifz_week_at недоступна ученику', as(U.st1, `select hifz_week_at($1, now())`, [g1.id]));
+
+  // Норма на сегодня (AC-28)
+  const nm = async (goal, before, today, start, lesson) => (await one(`select hifz_norm($1, $2, $3, $4, $5) n`, [goal, before, today, start, lesson])).n;
+  ok('AC-28: цель 30, урок через 3 дня (Пн→Ср), 0 прочитано → 10', await nm(30, 0, '2026-12-14', '2026-12-13', '2026-12-16') === 10);
+  ok('AC-28: воскресенье после урока, урок в четверг → 5 дней → 6', await nm(30, 0, '2026-12-13', '2026-12-13', '2026-12-17') === 6);
+  ok('AC-28: понедельник, в воскресенье 8 → ceil(22/4) = 6', await nm(30, 8, '2026-12-14', '2026-12-13', '2026-12-17') === 6);
+  ok('AC-28: в день урока — весь остаток', await nm(30, 12, '2026-12-17', '2026-12-13', '2026-12-17') === 18);
+  ok('норма после дня урока — остаток, цель набрана — 0', await nm(30, 12, '2026-12-18', '2026-12-13', '2026-12-17') === 18 && await nm(30, 31, '2026-12-15', '2026-12-13', '2026-12-17') === 0);
+
+  const cur = (await one(`select hifz_week_at($1, now())::text w`, [g1.id])).w;
+  const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const prev = addDays(cur, -7);
+
+  // Ленивая неделя (ensure_week): +2 с переносом 604 → 1, пропуск недель, «Не сдал» — те же страницы
+  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 603, 604, 30)`, [g1.id, U.st3, addDays(cur, -21)]);
+  const ew = await one(`select (ensure_week($1, $2, $3::date)).*`, [g1.id, U.st3, cur]);
+  ok(`ensure_week: пропуск 3 недель → 603+6 → стр. ${ew.page_a}·${ew.page_b}`, ew.page_a === 5 && ew.page_b === 6);
+  const mid = await one(`select page_a, page_b from week_pages where user_id = $1 and week_start = $2`, [U.st3, addDays(cur, -14)]);
+  ok('ensure_week: +2 с переносом через 604 → 1 и 2; промежуточные недели записаны', mid?.page_a === 1 && mid?.page_b === 2);
+  ok('ensure_week: записано 4 недели', (await one(`select count(*)::int c from week_pages where user_id = $1`, [U.st3])).c === 4);
+  const fut = await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st3, addDays(cur, 7)]);
+  ok('ensure_week: будущая неделя считается (7), но не записывается',
+    fut.a === 7 && (await one(`select count(*)::int c from week_pages where user_id = $1`, [U.st3])).c === 4);
+  await db.query(`update week_pages set a_passed = false where user_id = $1 and week_start = $2`, [U.st3, addDays(cur, -7)]);
+  await db.query(`delete from week_pages where user_id = $1 and week_start = $2`, [U.st3, cur]);
+  const fail = await one(`select (ensure_week($1, $2, $3::date)).*`, [g1.id, U.st3, cur]);
+  ok('AC-16a: после «Не сдал» следующая неделя с теми же страницами (3·4)', fail.page_a === 3 && fail.page_b === 4 && fail.a_passed === null);
+  ok('ensure_week: без прошлых строк → null', (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st2, cur])).a === null);
+  await expectDenied('ensure_week недоступна ученику', as(U.st1, `select ensure_week($1, $2, $3::date)`, [g1.id, U.st1, cur]));
+
+  // sync_reps (AC-23…27)
+  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 64, 65, 30), ($1, $2, $4, 62, 63, 30)`, [g1.id, U.st1, cur, prev]);
+  const part = (await one(`select hifz_current_part($1, now()) p`, [g1.id])).p;
+  const other = part === 'A' ? 'B' : 'A';
+  const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const sync = async (who, ops) => (await as(who, `select sync_reps($1::jsonb) r`, [JSON.stringify(ops)])).rows[0].r;
+  const add = (n, at, week = cur, p = part) => ({ id: uuid(n), op: 'add', kind: 'page', week, part: p, at });
+  const cnt = async (u, w = cur, p = part) => (await one(`select count(*)::int c from readings where user_id = $1 and week_start = $2 and part = $3 and undone_at is null`, [u, w, p])).c;
+  const t0 = Date.now();
+  let r = await sync(U.st1, [add(1, t0 - 1000)]);
+  ok(`sync_reps: добавление → ${r.results[0].status}; counts.${part} = ${r.counts[part]}`, r.results[0].status === 'ok' && r.counts[part] === 1 && r.counts.week_start === cur);
+  r = await sync(U.st1, [add(1, t0 - 1000)]);
+  ok('AC-25: повтор того же id → dup, дубля нет', r.results[0].status === 'dup' && await cnt(U.st1) === 1);
+  r = await sync(U.st1, [add(2, t0 - 2000), add(90, t0 + 10 * 60000), add(91, t0 - 15 * 86400000), add(3, t0 - 3000)]);
+  ok('AC-26: пакет — +10 мин и −15 дн. → invalid_time, остальные приняты', JSON.stringify(r.results.map((x) => x.status)) === JSON.stringify(['ok', 'invalid_time', 'invalid_time', 'ok']) && await cnt(U.st1) === 3);
+  r = await sync(U.st1, [add(4, t0 - 3000 + 100)]);
+  ok('AC-23: второе нажатие ближе 300 мс → too_fast', r.results[0].status === 'too_fast' && await cnt(U.st1) === 3);
+  r = await sync(U.st1, [add(5, t0 - 1500, prev)]);
+  ok('AC-26: неделя не совпадает со временем нажатия → invalid_week', r.results[0].status === 'invalid_week');
+  r = await sync(U.st2, [add(6, t0 - 1000)]);
+  ok('AC-22: страница не назначена → no_page', r.results[0].status === 'no_page' && (await one(`select count(*)::int c from readings where user_id = $1`, [U.st2])).c === 0);
+  r = await sync(U.st1, [{ id: uuid(101), op: 'undo', kind: 'page', week: cur, part, at: t0 }]);
+  ok('AC-24: отмена убирает последнее прочтение части', r.results[0].status === 'ok' && await cnt(U.st1) === 2
+    && (await one(`select undone_at is not null u from readings where user_id = $1 and id = $2`, [U.st1, uuid(1)])).u);
+  r = await sync(U.st1, [{ id: uuid(101), op: 'undo', kind: 'page', week: cur, part, at: t0 }]);
+  ok('AC-25: повтор отмены → dup, счётчик не меняется', r.results[0].status === 'dup' && await cnt(U.st1) === 2);
+  r = await sync(U.st1, [{ id: uuid(102), op: 'undo', kind: 'page', week: cur, part: other, at: t0 }]);
+  ok('отмена при нуле → empty', r.results[0].status === 'empty');
+  r = await sync(U.st1, [{ id: uuid(103), op: 'undo', kind: 'page', week: prev, part: 'A', at: t0 }]);
+  ok('AC-24: отмена прошлой недели → forbidden_past_week', r.results[0].status === 'forbidden_past_week');
+  const ms = async (sql) => Number((await one(`select (extract(epoch from ${sql}) * 1000)::bigint v`, [g1.id, prev])).v);
+  const aEnd = await ms(`hifz_part_end($1, $2::date, 'A')`);
+  const bEnd = await ms(`hifz_part_end($1, $2::date, 'B')`);
+  r = await sync(U.st1, [add(7, aEnd + 60000, prev, 'A'), add(8, bEnd - 3600000, prev, 'B')]);
+  const ot = Object.fromEntries((await db.query(`select id, on_time from readings where user_id = $1 and id in ($2, $3)`, [U.st1, uuid(7), uuid(8)])).rows.map((x) => [x.id, x.on_time]));
+  ok('AC-27: A после урока в четверг засчитано, но не вовремя; B до урока — вовремя',
+    r.results.every((x) => x.status === 'ok') && ot[uuid(7)] === false && ot[uuid(8)] === true);
+  r = await sync(U.st1, [{ id: uuid(9), op: 'add', kind: 'goal', goal: uuid(9), at: t0 }, { id: 'не-uuid', op: 'add', kind: 'page', week: cur, part, at: t0 }, { id: uuid(10), op: 'add', kind: 'page', week: cur, part: 'C', at: t0 }]);
+  ok('фрагменты до этапа 4 → forbidden; кривые операции → invalid_op', JSON.stringify(r.results.map((x) => x.status)) === JSON.stringify(['forbidden', 'invalid_op', 'invalid_op']));
+  await expectCode('AC-19: sync_reps от устаза', 'forbidden', as(U.ustaz, `select sync_reps($1::jsonb)`, [JSON.stringify([add(11, t0)])]));
+  await expectCode('AC-19: sync_reps от владельца', 'forbidden', as(U.owner, `select sync_reps($1::jsonb)`, [JSON.stringify([add(12, t0)])]));
+  await expectCode('AC-44: sync_reps от постороннего', 'forbidden', as(U.out, `select sync_reps($1::jsonb)`, [JSON.stringify([add(13, t0)])]));
+  await expectDenied('AC-44: sync_reps от анонима', asAnon(`select sync_reps($1::jsonb)`, [JSON.stringify([add(14, t0)])]));
+  await expectCode('sync_reps: больше 200 операций', 'too_many_ops', as(U.st1, `select sync_reps($1::jsonb)`, [JSON.stringify(Array.from({ length: 201 }, (_, i) => add(1000 + i, t0)))]));
+  await expectCode('sync_reps: не массив', 'invalid_ops', as(U.st1, `select sync_reps('{}'::jsonb)`));
+  await expectErr('readings: запись в обход RPC запрещена', as(U.st1, `insert into readings (user_id, id, gym_id, kind, week_start, part, read_at) values (auth.uid(), gen_random_uuid(), $1, 'page', $2, 'A', now())`, [g1.id, cur]));
+  const upd2 = await as(U.st1, `update readings set undone_at = null where user_id = auth.uid()`).catch((e) => e);
+  ok('readings: правка в обход RPC запрещена', upd2 instanceof Error || upd2.affectedRows === 0);
+
+  // RLS прочтений и страниц (AC-42, AC-20, AC-44)
+  const seen = async (who, t, u) => (await as(who, `select count(*)::int c from ${t} where user_id = $1`, [u])).rows[0].c;
+  ok('RLS readings: ученик видит свои', await seen(U.st1, 'readings', U.st1) > 0);
+  ok('AC-42: st2 не видит прочтения st1', await seen(U.st2, 'readings', U.st1) === 0);
+  ok('RLS readings: устаз видит прочтения своего ученика', await seen(U.ustaz, 'readings', U.st1) > 0);
+  ok('AC-20: owner2 не видит прочтения группы 1', await seen(U.owner2, 'readings', U.st1) === 0);
+  ok('AC-44: посторонний не видит прочтения', (await as(U.out, `select count(*)::int c from readings`)).rows[0].c === 0);
+  ok('AC-42: st2 не видит страницы st1', await seen(U.st2, 'week_pages', U.st1) === 0);
+  ok('RLS week_pages: ученик видит свои, устаз — ученика', await seen(U.st1, 'week_pages', U.st1) === 2 && await seen(U.ustaz, 'week_pages', U.st1) === 2);
+  await expectDenied('AC-44: аноним не читает readings', asAnon(`select count(*) from readings`));
+
+  // student_week (AC-21, AC-22, AC-29, AC-42)
+  const swk = async (who, u = null) => (await as(who, `select student_week($1) r`, [u])).rows[0].r;
+  const me1 = await swk(U.st1);
+  ok(`student_week: ученик — свою неделю (стр. ${me1.page_a}·${me1.page_b}, цель ${me1.reps}, ${part}: ${me1.parts[part].count})`,
+    me1.assigned === true && me1.page_a === 64 && me1.page_b === 65 && me1.reps === 30 && me1.week_start === cur && me1.parts[part].count === 2);
+  ok('student_week: сегодня/до сегодня, 8 дней, время частей', me1.parts[part].today + me1.parts[part].before_today === 2 && me1.days.length === 8
+    && me1.parts.A.to === me1.parts.B.from && me1.lesson_sun === '18:00' && me1.lesson_thu === '21:00');
+  const ustazView = await swk(U.ustaz, U.st1);
+  ok('student_week: устаз — неделю своего ученика', ustazView.page_a === 64);
+  ok('AC-22: без страницы — assigned = false', (await swk(U.st2)).assigned === false);
+  await expectCode('AC-42: student_week ученика для одногруппника', 'forbidden', as(U.st1, `select student_week($1)`, [U.st2]));
+  await expectCode('AC-20: устаз — ученик группы 2', 'forbidden', as(U.ustaz, `select student_week($1)`, [U.st4]));
+  await expectCode('AC-20: owner2 — ученик группы 1', 'forbidden', as(U.owner2, `select student_week($1)`, [U.st1]));
+  await expectCode('AC-44: посторонний — ученик группы', 'forbidden', as(U.out, `select student_week($1)`, [U.st1]));
+  await expectCode('AC-44: посторонний — себе (нет группы)', 'forbidden', as(U.out, `select student_week()`));
+  await expectCode('student_week: устаз себе', 'not_a_student', as(U.ustaz, `select student_week()`));
+  await expectDenied('AC-44: student_week от анонима', asAnon(`select student_week()`));
+
+  // student_stats (AC-29, AC-31): серия, всего, недели вовремя
+  const yday = (await one(`select (bishkek_today() - 1)::text d`)).d;
+  const dbd = (await one(`select (bishkek_today() - 2)::text d`)).d;
+  await db.query(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at) values
+    ($1, gen_random_uuid(), $2, 'page', $3, 'A', ($4::date + time '12:00') at time zone 'Asia/Bishkek'),
+    ($1, gen_random_uuid(), $2, 'page', $3, 'A', ($5::date + time '12:00') at time zone 'Asia/Bishkek')`, [U.st3, g1.id, addDays(cur, -7), yday, dbd]);
+  await db.query(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at, undone_at) values
+    ($1, gen_random_uuid(), $2, 'page', $3, 'A', now(), now())`, [U.st3, g1.id, cur]);
+  const w14 = addDays(cur, -14);
+  await db.query(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at, on_time)
+    select $1, gen_random_uuid(), $2, 'page', $3, p, ($3::date + case when p = 'A' then 1 else 5 end + time '12:00') at time zone 'Asia/Bishkek' + i * interval '1 second', true
+    from unnest(array['A','B']) p, generate_series(1, 30) i`, [U.st3, g1.id, w14]);
+  const st3s = (await as(U.st3, `select student_stats() r`)).rows[0].r;
+  ok(`AC-31: серия при вчерашнем прочтении и пустом сегодня (отменённое не в счёт) → ${st3s.streak}`, st3s.streak === 2);
+  ok(`AC-29: всего повторений — без отменённых (${st3s.total})`, st3s.total === 62);
+  ok(`AC-31: «Недель вовремя» — обе части набрали цель (${st3s.weeks_on_time})`, st3s.weeks_on_time === 1);
+  const pw14 = st3s.past_weeks.find((x) => x.week_start === w14);
+  ok(`AC-29: прошлые недели — новые сверху, ≤ 8, ${w14} вовремя`, st3s.past_weeks.length === 3 && st3s.past_weeks[0].week_start > st3s.past_weeks[1].week_start && pw14?.on_time === true && pw14.a === 30);
+  ok('student_stats: активность за 84 дня', st3s.activity.length === 84 && st3s.activity.at(-1).n === 0 && st3s.activity.at(-2).n === 1);
+  const st1s = (await as(U.st1, `select student_stats() r`)).rows[0].r;
+  ok(`AC-31: серия ученика с прочтением сегодня ≥ 1 (${st1s.streak}); today_total = ${st1s.today_total}`, st1s.streak >= 1 && st1s.today_total >= 2);
+  ok('student_stats: устаз — своего ученика', (await as(U.ustaz, `select student_stats($1) r`, [U.st3])).rows[0].r.total === 62);
+  await expectCode('AC-42: student_stats одногруппника', 'forbidden', as(U.st1, `select student_stats($1)`, [U.st3]));
+  await expectCode('AC-20: student_stats — устаз для группы 2', 'forbidden', as(U.ustaz, `select student_stats($1)`, [U.st4]));
+  await expectCode('AC-44: student_stats от постороннего', 'forbidden', as(U.out, `select student_stats($1)`, [U.st1]));
+  await expectDenied('AC-44: student_stats от анонима', asAnon(`select student_stats()`));
+
+  // AC-45: удалённый теряет доступ к своим прочтениям, после возвращения — снова видит
+  await as(U.ustaz, `select remove_member($1, $2)`, [g1.id, U.st1]);
+  ok('AC-45: удалённый не видит свои прочтения', await seen(U.st1, 'readings', U.st1) === 0);
+  ok('AC-45: устаз не видит прочтения удалённого', await seen(U.ustaz, 'readings', U.st1) === 0);
+  await expectCode('AC-45: удалённый — student_week', 'forbidden', as(U.st1, `select student_week()`));
+  await expectCode('AC-45: удалённый — sync_reps', 'forbidden', as(U.st1, `select sync_reps($1::jsonb)`, [JSON.stringify([add(15, Date.now())])]));
+  ok('AC-45: прочтения удалённого не удалены', (await one(`select count(*)::int c from readings where user_id = $1`, [U.st1])).c > 0);
+  await as(U.st1, `select * from join_group($1)`, [g1.invite_code]);
+  ok('AC-45: вернулся — снова видит свои прочтения и страницу', await seen(U.st1, 'readings', U.st1) > 0 && (await swk(U.st1)).page_a === 64);
+
+  // Ревью этапа 0 (м1): гонка в join_group — уникальный индекс даёт already_in_group, а не сырую ошибку
+  const racer = 'aaaaaaaa-0000-4000-8000-0000000000ff';
+  await db.query(`insert into auth.users values ($1)`, [racer]);
+  await db.query(`insert into profiles (id, tg_id, display_name) values ($1, 1010, 'racer')`, [racer]);
+  // Триггер имитирует параллельное вступление в группу 2 между проверкой и вставкой
+  await db.exec(`create function test_race() returns trigger language plpgsql as $$ begin
+      if new.user_id = '${racer}' and new.gym_id <> '${g2.id}' then insert into gym_members (gym_id, user_id) values ('${g2.id}', new.user_id); end if;
+      return new; end $$;
+    create trigger test_race before insert on gym_members for each row execute function test_race();`);
+  await expectCode('гонка в join_group → already_in_group', 'already_in_group', as(racer, `select * from join_group($1)`, [g1.invite_code]));
+  await db.exec(`drop trigger test_race on gym_members; drop function test_race();`);
+  ok('гонка: лишнего членства не появилось', (await one(`select count(*)::int c from gym_members where user_id = $1`, [racer])).c === 0);
+}
+
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
