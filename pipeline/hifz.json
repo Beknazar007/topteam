@@ -3,7 +3,7 @@
   "title": "Kazyk · Хифз — трекер чтения и заучивания Корана (переделка TopTeam)",
   "branch": "feature/hifz",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/13",
-  "next": "developer",
+  "next": "verifier",
   "waiting_for": null,
   "review_iteration": 0,
   "build_stage": 0,
@@ -22,7 +22,18 @@
     "scenario": null,
     "videos": null,
     "verify": null,
-    "code": [],
+    "code": [
+      "supabase/migrations/20261217000013_hifz_reset.sql",
+      "supabase/tests/db.test.mjs",
+      "supabase/scripts/wipe-legacy.mjs",
+      "supabase/scripts/set-owner.mjs",
+      "apps/web/scripts/check-dist.mjs",
+      "apps/web/src/lib/{theme.tsx,theme-mode.ts,prefs.ts,me.ts,supabase.ts,telegram.ts}",
+      "apps/web/src/lib/i18n/{index.ts,fmt.ts,ru.ts,ky.ts}",
+      "apps/web/src/app/{App.tsx,AppLayout.tsx,guards.tsx}",
+      "apps/web/src/components/ui/{BottomNav,SideNav,nav,icons,ComingSoon}.tsx",
+      "apps/web/src/features/{auth/LoginPage,onboarding/OnboardingPage,onboarding/JoinPage,group/GroupPage,group/InviteCard,more/MorePage,more/LanguagePicker}.tsx"
+    ],
     "source": "reference/hifz/"
   },
   "history": [
@@ -54,6 +65,21 @@
       "at": "2026-12-17T+06:00",
       "result": "план specs/hifz.plan.md: 7 этапов (0 снос CrossFit + роли owner/ustaz/student + каркас/темы/i18n; 1 мусхаф и чтение ученика с офлайн-очередью sync_reps; 2 устаз: ученики, назначения, сдача; 3 ошибки и замечания; 4 заучивание; 5 напоминания hifz_reminders + бот; 6 импорт, сторис, контраст, ky), миграции 20261217000013…19, этапы — PR в интеграционную feature/hifz, в main — один релиз; удаление данных прода — скрипт wipe-legacy.mjs после отдельного «да», владелец — app_owners через set-owner.mjs; 5 вопросов человеку (исключение TopTeam07Bot в AC-47, anon=42501, кто снимает дамп, tg_id владельца, снос nominations) — не блокируют этап 0; объём XL",
       "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T02:56+06:00",
+      "result": "этап 0 в feature/hifz: миграция 13 (снос CrossFit, роли student/ustaz/owner, app_owners, create_group/join_group/set_member_role/remove_member), db.test.mjs переписан (121 OK: 13 миграций + 108 проверок, включая прогон «до 012 → данные → 013» и предполётную проверку); wipe-legacy.mjs и set-owner.mjs (не запускались); publish-day.mjs и coach-assistant.md удалены; фронтенд: снос CrossFit, темы Бумага/Ночь/Как в системе, ru/ky, навигация по ролям, онбординг по коду, группа и участники, «Ещё», заглушки этапов 1–6, редиректы AC-47, check-dist; lint ok, vitest 19 passed, build ok; 390px без горизонтального скролла (13 скриншотов); правка CLAUDE.md — отдельным коммитом, ждёт одобрения человека (AC-48)",
+      "next": "verifier (режим developer), затем reviewer, итерация 1"
     }
-  ]
+  ],
+  "build_stage_status": {
+    "0": "done (developer, проход 1); ждёт verifier",
+    "1": "todo",
+    "2": "todo",
+    "3": "todo",
+    "4": "todo",
+    "5": "todo",
+    "6": "todo"
+  }
 }
