@@ -88,9 +88,9 @@ function PartCard({ w, part, active, onClick }: { w: StudentWeek; part: Part; ac
 export function ReadingPage() {
   const t = useT();
   const prefs = usePrefs();
-  const week = useMyWeek();
-  const { mushaf, error: mError, retry } = useMushaf();
   const now = useNow();
+  const week = useMyWeek(now);
+  const { mushaf, error: mError, retry } = useMushaf();
   const loc = useLocation();
   // С «Недели» можно открыть конкретную часть (нажатие на карточку, как в reference)
   const [manual, setManual] = useState<Part | null>(() => (loc.state as { part?: Part } | null)?.part ?? null);
@@ -108,12 +108,13 @@ export function ReadingPage() {
     if (seenKey) setManual(null); // первая загрузка недели — не сброс
     setSeenKey(autoKey);
   }
-  // Неделя закончилась (воскресный урок прошёл) — загрузить новую
+  // Неделя закончилась (воскресный урок прошёл): пока сервер не ответил, неделя построена на устройстве (rollWeek) —
+  // запросить настоящую. Без сети повторит refetchInterval.
   const refetch = week.refetch;
-  const ended = Boolean(w && now >= w.parts.B.to);
+  const local = Boolean(w?._local);
   useEffect(() => {
-    if (ended) void refetch();
-  }, [ended, refetch]);
+    if (local) void refetch();
+  }, [local, refetch]);
 
   if (!w) {
     if (week.isError)

@@ -366,8 +366,16 @@ console.log('\n===== Этап 1: мусхаф, страницы недели, н
   ok('AC-26: пакет — +10 мин и −15 дн. → invalid_time, остальные приняты', JSON.stringify(r.results.map((x) => x.status)) === JSON.stringify(['ok', 'invalid_time', 'invalid_time', 'ok']) && await cnt(U.st1) === 3);
   r = await sync(U.st1, [add(4, t0 - 3000 + 100)]);
   ok('AC-23: второе нажатие ближе 300 мс → too_fast', r.results[0].status === 'too_fast' && await cnt(U.st1) === 3);
-  r = await sync(U.st1, [add(5, t0 - 1500, prev)]);
+  // Ревью этапа 1, №2: проверка не зависит от времени запуска. Неделя cur−14 никогда не попадает в допуск ±5 мин
+  // для «сейчас», а сам допуск проверяется на фиксированной границе — начале прошлой недели (всегда в окне 14 дней).
+  const w14p = addDays(cur, -14);
+  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 60, 61, 30)`, [g1.id, U.st1, w14p]);
+  r = await sync(U.st1, [add(5, t0 - 1500, w14p)]);
   ok('AC-26: неделя не совпадает со временем нажатия → invalid_week', r.results[0].status === 'invalid_week');
+  const prevStart = Number((await one(`select (extract(epoch from hifz_part_start($1, $2::date, 'A')) * 1000)::bigint v`, [g1.id, prev])).v);
+  r = await sync(U.st1, [add(16, prevStart + 2 * 60000, w14p, 'B'), add(17, prevStart + 6 * 60000, w14p, 'B')]);
+  ok('AC-26: допуск ±5 мин у границы недели: +2 мин → ok, +6 мин → invalid_week',
+    r.results[0].status === 'ok' && r.results[1].status === 'invalid_week');
   r = await sync(U.st2, [add(6, t0 - 1000)]);
   ok('AC-22: страница не назначена → no_page', r.results[0].status === 'no_page' && (await one(`select count(*)::int c from readings where user_id = $1`, [U.st2])).c === 0);
   r = await sync(U.st1, [{ id: uuid(101), op: 'undo', kind: 'page', week: cur, part, at: t0 }]);
@@ -398,6 +406,22 @@ console.log('\n===== Этап 1: мусхаф, страницы недели, н
   const upd2 = await as(U.st1, `update readings set undone_at = null where user_id = auth.uid()`).catch((e) => e);
   ok('readings: правка в обход RPC запрещена', upd2 instanceof Error || upd2.affectedRows === 0);
 
+  // Ревью этапа 1, м2(а): та же операция параллельно из второй вкладки — dup, а не error. Параллельную транзакцию
+  // в одной сессии PGlite не запустить, поэтому триггер имитирует её результат — нарушение первичного ключа при вставке
+  const raceId = uuid(18);
+  await db.exec(`create function test_race_rd() returns trigger language plpgsql as $$ begin
+      if new.id = '${raceId}' then raise exception 'duplicate key' using errcode = 'unique_violation'; end if;
+      return new; end $$;
+    create trigger test_race_rd before insert on readings for each row execute function test_race_rd();`);
+  r = await sync(U.st1, [add(18, t0 - 4000), add(19, t0 - 5000)]);
+  await db.exec(`drop trigger test_race_rd on readings; drop function test_race_rd();`);
+  ok(`гонка add: вставка упёрлась в ключ → ${r.results[0].status}, соседняя операция пакета → ${r.results[1].status}`,
+    r.results[0].status === 'dup' && r.results[1].status === 'ok');
+  const und = (await one(`select count(*)::int c from readings where user_id = $1 and undone_at is not null`, [U.st1])).c;
+  r = await sync(U.st1, [{ id: uuid(104), op: 'undo', kind: 'page', week: cur, part, at: t0 }]);
+  ok('м2(б): отмена снимает ровно одно прочтение', r.results[0].status === 'ok'
+    && (await one(`select count(*)::int c from readings where user_id = $1 and undone_at is not null`, [U.st1])).c === und + 1);
+
   // RLS прочтений и страниц (AC-42, AC-20, AC-44)
   const seen = async (who, t, u) => (await as(who, `select count(*)::int c from ${t} where user_id = $1`, [u])).rows[0].c;
   ok('RLS readings: ученик видит свои', await seen(U.st1, 'readings', U.st1) > 0);
@@ -406,7 +430,7 @@ console.log('\n===== Этап 1: мусхаф, страницы недели, н
   ok('AC-20: owner2 не видит прочтения группы 1', await seen(U.owner2, 'readings', U.st1) === 0);
   ok('AC-44: посторонний не видит прочтения', (await as(U.out, `select count(*)::int c from readings`)).rows[0].c === 0);
   ok('AC-42: st2 не видит страницы st1', await seen(U.st2, 'week_pages', U.st1) === 0);
-  ok('RLS week_pages: ученик видит свои, устаз — ученика', await seen(U.st1, 'week_pages', U.st1) === 2 && await seen(U.ustaz, 'week_pages', U.st1) === 2);
+  ok('RLS week_pages: ученик видит свои, устаз — ученика', await seen(U.st1, 'week_pages', U.st1) === 3 && await seen(U.ustaz, 'week_pages', U.st1) === 3);
   await expectDenied('AC-44: аноним не читает readings', asAnon(`select count(*) from readings`));
 
   // student_week (AC-21, AC-22, AC-29, AC-42)

@@ -6,7 +6,7 @@ import { supabase, errorText } from '../supabase';
 import { useAuth } from '../auth';
 import { DICTS, useLang } from '../i18n';
 import { toast } from '../toast';
-import { dateKey } from '../hifz-week';
+import { addDays, dateKey, nextPages, partBounds, weekAt, type Lessons } from '../hifz-week';
 import { newOpId, OfflineQueue, type QueueOp } from '../offline-queue';
 
 export interface PartStats {
@@ -35,6 +35,8 @@ export interface StudentWeek {
   days: DayStats[];
   verdicts: { a_passed: boolean | null; a_comment: string | null; b_passed: boolean | null; b_comment: string | null };
   server_now: number;
+  /** true — неделя построена на устройстве (урок прошёл, а сервер недоступен), см. rollWeek. */
+  _local?: boolean;
   /** Клиентское время начала загрузки — граница «уже учтено сервером» для очереди. */
   _fetchedAt: number;
 }
@@ -208,8 +210,44 @@ export function applyPending(w: StudentWeek, ops: readonly QueueOp[], now: numbe
   return { ...w, parts, days };
 }
 
-/** Своя неделя для «Чтения» и «Недели»: сервер + очередь; prune убирает из очереди то, что уже учтено. */
-export function useMyWeek() {
+/**
+ * Неделя на устройстве, если воскресный урок уже прошёл, а свежей недели с сервера нет (нет сети) — как weekKeyAt и
+ * pagesFor в reference. Без этого нажатия +1 уходили бы в старую неделю, и сервер отклонял их с invalid_week (ревью
+ * этапа 1, №1, AC-25). Страницы — по правилу ensure_week: «Не сдал» у прошлой недели — те же, иначе +2 за каждую неделю.
+ * Цель — прежняя, счётчики — 0 (плюс очередь через applyPending). Сервер посчитает ту же неделю через ensure_week.
+ */
+export function rollWeek(w: StudentWeek, now: number): StudentWeek {
+  if (now < w.parts.B.to) return w;
+  const L: Lessons = { sun: w.lesson_sun, thu: w.lesson_thu };
+  const week = weekAt(now, L);
+  if (week <= w.week_start) return w;
+  let a = w.page_a;
+  let b = w.page_b;
+  if (w.assigned && a !== null) {
+    let failed = w.verdicts.a_passed === false || w.verdicts.b_passed === false;
+    for (let k = w.week_start; k < week; k = addDays(k, 7)) {
+      if (!failed) ({ a, b } = nextPages(a!));
+      failed = false; // у промежуточных недель отметок нет
+    }
+  }
+  const part = (p: 'A' | 'B') => ({ ...partBounds(week, p, L), count: 0, on_time: 0, before_today: 0, today: 0 });
+  return {
+    ...w,
+    week_start: week,
+    page_a: a,
+    page_b: b,
+    parts: { A: part('A'), B: part('B') },
+    days: Array.from({ length: 8 }, (_, i) => ({ date: addDays(week, i), a: 0, b: 0, any: 0 })),
+    verdicts: { a_passed: null, a_comment: null, b_passed: null, b_comment: null },
+    _local: true,
+  };
+}
+
+/**
+ * Своя неделя для «Чтения» и «Недели»: сервер + очередь; prune убирает из очереди то, что уже учтено.
+ * now — время экрана (обновляется раз в 30 с): после воскресного урока без сети неделя строится на устройстве.
+ */
+export function useMyWeek(now: number = Date.now()) {
   const { session } = useAuth();
   const uid = session?.user.id;
   const week = useStudentWeek();
@@ -218,7 +256,7 @@ export function useMyWeek() {
   useEffect(() => {
     if (uid && fetchedAt) getQueue(uid).prune(fetchedAt);
   }, [uid, fetchedAt]);
-  const data = useMemo(() => (week.data ? applyPending(week.data, ops, Date.now()) : undefined), [week.data, ops]);
+  const data = useMemo(() => (week.data ? applyPending(rollWeek(week.data, now), ops, now) : undefined), [week.data, ops, now]);
   const pending = ops.filter((o) => !o.ackedAt).length;
   return { ...week, data, pending, uid };
 }

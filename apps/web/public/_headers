@@ -1,5 +1,7 @@
-# Cloudflare Pages: данные мусхафа и шрифт листа не меняются (новая версия — новый ?v=), кешируются надолго (AC-35)
+# Cloudflare Pages: данные мусхафа не меняются (новая версия — новый ?v=), кешируются надолго (AC-35)
 /mushaf/*
   Cache-Control: public, max-age=31536000, immutable
+# Шрифт — без immutable: в URL нет версии, и замена файла должна дойти до браузеров (ревью этапа 1, м7).
+# Офлайн шрифт всё равно берётся из кеша Workbox (fonts-v1).
 /fonts/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=604800

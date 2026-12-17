@@ -214,3 +214,100 @@ grant execute on function public.group_students(uuid) to authenticated;
 grant execute on function public.assign_page(uuid, uuid, int) to authenticated;
 grant execute on function public.set_student_reps(uuid, uuid, int) to authenticated;
 grant execute on function public.set_part_verdict(uuid, uuid, date, text, boolean, text) to authenticated;
+
+
+-- ===== Исправления по ревью этапа 1 (м2): гонки в sync_reps =====
+-- (а) Одна и та же операция из двух вкладок: второй insert упирается в первичный ключ — это dup, а не error.
+-- (б) Две разные отмены одновременно не снимают одно и то же прочтение: update только при undone_at is null.
+create or replace function public.sync_reps(p_ops jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  g uuid;
+  op jsonb;
+  v_id uuid; v_op text; v_kind text; v_week date; v_part text; v_at timestamptz;
+  v_target uuid;
+  v_status text;
+  res jsonb := '[]'::jsonb;
+  cur date;
+  k int;
+begin
+  if auth.uid() is null then raise exception 'not_authenticated'; end if;
+  select gym_id into g from gym_members where user_id = auth.uid() and role = 'student';
+  if g is null then raise exception 'forbidden'; end if;  -- устаз, владелец, посторонний (AC-19, AC-44)
+  if p_ops is null or jsonb_typeof(p_ops) <> 'array' then raise exception 'invalid_ops'; end if;
+  if jsonb_array_length(p_ops) > 200 then raise exception 'too_many_ops'; end if;
+  cur := hifz_week_at(g, now());
+
+  for op in select value from jsonb_array_elements(p_ops) loop
+    v_status := 'ok';
+    begin
+      begin
+        v_id := (op->>'id')::uuid;
+        v_op := op->>'op'; v_kind := coalesce(op->>'kind', 'page');
+        v_week := (op->>'week')::date; v_part := op->>'part';
+        v_at := to_timestamp((op->>'at')::double precision / 1000);
+      exception when others then
+        raise exception 'invalid_op';
+      end;
+      if v_id is null or v_op not in ('add','undo') then raise exception 'invalid_op'; end if;
+      if v_kind = 'goal' then raise exception 'forbidden'; end if;  -- заучивание — этап 4
+      if v_kind <> 'page' or v_week is null or v_part is null or v_part not in ('A','B') then raise exception 'invalid_op'; end if;
+
+      if v_op = 'add' then
+        if exists (select 1 from readings where user_id = auth.uid() and id = v_id) then raise exception 'dup'; end if;
+        if v_at is null or v_at > now() + interval '5 minutes' or v_at < now() - interval '14 days' then
+          raise exception 'invalid_time';  -- AC-26
+        end if;
+        -- Неделя должна совпадать с моментом нажатия (±5 минут на расхождение часов у границы недели)
+        if v_week not in (hifz_week_at(g, v_at - interval '5 minutes'), hifz_week_at(g, v_at + interval '5 minutes')) then
+          raise exception 'invalid_week';
+        end if;
+        if (ensure_week(g, auth.uid(), v_week)).page_a is null then raise exception 'no_page'; end if;
+        -- Дубль защиты AC-23 на клиенте: два нажатия ближе 300 мс — одно
+        if exists (select 1 from readings where user_id = auth.uid() and kind = 'page' and week_start = v_week and part = v_part
+                   and undone_at is null and abs(extract(epoch from read_at - v_at)) < 0.3) then
+          raise exception 'too_fast';
+        end if;
+        begin
+          insert into readings (user_id, id, gym_id, kind, week_start, part, read_at, on_time)
+          values (auth.uid(), v_id, g, 'page', v_week, v_part, v_at, v_at <= hifz_part_end(g, v_week, v_part));  -- AC-27
+        exception when unique_violation then
+          raise exception 'dup';  -- та же операция пришла параллельно (две вкладки): она уже сохранена
+        end;
+      else
+        if exists (select 1 from readings where user_id = auth.uid() and undo_op = v_id) then raise exception 'dup'; end if;
+        if v_week <> cur then raise exception 'forbidden_past_week'; end if;  -- AC-24
+        -- Параллельная отмена могла снять то же прочтение — тогда берём следующее (не больше 5 попыток)
+        for k in 1..5 loop
+          v_target := null;
+          select id into v_target from readings
+          where user_id = auth.uid() and gym_id = g and kind = 'page' and week_start = v_week and part = v_part and undone_at is null
+          order by read_at desc, created_at desc limit 1;
+          if v_target is null then raise exception 'empty'; end if;
+          begin
+            update readings set undone_at = now(), undo_op = v_id
+            where user_id = auth.uid() and id = v_target and undone_at is null;
+          exception when unique_violation then
+            raise exception 'dup';  -- та же отмена пришла параллельно
+          end;
+          exit when found;
+        end loop;
+        if not found then raise exception 'error'; end if;
+      end if;
+    exception when others then
+      v_status := sqlerrm;
+      if v_status not in ('dup','empty','invalid_op','invalid_time','invalid_week','no_page','too_fast','forbidden_past_week','forbidden') then
+        v_status := 'error';
+      end if;
+    end;
+    res := res || jsonb_build_object('id', op->>'id', 'status', v_status);
+  end loop;
+
+  return jsonb_build_object('results', res, 'counts', jsonb_build_object(
+    'week_start', cur,
+    'A', (select count(*) from readings where user_id = auth.uid() and gym_id = g and kind = 'page' and week_start = cur and part = 'A' and undone_at is null),
+    'B', (select count(*) from readings where user_id = auth.uid() and gym_id = g and kind = 'page' and week_start = cur and part = 'B' and undone_at is null)));
+end $$;
+revoke execute on function public.sync_reps(jsonb) from public, anon;
+grant execute on function public.sync_reps(jsonb) to authenticated;

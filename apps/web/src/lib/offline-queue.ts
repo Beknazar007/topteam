@@ -16,6 +16,8 @@ export interface QueueOp {
   goal?: string;
   at: number; // мс эпохи, время нажатия
   ackedAt?: number;
+  /** Сколько раз сервер ответил на операцию временной ошибкой (status 'error'). */
+  tries?: number;
 }
 export interface OpResult {
   id: string;
@@ -29,6 +31,8 @@ const ACCEPTED = new Set(['ok', 'dup', 'empty']);
 /** Ошибки всего пакета: повтор не поможет, операции убираются. */
 const FATAL = ['forbidden', 'too_many_ops', 'invalid_ops', 'not_authenticated'];
 export const BATCH = 200;
+/** Временная ошибка БД на одной операции (status 'error') — повтор, но не бесконечно (ревью этапа 1, м2в). */
+export const MAX_TRIES = 5;
 
 function errCode(e: unknown): string | null {
   const msg = (e as { message?: string } | null)?.message ?? '';
@@ -146,6 +150,7 @@ export class OfflineQueue {
         const byId = new Map(results.map((r) => [r.id, r.status]));
         const at = this.now();
         const rejected: [string, QueueOp][] = [];
+        let retry = false;
         this.ops = this.ops.filter((o) => {
           const st = byId.get(o.id);
           if (st === undefined) return true;
@@ -153,10 +158,22 @@ export class OfflineQueue {
             o.ackedAt = at;
             return true;
           }
+          if (st === 'error') {
+            o.tries = (o.tries ?? 0) + 1;
+            if (o.tries < MAX_TRIES) {
+              retry = true;
+              return true;
+            }
+          }
           rejected.push([st, o]);
           return false;
         });
         this.write();
+        if (retry) {
+          // Сбой на сервере, а не отказ: нажатие остаётся в очереди, повтор с паузой
+          this.failures++;
+          this.schedule(Math.min(60_000, 2_000 * 2 ** (this.failures - 1)));
+        }
         rejected.forEach(([st, o]) => this.opts.onReject?.(st, o));
         this.opts.onFlushed?.();
       } catch (e) {
