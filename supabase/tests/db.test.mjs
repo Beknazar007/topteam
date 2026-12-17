@@ -832,6 +832,31 @@ console.log('\n===== Этап 3: ошибки и замечания на сло�
     (await one(`select count(*)::int c from word_marks where id = $1`, [k])).c === 1 && await vis(U.ustaz, U.st3) === 0 && await vis(U.st3, U.st3) === 0);
   await expectCode('AC-45: устаз не ставит «Исправлено» удалённому', 'forbidden', fx(U.ustaz, k, true));
   await as(U.st3, `select * from join_group($1)`, [g1.invite_code]);
+
+  // ----- Исправления по ревью этапов 1–2 (миграция 16) -----
+  const cur = (await one(`select hifz_week_at($1, now())::text w`, [g1.id])).w;
+  const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  // set_part_verdict: дата не-воскресенья → bad_week (ревью этапа 2, м1)
+  await expectCode('set_part_verdict: неделя со вторника → bad_week', 'bad_week',
+    as(U.ustaz, `select * from set_part_verdict($1, $2, $3::date, 'A', true, null)`, [g1.id, U.st5, addDays(cur, 2)]));
+  ok('set_part_verdict: воскресенье по-прежнему принимается',
+    (await as(U.ustaz, `select * from set_part_verdict($1, $2, $3::date, 'A', true, null)`, [g1.id, U.st5, cur])).rows[0].a_passed === true);
+  await expectCode('set_part_verdict: bad_week и у ученика — сначала права', 'forbidden',
+    as(U.st5, `select * from set_part_verdict($1, $2, $3::date, 'A', true, null)`, [g1.id, U.st5, addDays(cur, 2)]));
+  // sync_reps: 5 проигранных попыток отмены → error, а не ok (ревью этапа 1, м1).
+  // Гонку имитирует триггер: update readings не находит строк (как если бы параллельная отмена успела раньше).
+  const addOp = { id: 'cccccccc-0000-4000-8000-0000000000a1', op: 'add', kind: 'page', week: cur, part: 'A', at: Date.now() - 60_000 };
+  const r1 = (await as(U.st1, `select sync_reps($1::jsonb) r`, [JSON.stringify([addOp])])).rows[0].r;
+  ok(`sync_reps: прочтение добавлено (${r1.results[0].status})`, r1.results[0].status === 'ok');
+  await db.exec(`create function test_skip_upd() returns trigger language plpgsql as $$ begin return null; end $$;
+                 create trigger test_skip before update on readings for each row execute function test_skip_upd();`);
+  const undoOp = { id: 'cccccccc-0000-4000-8000-0000000000a2', op: 'undo', kind: 'page', week: cur, part: 'A', at: Date.now() };
+  const r2 = (await as(U.st1, `select sync_reps($1::jsonb) r`, [JSON.stringify([undoOp])])).rows[0].r;
+  await db.exec(`drop trigger test_skip on readings; drop function test_skip_upd();`);
+  ok(`sync_reps: отмена проиграла все 5 попыток → ${r2.results[0].status}`, r2.results[0].status === 'error'
+    && r2.counts.A === r1.counts.A);
+  const r3 = (await as(U.st1, `select sync_reps($1::jsonb) r`, [JSON.stringify([undoOp])])).rows[0].r;
+  ok(`sync_reps: повтор той же отмены без гонки → ${r3.results[0].status}, счётчик −1`, r3.results[0].status === 'ok' && r3.counts.A === r1.counts.A - 1);
 }
 
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
