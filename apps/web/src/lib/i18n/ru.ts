@@ -222,6 +222,7 @@ export const ru = {
   },
   mushaf: {
     juz: 'Джуз',
+    chip: 'Стр. {p} · Джуз {j} · {s}',
     goto: 'Перейти',
     gotoPage: 'Номер страницы',
     surahs: 'Суры',

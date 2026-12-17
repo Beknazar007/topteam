@@ -4,6 +4,7 @@ import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { GotoSheet } from '../../components/mushaf/GotoSheet';
 import { useWordSheet } from '../../components/mushaf/use-word-sheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
+import { PageChip } from '../../components/mushaf/PageChip';
 import { useAssignPage, useGroupPage, useGroupStudents, useSetGroupPage } from '../../lib/api/group';
 import { fmt, useT } from '../../lib/i18n';
 import { useMe } from '../../lib/me';
@@ -103,7 +104,11 @@ export function StudentMushafPage() {
         }}
       >
         {mushaf ? (
-          <MushafSheet mushaf={mushaf} page={page} hl={hl} turn={turn} juzLabel={t.mushaf.juz} marks={words.marks} onWordTap={words.onWordTap} />
+          <>
+            {/* Над листом уже есть панель «Стр. p / 604»: чип — только в полосе кнопок полноэкранного Telegram */}
+            <PageChip mushaf={mushaf} page={page} inline={false} onClick={() => setGoto(true)} />
+            <MushafSheet mushaf={mushaf} page={page} hl={hl} turn={turn} marks={words.marks} onWordTap={words.onWordTap} />
+          </>
         ) : (
           <MushafStatus error={error} retry={retry} />
         )}

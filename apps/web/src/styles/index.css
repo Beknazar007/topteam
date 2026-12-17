@@ -32,7 +32,7 @@
   --ink: #201c14; /* арабский текст листа */
   --sheet-accent: #765819;
   --frame: #bda566;
-  --hl: #e2bf6a; /* подсветка слов фрагмента */
+  --hl: #e2bf6a; /* подсветка слова, открытого из «Ошибок» (.wd.hl) */
   --overlay: #2a2418;
   /* лист мусхафа: свет сверху, тень, орнамент страниц 1–2 (как .mp в reference, v5–v6) */
   --sheet-hi: #f2e5c0;
@@ -192,6 +192,43 @@ html.tg-app {
   }
 }
 
+/* Компактная шапка листа (components/mushaf/PageChip.tsx). Вне полноэкранного Telegram — строка над листом. */
+.page-chip {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.page-chip-fs,
+.page-chip-mask {
+  display: none;
+}
+/* Полноэкранный Telegram: чип — в верхней полосе кнопок «Закрыть» / «⋯» (высота --tg-content-safe-area-inset-top,
+   под системной зоной), по центру и не шире промежутка между кнопками (~110 px с каждой стороны на 390 px), длинное —
+   с «…». Ниже модальных шторок (Sheet, z-30), выше дока +1 (z-20). */
+html.tg-fullscreen .page-chip {
+  position: fixed;
+  z-index: 26;
+  top: var(--tg-safe-area-inset-top, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 220px);
+  height: var(--tg-content-safe-area-inset-top, 46px);
+  align-items: center;
+  margin: 0;
+}
+/* Заливка зоны над контентом фоном темы: прокрученный лист не виден под статус-баром и кнопками Telegram (м4 ревью group-page) */
+html.tg-fullscreen .page-chip-mask {
+  display: block;
+  position: fixed;
+  z-index: 25;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  background: var(--bg);
+}
+
 /* ===== Лист мусхафа: перенос .mp из reference/hifz/style.css (v1–v6) на переменные темы =====
    Геометрию строк подгоняет MushafSheet (fitPage / fitFramed из reference). */
 .mp {
@@ -222,17 +259,6 @@ html.tg-app {
   .mp {
     margin: 2px auto 0;
   }
-}
-.mp .rh {
-  direction: ltr;
-  display: flex;
-  justify-content: space-between;
-  font: 600 10.5px/1 Inter, system-ui, sans-serif;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  color: var(--sheet-accent);
-  opacity: 0.85;
-  padding: 0 6px 10px;
 }
 .mp .ln {
   display: flex;
@@ -309,14 +335,6 @@ html.tg-app {
   font-family: 'Geeza Pro', 'Damascus', 'Hafs', serif;
   font-size: 1.42em;
   line-height: 1.1;
-}
-/* фрагмент заучивания (этап 4, AC-53): слова фрагмента на фоне --hl, остальное приглушено */
-.mp .wd.fg {
-  background: var(--hl);
-}
-.mp.frag .wd:not(.fg),
-.mp.frag .ae:not(.fa) {
-  opacity: 0.42;
 }
 /* ошибки (этап 3) и подсветка слова. Мягкий фон оставляет арабский текст ≥ 7:1, а рамка полного цвета
    отличает слово от листа ≥ 3:1 (AC-65; проверка — lib/theme.contrast.test.ts) */

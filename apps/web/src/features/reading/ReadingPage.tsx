@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
+import { PageChip } from '../../components/mushaf/PageChip';
 import { ViewSheet } from '../../components/mushaf/ViewSheet';
 import { useWordSheet } from '../../components/mushaf/use-word-sheet';
 import { useMe } from '../../lib/me';
@@ -194,7 +195,10 @@ export function ReadingPage() {
 
       <div className="mt-1 pb-[150px]">
         {mushaf ? (
-          <MushafSheet mushaf={mushaf} page={page} juzLabel={t.mushaf.juz} marks={words.marks} onWordTap={words.onWordTap} />
+          <>
+            <PageChip mushaf={mushaf} page={page} />
+            <MushafSheet mushaf={mushaf} page={page} marks={words.marks} onWordTap={words.onWordTap} />
+          </>
         ) : (
           <MushafStatus error={mError} retry={retry} />
         )}
