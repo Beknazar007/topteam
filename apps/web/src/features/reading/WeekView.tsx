@@ -194,6 +194,9 @@ export function WeekView({
               { v: stats.streak, l: t.week.streak, c: 'text-gold' },
               { v: stats.total, l: t.week.total, c: '' },
               { v: stats.weeks_on_time, l: t.week.onTimeW, c: 'text-ok' },
+              // AC-61: заучивание — уникальные аяты и полностью выученные суры из сданных фрагментов
+              { v: stats.learned_ayahs ?? 0, l: t.hifz.learnedAyahs, c: 'text-gold' },
+              { v: stats.learned_surahs ?? 0, l: t.hifz.learnedSurahs, c: 'text-teal' },
             ].map((s) => (
               <div key={s.l} className="rounded-[20px] border border-line bg-surface px-2 py-3.5 text-center">
                 <b className={`num block text-[28px] leading-tight tracking-tight ${s.c}`}>{s.v}</b>
@@ -201,6 +204,21 @@ export function WeekView({
               </div>
             ))}
           </div>
+          {(stats.passed_goals?.length ?? 0) > 0 && (
+            <>
+              <H2>{t.hifz.passedList}</H2>
+              <div className="card px-4 py-1" data-testid="passed-goals">
+                {stats.passed_goals!.map((x) => (
+                  <div key={x.id} className="flex items-center gap-3 border-b border-line py-3 last:border-0">
+                    <b className="num min-w-0 flex-1 truncate">
+                      {x.surah_name} {x.ayah_from}–{x.ayah_to}
+                    </b>
+                    <span className="num flex-none text-[13px] text-ok">✓ {ddmm(dateKey(Date.parse(x.verdict_at)))}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
           {stats.past_weeks.length > 0 && (
             <>
               <H2>{t.week.history}</H2>

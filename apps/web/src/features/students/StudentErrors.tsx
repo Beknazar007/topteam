@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Segmented } from '../../components/ui/Segmented';
 import { Spinner } from '../../components/ui/Spinner';
 import { useFixMark, useMarks } from '../../lib/api/marks';
+import { useGoals } from '../../lib/api/goals';
 import { useT } from '../../lib/i18n';
 import { filterMarks, sortMarks } from '../../lib/marks';
 import { useMushaf } from '../../lib/mushaf';
@@ -19,6 +20,7 @@ export function StudentErrors({ userId, page }: { userId: string; page: number |
   const nav = useNavigate();
   const marks = useMarks(userId);
   const fix = useFixMark();
+  const goals = useGoals(userId);
   const { mushaf } = useMushaf();
   const [tab, setTab] = useState<'open' | 'fixed'>('open');
   const all = useMemo(() => sortMarks(marks.data ?? []), [marks.data]);
@@ -51,6 +53,7 @@ export function StudentErrors({ userId, page }: { userId: string; page: number |
         <ErrorList
           marks={list}
           mushaf={mushaf}
+          goals={goals.data?.list}
           onOpen={(m) => nav(`/students/${userId}/page/${m.page}?hl=${encodeURIComponent(m.word_key)}`)}
           onToggle={(m) => fix.mutate({ id: m.id, fixed: !m.fixed }, { onError: (e) => toast(errorText(e, t)) })}
         />

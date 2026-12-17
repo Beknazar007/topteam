@@ -6,7 +6,6 @@ import { JoinPage } from '../features/onboarding/JoinPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { GroupPage } from '../features/group/GroupPage';
 import { MorePage } from '../features/more/MorePage';
-import { ComingSoon } from '../components/ui/ComingSoon';
 import { ReadingPage } from '../features/reading/ReadingPage';
 import { WeekPage } from '../features/reading/WeekPage';
 import { MushafPage } from '../features/mushaf/MushafPage';
@@ -14,19 +13,15 @@ import { ErrorsPage } from '../features/errors/ErrorsPage';
 import { StudentsPage } from '../features/students/StudentsPage';
 import { StudentCard } from '../features/students/StudentCard';
 import { StudentMushafPage } from '../features/students/StudentMushafPage';
+import { GoalsPage } from '../features/hifz/GoalsPage';
+import { GoalPage } from '../features/hifz/GoalPage';
 import { isStaff, useMe } from '../lib/me';
-import { useT } from '../lib/i18n';
 
 /** «/»: ученику — «Чтение», устазу и владельцу — «Ученики» (AC-6). «Неделя» открывается кнопкой с «Чтения». */
 function RoleHome() {
   const me = useMe();
   if (isStaff(me.data?.role)) return <Navigate to="/students" replace />;
   return <ReadingPage />;
-}
-
-function Soon({ title, emoji }: { title: (t: ReturnType<typeof useT>) => string; emoji?: string }) {
-  const t = useT();
-  return <ComingSoon title={title(t)} emoji={emoji} />;
 }
 
 // Старые экраны TopTeam — на главный экран роли (AC-47)
@@ -43,11 +38,11 @@ export function App() {
           <Route element={<AppLayout />}>
             <Route index element={<RoleHome />} />
             <Route path="mushaf" element={<MushafPage />} />
-            <Route path="hifz/:id" element={<Soon title={(t) => t.tabs.hifz} emoji="🌱" />} />
+            <Route path="hifz/:id" element={<GoalPage />} />
             <Route path="more" element={<MorePage />} />
             <Route element={<RequireStudent />}>
               <Route path="week" element={<WeekPage />} />
-              <Route path="hifz" element={<Soon title={(t) => t.tabs.hifz} emoji="🌱" />} />
+              <Route path="hifz" element={<GoalsPage />} />
               <Route path="errors" element={<ErrorsPage />} />
             </Route>
             <Route element={<RequireStaff />}>

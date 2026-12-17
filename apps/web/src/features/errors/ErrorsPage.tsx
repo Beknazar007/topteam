@@ -4,6 +4,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Segmented } from '../../components/ui/Segmented';
 import { Spinner } from '../../components/ui/Spinner';
 import { useFixMark, useMarks } from '../../lib/api/marks';
+import { useGoals } from '../../lib/api/goals';
 import { useT } from '../../lib/i18n';
 import { filterMarks, sortMarks } from '../../lib/marks';
 import { useMe } from '../../lib/me';
@@ -16,7 +17,7 @@ import { ErrorList } from './ErrorList';
 /**
  * «Ошибки» ученика (/errors, AC-33): «К уроку · n» / «Исправлено · m», сортировка по странице,
  * пометка «Устаз», галочка переносит ошибку в «Исправлено», нажатие — мусхаф с подсвеченным словом.
- * Пометка «Заучивание: <сура> <с>–<по>» появится с фрагментами (этап 4).
+ * Пометка «Заучивание: <сура> <с>–<по>» — у ошибок на словах фрагмента (этап 4).
  */
 export function ErrorsPage() {
   const t = useT();
@@ -25,6 +26,7 @@ export function ErrorsPage() {
   const uid = me.data?.profile.id;
   const marks = useMarks(uid);
   const fix = useFixMark();
+  const goals = useGoals();
   const { mushaf } = useMushaf();
   const [tab, setTab] = useState<'open' | 'fixed'>('open');
   const all = useMemo(() => sortMarks(marks.data ?? []), [marks.data]);
@@ -51,6 +53,7 @@ export function ErrorsPage() {
         <ErrorList
           marks={list}
           mushaf={mushaf}
+          goals={goals.data?.list}
           onOpen={(m) => nav(`/mushaf?p=${m.page}&hl=${encodeURIComponent(m.word_key)}`)}
           onToggle={(m) => {
             haptic();

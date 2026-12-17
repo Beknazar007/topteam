@@ -58,6 +58,13 @@ export function errorText(e: unknown, t: Dict = ru): string {
     'invalid_word',
     'note_too_long',
     'invalid_goal',
+    'invalid_surah',
+    'invalid_ayah',
+    'invalid_range',
+    'invalid_due',
+    'too_many_goals',
+    'goal_closed',
+    'invalid_verdict',
   ] as const;
   // Длинные коды раньше коротких: forbidden_past_week содержит forbidden
   for (const k of [...codes].sort((a, b) => b.length - a.length)) if (msg.includes(k)) return t.err[k];

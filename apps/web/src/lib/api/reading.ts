@@ -58,6 +58,10 @@ export interface StudentStats {
   weeks_on_time: number;
   past_weeks: PastWeek[];
   activity: { date: string; n: number }[];
+  /** Этап 4 (AC-61): уникальные аяты сданных фрагментов, полностью выученные суры, сданные фрагменты (новые сверху). */
+  learned_ayahs?: number;
+  learned_surahs?: number;
+  passed_goals?: { id: string; surah: number; surah_name: string; ayah_from: number; ayah_to: number; verdict_at: string }[];
   _fetchedAt: number;
 }
 
@@ -110,8 +114,8 @@ export function useQueueRunner(uid: string | undefined, enabled: boolean) {
         toast(errorText({ message: status }, t));
       },
       onFlushed: () => {
-        void qc.invalidateQueries({ queryKey: [WEEK_KEY] });
-        void qc.invalidateQueries({ queryKey: [STATS_KEY] });
+        // Фрагменты заучивания (этап 4) — те же нажатия, счётчики в student_goals / goal_detail
+        for (const k of [WEEK_KEY, STATS_KEY, 'student_goals', 'goal_detail']) void qc.invalidateQueries({ queryKey: [k] });
       },
     });
     const flush = () => void q.flush();
@@ -254,7 +258,7 @@ export function useMyWeek(now: number = Date.now()) {
   const ops = useQueueOps(uid);
   const fetchedAt = week.data?._fetchedAt ?? 0;
   useEffect(() => {
-    if (uid && fetchedAt) getQueue(uid).prune(fetchedAt);
+    if (uid && fetchedAt) getQueue(uid).prune(fetchedAt, (o) => o.kind === 'page');
   }, [uid, fetchedAt]);
   const data = useMemo(() => (week.data ? applyPending(rollWeek(week.data, now), ops, now) : undefined), [week.data, ops, now]);
   const pending = ops.filter((o) => !o.ackedAt).length;

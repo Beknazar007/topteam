@@ -29,6 +29,7 @@ export function WordSheet({
   marks,
   userId,
   staff,
+  goalFor,
 }: {
   target: WordTarget;
   onClose: () => void;
@@ -36,6 +37,8 @@ export function WordSheet({
   marks: readonly Mark[] | undefined;
   userId: string;
   staff: boolean;
+  /** Фрагмент заучивания для слова (экран фрагмента): замечание привязывается к нему (AC-59). */
+  goalFor?: (key: string) => string | undefined;
 }) {
   const t = useT();
   const mark = marks?.find((m) => m.word_key === target.key);
@@ -54,7 +57,7 @@ export function WordSheet({
 
   const save = (after?: () => void) =>
     markWord.mutate(
-      { userId, wordKey: target.key, page: target.page, word, note: note.trim() },
+      { userId, wordKey: target.key, page: target.page, word, note: note.trim(), goalId: goalFor?.(target.key) },
       // Ошибку сохранения показывает сам useMarkWord: при закрытии шторки компонент уже размонтирован (ревью этапа 3, м1)
       { onSuccess: () => after?.() },
     );

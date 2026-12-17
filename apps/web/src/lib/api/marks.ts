@@ -41,6 +41,8 @@ export interface MarkWordInput {
   page: number;
   word: string;
   note: string;
+  /** Фрагмент заучивания, к которому относится слово (этап 4, AC-59). */
+  goalId?: string;
 }
 
 export function useMarkWord() {
@@ -54,6 +56,7 @@ export function useMarkWord() {
         p_page: v.page,
         p_word: v.word,
         p_note: v.note,
+        p_goal: v.goalId ?? null,
       });
       if (error) throw error;
       return data as Mark;

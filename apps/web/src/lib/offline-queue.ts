@@ -122,10 +122,13 @@ export class OfflineQueue {
     return d;
   }
 
-  /** Убрать доставленные операции, которые уже есть в данных, загруженных начиная с fetchedAt. */
-  prune(fetchedAt: number) {
+  /**
+   * Убрать доставленные операции, которые уже есть в данных, загруженных начиная с fetchedAt.
+   * match — какие операции относятся к этим данным (страницы недели и фрагменты загружаются разными запросами).
+   */
+  prune(fetchedAt: number, match: (o: QueueOp) => boolean = () => true) {
     const before = this.ops.length;
-    this.ops = this.ops.filter((o) => !o.ackedAt || o.ackedAt > fetchedAt);
+    this.ops = this.ops.filter((o) => !o.ackedAt || o.ackedAt > fetchedAt || !match(o));
     if (this.ops.length !== before) this.write();
   }
 

@@ -1,7 +1,8 @@
 import { Chip } from '../../components/ui/Chip';
-import { useT } from '../../lib/i18n';
+import { fmt, useT } from '../../lib/i18n';
 import { findWord, surahName, type Mushaf } from '../../lib/mushaf';
 import { keyParts, type Mark } from '../../lib/marks';
+import { goalLabel, type Goal } from '../../lib/goals';
 
 const CheckIcon = () => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -25,13 +26,17 @@ export function ErrorList({
   mushaf,
   onOpen,
   onToggle,
+  goals,
 }: {
   marks: readonly Mark[];
+  /** Фрагменты ученика: у ошибки внутри фрагмента — пометка «Заучивание: <сура> <с>–<по>» (AC-33, этап 4). */
+  goals?: readonly Goal[];
   mushaf: Mushaf | null;
   onOpen: (m: Mark) => void;
   onToggle: (m: Mark) => void;
 }) {
   const t = useT();
+  const goalOf = (m: Mark) => (m.goal_id ? goals?.find((g) => g.id === m.goal_id) : undefined);
   return (
     <ul className="grid gap-2.5" data-testid="error-list">
       {marks.map((m) => {
@@ -49,9 +54,14 @@ export function ErrorList({
                 {s}:{a}
               </b>
               {m.note && <div className="mt-0.5 break-words text-sm text-gold [overflow-wrap:anywhere]">{m.note}</div>}
-              {m.author === 'ustaz' && (
-                <div className="mt-1">
-                  <Chip kind="warn">{t.errors.ustaz}</Chip>
+              {(m.author === 'ustaz' || goalOf(m)) && (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {m.author === 'ustaz' && <Chip kind="warn">{t.errors.ustaz}</Chip>}
+                  {goalOf(m) && (
+                    <span data-testid="error-goal">
+                      <Chip kind="neutral">{fmt(t.hifz.errLabel, { name: goalLabel(goalOf(m)!) })}</Chip>
+                    </span>
+                  )}
                 </div>
               )}
             </div>

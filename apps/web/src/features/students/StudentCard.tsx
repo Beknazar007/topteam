@@ -13,10 +13,11 @@ import { AssignSheet } from './AssignSheet';
 import { GoalSheet } from './GoalSheet';
 import { VerdictBlock } from './VerdictBlock';
 import { StudentErrors } from './StudentErrors';
+import { StudentGoals } from './StudentGoals';
 
 /**
  * Карточка ученика (/students/:id, AC-12): «Неделя» ученика только для чтения (без +1 — AC-19), «Изменить страницу»,
- * «Цель ученика», «Ошибки (n)» (AC-18), блок «Сдача» (над «Неделей»). «Заучивание» — этап 4.
+ * «Цель ученика», «Ошибки (n)» (AC-18), блок «Сдача» (над «Неделей»), блок «Заучивание» (AC-58).
  */
 export function StudentCard() {
   const { id = '' } = useParams();
@@ -90,6 +91,7 @@ export function StudentCard() {
 
       {/* «Сдача» — сразу под кнопками: устаз отмечает её на уроке, листать до конца «Недели» неудобно */}
       {w && gid && <VerdictBlock key={w.week_start} gymId={gid} userId={id} week={w.week_start} partNow={partNow} />}
+      {row && me.data?.group && <StudentGoals userId={id} group={me.data.group} />}
       {w && <h2 className="h-section">{t.common.week}</h2>}
 
       {!w ? (

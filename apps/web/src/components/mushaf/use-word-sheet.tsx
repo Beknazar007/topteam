@@ -8,7 +8,18 @@ import { WordSheet, type WordTarget } from './WordSheet';
  * Ошибки ученика userId на листе и шторка слова по нажатию — одинаково на «Чтении», в «Мусхафе» и на листе ученика у устаза.
  * userId не задан (у staff в общем «Мусхафе» нет ученика) — без отметок, нажатие на слово ничего не делает.
  */
-export function useWordSheet({ mushaf, userId, staff }: { mushaf: Mushaf | null; userId: string | undefined; staff: boolean }) {
+export function useWordSheet({
+  mushaf,
+  userId,
+  staff,
+  goalFor,
+}: {
+  mushaf: Mushaf | null;
+  userId: string | undefined;
+  staff: boolean;
+  /** Экран фрагмента: к какому фрагменту привязать замечание на слове (AC-59). */
+  goalFor?: (key: string) => string | undefined;
+}) {
   const marks = useMarks(userId);
   const [target, setTarget] = useState<WordTarget | null>(null);
   const map = useMemo(() => marksMap(marks.data), [marks.data]);
@@ -17,7 +28,7 @@ export function useWordSheet({ mushaf, userId, staff }: { mushaf: Mushaf | null;
   const onWordTap = userId && marks.isSuccess ? (key: string, page: number) => setTarget({ key, page }) : undefined;
   const node =
     target && mushaf && userId ? (
-      <WordSheet key={target.key} target={target} onClose={() => setTarget(null)} mushaf={mushaf} marks={marks.data} userId={userId} staff={staff} />
+      <WordSheet key={target.key} target={target} onClose={() => setTarget(null)} mushaf={mushaf} marks={marks.data} userId={userId} staff={staff} goalFor={goalFor} />
     ) : null;
   return { marks: map, onWordTap, node };
 }

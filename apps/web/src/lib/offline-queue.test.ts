@@ -47,6 +47,19 @@ describe('офлайн-очередь (AC-23, AC-25)', () => {
     expect(q.snapshot()).toHaveLength(0);
   });
 
+  it('prune по виду данных: неделя убирает только страницы, фрагмент — только свои повторения (этап 4)', async () => {
+    const send: Sender = async (ops) => ({ results: ops.map((o) => ({ id: o.id, status: 'ok' })) });
+    const q = new OfflineQueue('k', send, { now: () => 5000 });
+    q.enqueue(op(1));
+    q.enqueue(op(2, { kind: 'goal', goal: 'g1', week: undefined, part: undefined }));
+    q.enqueue(op(3, { kind: 'goal', goal: 'g2', week: undefined, part: undefined }));
+    await q.flush();
+    q.prune(6000, (o) => o.kind === 'page');
+    expect(q.snapshot().map((o) => o.goal)).toEqual(['g1', 'g2']);
+    q.prune(6000, (o) => o.kind === 'goal' && o.goal === 'g1');
+    expect(q.snapshot().map((o) => o.goal)).toEqual(['g2']);
+  });
+
   it('нет сети — операции остаются и уходят повтором, без дублей', async () => {
     let fail = true;
     const send = vi.fn<Sender>(async (ops) => {
