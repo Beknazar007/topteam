@@ -41,7 +41,7 @@ export function GroupSettingsCard({ group }: { group: Group }) {
           <input type="time" required className={time} value={thu} onChange={(e) => e.target.value && setThu(e.target.value)} />
         </Field>
         <Field label={t.group.morning}>
-          <input type="time" required className={time} value={morning} onChange={(e) => e.target.value && setMorning(e.target.value)} />
+          <input type="time" required min="05:00" max="12:00" className={time} value={morning} onChange={(e) => e.target.value && setMorning(e.target.value)} />
         </Field>
         <div className="flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 py-2">
           <span className="min-w-0 flex-1 basis-40 font-semibold">{t.group.reps}</span>

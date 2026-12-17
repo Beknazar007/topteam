@@ -1260,4 +1260,186 @@ console.log('\n===== Этап 5: напоминания и бот =====');
   await d5.close();
 }
 
+// ===== Этап 6 =====
+console.log('\n===== Этап 6: импорт старого приложения, окна напоминаний =====');
+{
+  // Отдельная БД: импорт считает «текущую неделю» от now(), напоминания — от фиксированного p_now.
+  const d6 = await freshDb();
+  await applyMigrations(d6);
+  const q = (sql, params = []) => d6.query(sql, params);
+  const row = async (sql, params = []) => (await q(sql, params)).rows[0];
+  const asU = async (uid, sql, params = []) => {
+    await d6.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid ?? ''}', false); set role ${uid ? 'authenticated' : 'anon'};`);
+    try { return await d6.query(sql, params); } finally { await d6.exec('reset role'); }
+  };
+  const names = ['own', 'ust', 'st', 'st2', 'out', 'own2', 'gone', 'ev1', 'ev2', 'ev3', 'ev4'];
+  const V = Object.fromEntries(names.map((n, i) => [n, `6${String(i).padStart(7, '0')}-0000-4000-8000-000000000006`]));
+  for (const [i, n] of names.entries()) {
+    await q(`insert into auth.users values ($1)`, [V[n]]);
+    await q(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [V[n], 6000 + i, n]);
+  }
+  const gid = (await row(`insert into gyms (name, invite_code) values ('Медресе 6', 'RMD666') returning id`)).id;
+  const gid2 = (await row(`insert into gyms (name, invite_code) values ('Группа 6б', 'RMD667') returning id`)).id;
+  for (const [n, role, g] of [['own', 'owner', gid], ['ust', 'ustaz', gid], ['st', 'student', gid], ['st2', 'student', gid],
+    ['own2', 'owner', gid2], ['ev1', 'student', gid], ['ev2', 'student', gid2], ['ev3', 'student', gid2], ['ev4', 'student', gid]]) {
+    await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, $3)`, [g, V[n], role]);
+  }
+
+  // ----- AC-38: импорт файла qt.v1 -----
+  const cur = (await row(`select hifz_week_at($1, now())::text w`, [gid])).w;
+  const addD = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const P1 = addD(cur, -7), P2 = addD(cur, -14);
+  const ms = (date, hh) => Date.parse(`${date}T${hh}:00+06:00`);   // время по Бишкеку
+  const curA = Number((await row(`select (extract(epoch from hifz_part_start($1, $2::date, 'A')) * 1000)::bigint t`, [gid, cur])).t) + 60000;
+  const file = {
+    lang: 'ru', reps: 30, lh: 18, lm: 0, th: 21, tm: 0, sound: true, haptic: false, awake: true, onboarded: true,
+    events: [
+      { t: ms(addD(P1, 1), '10:00'), g: 'A', w: P1 },              // Пн — вовремя
+      { t: ms(addD(P1, 1), '10:00'), g: 'A', w: P1 },              // дубль в файле — одна строка
+      { t: ms(addD(P1, 2), '11:00'), g: 'A', w: P1 },
+      { t: ms(addD(P1, 5), '10:00'), g: 'A', w: P1 },              // Пт — после урока Чт 21:00: не вовремя
+      { t: curA, g: 'A', w: cur },                                 // текущая неделя
+      { t: ms(addD(P1, 1), '12:00'), g: 'A', w: addD(P1, 1) },     // неделя не воскресенье — пропуск
+      { t: ms(addD(P1, 1), '13:00'), g: 'C', w: P1 },              // часть не A/B — пропуск
+      { t: Date.now() + 864e5, g: 'B', w: cur },                   // из будущего — пропуск
+      { t: ms(addD(P2, 1), '10:00'), g: 'B', w: P1 },              // далеко от своей недели — пропуск
+      { t: 'x', g: 'A', w: P1 }, null, 5,
+    ],
+    marks: {
+      '1:2:1': { p: 1, w: 'ٱلْحَمْدُ', note: 'харакат', ok: false, t: ms(P1, '19:00') },
+      '2:255:1': { p: 42, w: 'ٱللَّهُ', note: '', ok: true, t: ms(P2, '19:00') },
+      '2:255:2': { p: 100, w: 'لَآ', note: '' },                    // страница вне суры — пропуск
+      '1:0:1': { p: 1, w: 'x' },                                   // аят 0 — пропуск
+      '01:2:2': { p: 1, w: 'x' },                                  // не канонический ключ — пропуск
+      '1:3:1': { p: 1, w: '' },                                    // пустое слово — пропуск
+      '1:4:1': { p: 1, w: 'مَٰلِكِ', note: 'сервер не перезаписывается' },
+    },
+    pw: { [P1]: { a: 10, b: 11 }, [P2]: { a: 8, b: 9 }, [cur]: { a: 100, b: 101 }, [addD(P1, 1)]: { a: 1, b: 2 }, '2026-02-30': { a: 1, b: 2 } },
+  };
+  // До импорта: устаз назначил страницу текущей недели, а слово 1:4:1 уже отмечено на сервере
+  await asU(V.ust, `select * from assign_page($1, $2, 64)`, [gid, V.st]);
+  await asU(V.st, `select * from mark_word(null, '1:4:1', 1, 'مَٰلِكِ', 'с сервера')`);
+  const imp = async (who, data) => (await asU(who, `select import_legacy($1::jsonb) r`, [JSON.stringify(data)])).rows[0].r;
+  const r1 = await imp(V.st, file);
+  ok(`AC-38: вставлено ${JSON.stringify(r1)} — 4 прочтения, 2 ошибки, 2 прошлые недели`, r1.readings === 4 && r1.marks === 2 && r1.weeks === 2);
+  const rs = (await q(`select week_start::text w, part, on_time from readings where user_id = $1 order by read_at`, [V.st])).rows;
+  ok('AC-38: прочтения прошлой недели: 2 вовремя, 1 после урока', rs.filter(r => r.w === P1).length === 3
+    && rs.filter(r => r.w === P1 && r.on_time).length === 2);
+  ok('AC-38: прочтение текущей недели засчитано', (await asU(V.st, `select student_week() r`)).rows[0].r.parts.A.count === 1);
+  const cw = await row(`select page_a, auto from week_pages where user_id = $1 and week_start = $2`, [V.st, cur]);
+  ok('AC-38: страница текущей недели, назначенная устазом, не изменилась', cw.page_a === 64 && cw.auto === false);
+  ok('AC-38: прошлые недели из pw — auto, цель группы', (await row(`select count(*)::int c from week_pages where user_id = $1 and week_start in ($2, $3)
+      and auto and reps = 30 and ((week_start = $2 and page_a = 10 and page_b = 11) or (week_start = $3 and page_a = 8))`, [V.st, P1, P2])).c === 2);
+  const mk = (await q(`select word_key, note, fixed, fixed_at is not null fa, author, author_id from word_marks where user_id = $1 order by word_key`, [V.st])).rows;
+  ok('AC-38: ошибки — автор ученик, «исправлено» перенесено', mk.length === 3 && mk.find(m => m.word_key === '2:255:1')?.fixed === true
+    && mk.find(m => m.word_key === '2:255:1')?.fa === true && mk.find(m => m.word_key === '1:2:1')?.note === 'харакат'
+    && mk.every(m => m.author === 'student' && m.author_id === V.st));
+  ok('AC-38: отметка, уже бывшая на сервере, не перезаписана', mk.find(m => m.word_key === '1:4:1')?.note === 'с сервера');
+  ok('AC-38: ошибки видны в «Ошибках» ученика', (await asU(V.st, `select count(*)::int c from word_marks`)).rows[0].c === 3);
+  const before = await row(`select (select count(*) from readings)::int r, (select count(*) from word_marks)::int m, (select count(*) from week_pages)::int w`);
+  const r2 = await imp(V.st, file);
+  const after = await row(`select (select count(*) from readings)::int r, (select count(*) from word_marks)::int m, (select count(*) from week_pages)::int w`);
+  ok(`AC-38: повторная загрузка — 0 новых ${JSON.stringify(r2)}`, r2.readings === 0 && r2.marks === 0 && r2.weeks === 0
+    && JSON.stringify(before) === JSON.stringify(after));
+
+  // ----- AC-38: неверный файл — ничего не сохраняется -----
+  for (const [label, data] of [['{}', {}], ['events = 1', { events: 1, marks: {} }], ['массив', []], ['marks — массив', { events: [], marks: [] }],
+    ['строка', 'qt.v1'], ['нет marks', { events: [] }]]) {
+    await expectCode(`AC-38: «Неверный файл» — ${label}`, 'invalid_file', imp(V.st2, data));
+  }
+  ok('AC-38: после неверных файлов у ученика нет строк', (await row(`select ((select count(*) from readings where user_id = $1)
+      + (select count(*) from word_marks where user_id = $1) + (select count(*) from week_pages where user_id = $1))::int c`, [V.st2])).c === 0);
+  await expectCode('AC-38: больше 100 000 событий', 'file_too_large', asU(V.st2, `select import_legacy(jsonb_build_object('marks', '{}'::jsonb,
+      'events', (select jsonb_agg(jsonb_build_object('t', 1)) from generate_series(1, 100001)))) r`));
+  await expectCode('AC-38: больше 5 МБ', 'file_too_large', imp(V.st2, { events: [], marks: {}, pad: 'x'.repeat(5 * 1024 * 1024 + 10) }));
+  const r0 = await imp(V.st2, { events: [], marks: {} });
+  ok('AC-38: пустой файл (events [], marks {}) — 0 строк', r0.readings === 0 && r0.marks === 0 && r0.weeks === 0);
+
+  // ----- Права: только ученик и только себе -----
+  for (const n of ['ust', 'own', 'out', 'own2']) await expectCode(`AC-42–44: import_legacy от ${n}`, 'forbidden', imp(V[n], file));
+  await expectDenied('AC-44: import_legacy от анонима', asU(null, `select import_legacy('{}'::jsonb)`));
+  await expectCode('AC-45: удалённый из группы', 'forbidden', imp(V.gone, file));
+  ok('после отказов у устаза, владельцев и постороннего строк нет', (await row(`select count(*)::int c from readings where user_id <> $1`, [V.st])).c === 0
+    && (await row(`select count(*)::int c from word_marks where user_id <> $1`, [V.st])).c === 0);
+  ok('прочтения импорта — только в группе ученика', (await row(`select count(*)::int c from readings where gym_id <> $1`, [gid])).c === 0);
+  ok('import_legacy: security definer, search_path = public', await row(`select prosecdef s, proconfig c from pg_proc where proname = 'import_legacy'`)
+    .then(r => r.s === true && String(r.c).includes('search_path=public')));
+  await expectDenied('hifz_safe_date недоступна ученику', asU(V.st, `select hifz_safe_date('2026-01-04')`));
+
+  // ----- Окна напоминаний (ревью этапа 5, замечание 1; м2–м5) -----
+  // Группа 1: уроки Вс 18:00 и Чт 21:00, утро 08:00. Группа 2: урок в Чт 19:00, утро 16:00 (прямо в таблице — в обход м4).
+  await q(`update gyms set lesson_thu = '19:00', morning_at = '16:00' where id = $1`, [gid2]);
+  const W1 = '2026-03-01';
+  for (const n of ['ev1', 'ev2', 'ev3', 'ev4']) {
+    await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 64, 65, 30)`,
+      [['ev2', 'ev3'].includes(n) ? gid2 : gid, V[n], W1]);
+  }
+  let rid6 = 0;
+  const read6 = async (n, cnt, w, part, at) => {
+    for (let i = 0; i < cnt; i++) {
+      rid6++;
+      await q(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at) values ($1, $2, $3, 'page', $4, $5, $6)`,
+        [V[n], `00000000-0000-4000-8006-${String(rid6).padStart(12, '0')}`, ['ev2', 'ev3'].includes(n) ? gid2 : gid, w, part, at]);
+    }
+  };
+  await read6('ev1', 30, W1, 'B', '2026-03-06T04:00:00Z');   // ev1, ev2: часть B прошлой недели набрана в пятницу
+  await read6('ev2', 30, W1, 'B', '2026-03-06T04:00:00Z');
+  const rem = async (iso) => (await row(`select hifz_reminders($1::timestamptz) n`, [iso])).n;
+  const nt = async (n, kind, date) => (await row(`select count(*)::int c from notifications where user_id = $1 and kind = $2 and ref = $3`, [V[n], kind, date])).c;
+  // (а) воскресенье 2026-03-08
+  await rem('2026-03-08T02:05:00Z');   // Вс 08:05: часть B набрана
+  ok('AC-39: Вс 08:05, часть B набрана — утреннего нет', await nt('ev1', 'hifz_morning', '2026-03-08') === 0);
+  ok('AC-39: Вс 08:05, B не набрана — утреннее есть', await nt('ev4', 'hifz_morning', '2026-03-08') === 1);
+  await rem('2026-03-08T10:05:00Z');   // Вс 16:05: утро группы 2, урок ещё не был
+  ok('AC-39: утро 16:00, B не набрана — утреннее есть', await nt('ev3', 'hifz_morning', '2026-03-08') === 1);
+  ok('AC-39: утро 16:00, B набрана — нет', await nt('ev2', 'hifz_morning', '2026-03-08') === 0);
+  await rem('2026-03-08T12:05:00Z');   // Вс 18:05: урок прошёл, новая часть A с 0
+  ok('ревью 5 №1 (а): Вс 18:05 после урока — утреннего нет (утро 08:00 — окно 3 ч закрыто)', await nt('ev1', 'hifz_morning', '2026-03-08') === 0);
+  ok('ревью 5 №1 (а): Вс 18:05, утро 16:00 — новая часть началась после утра, утреннего нет', await nt('ev2', 'hifz_morning', '2026-03-08') === 0);
+  await rem('2026-03-08T14:05:00Z');   // Вс 20:05
+  ok('AC-39a: Вс 20:05 после урока — вечернего нет ни у кого',
+    (await row(`select count(*)::int c from notifications where kind = 'hifz_evening' and ref = '2026-03-08'`)).c === 0);
+  // м3: утреннее досылается не дольше 3 ч после morning_at
+  await rem('2026-03-09T05:05:00Z');   // Пн 11:05 — окно 08:00–11:00 закрыто
+  ok('м3: Пн 11:05 — утреннее уже не досылается', await nt('ev4', 'hifz_morning', '2026-03-09') === 0);
+  await rem('2026-03-10T04:55:00Z');   // Вт 10:55 — ещё можно
+  const m10 = await row(`select expires_at from notifications where user_id = $1 and kind = 'hifz_morning' and ref = '2026-03-10'`, [V.ev4]);
+  ok('м2: утреннее — expires_at = morning_at + 3 ч', m10 && new Date(m10.expires_at).toISOString() === '2026-03-10T05:00:00.000Z');
+  // (б) четверг 2026-03-12: ev1 набрал часть A
+  await read6('ev1', 30, '2026-03-08', 'A', '2026-03-09T04:00:00Z');
+  await rem('2026-03-12T14:05:00Z');   // Чт 20:05: группа 1 — до урока 21:00; группа 2 — урок в 19:00 уже был
+  ok('AC-39a: Чт 20:05, A набрана — вечернего нет', await nt('ev1', 'hifz_evening', '2026-03-12') === 0);
+  ok('AC-39a: Чт 20:05 до урока 21:00, A не набрана — вечернее есть', await nt('ev4', 'hifz_evening', '2026-03-12') === 1);
+  ok('AC-39a: Чт 20:05 после урока 19:00 — вечернего нет', await nt('ev3', 'hifz_evening', '2026-03-12') === 0);
+  const e12 = await row(`select expires_at from notifications where user_id = $1 and kind = 'hifz_evening' and ref = '2026-03-12'`, [V.ev4]);
+  ok('м2: вечернее — expires_at = 22:00', new Date(e12.expires_at).toISOString() === '2026-03-12T16:00:00.000Z');
+  await rem('2026-03-12T15:05:00Z');   // Чт 21:05: урок прошёл 5 минут назад
+  ok('ревью 5 №1 (б): Чт 21:05 — вечернего по новой части нет', await nt('ev1', 'hifz_evening', '2026-03-12') === 0);
+  const l12 = await row(`select expires_at from notifications where user_id = $1 and kind = 'hifz_lesson' and ref = '2026-03-08:A'`, [V.ev4]);
+  ok('м2: урочное — expires_at = начало урока', l12 && new Date(l12.expires_at).toISOString() === '2026-03-12T15:00:00.000Z');
+  await rem('2026-03-10T14:05:00Z');   // Вт 20:05 — обычный день
+  ok('AC-39a: Вт 20:05 — вечернее приходит', await nt('ev4', 'hifz_evening', '2026-03-10') === 1 && await nt('ev3', 'hifz_evening', '2026-03-10') === 1);
+  ok('м1: ученик без страниц недели — ничего', (await row(`select count(*)::int c from notifications where user_id = $1`, [V.st2])).c === 0);
+
+  // claim_notifications: просроченное и удалённый из группы не отправляются (м2, м5)
+  await q(`update notifications set sent_at = now()`);
+  await q(`insert into notifications (user_id, kind, text, ref, expires_at) values ($1, 'hifz_evening', 'exp', 'e1', now() - interval '1 minute'),
+           ($1, 'hifz_lesson', 'live', 'e2', now() + interval '1 hour'), ($2, 'hifz_remark', 'gone', 'e3', null)`, [V.ev4, V.ev3]);
+  await q(`delete from gym_members where user_id = $1`, [V.ev3]);
+  await d6.exec(`set role service_role`);
+  const cl = (await d6.query(`select * from claim_notifications(10)`)).rows;
+  await d6.exec('reset role');
+  ok('м2: просроченное не отправляется, живое — да', cl.length === 1 && cl[0].text === 'live'
+    && (await row(`select sent_at from notifications where text = 'exp'`)).sent_at === null);
+  ok('м5: удалённому из группы — not_member, не отправляется', (await row(`select error from notifications where text = 'gone'`)).error === 'not_member');
+
+  // м4: «Утреннее напоминание» — с 05:00 до 12:00
+  const ugs = (who, morning) => asU(who, `select * from update_group_settings($1, null, null, $2::time, null)`, [gid, morning]);
+  await expectCode('м4: утро 04:30', 'invalid_morning', ugs(V.ust, '04:30'));
+  await expectCode('м4: утро 12:30', 'invalid_morning', ugs(V.ust, '12:30'));
+  ok('м4: утро 06:00 — сохраняется', (await ugs(V.ust, '06:00')).rows[0].morning_at === '06:00:00');
+  await expectCode('update_group_settings от ученика — forbidden', 'forbidden', ugs(V.st, '06:00'));
+  await d6.close();
+}
+
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
