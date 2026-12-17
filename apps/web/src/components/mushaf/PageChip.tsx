@@ -15,7 +15,7 @@ import { juzOf, pageTitle, type Mushaf } from '../../lib/mushaf';
 export function PageChip({ mushaf, page, onClick, inline = true }: { mushaf: Mushaf; page: number; onClick?: () => void; inline?: boolean }) {
   const t = useT();
   const text = fmt(t.mushaf.chip, { p: page, j: juzOf(page), s: pageTitle(mushaf, page) });
-  const pill = 'num inline-flex h-7 max-w-full items-center rounded-full border border-line bg-surface px-3 text-[12px] font-semibold leading-none text-muted';
+  const pill = 'num inline-flex h-7 max-w-full items-center rounded-full border border-line bg-surface px-2.5 text-[11.5px] font-semibold leading-none text-muted';
   return (
     <>
       <div className="page-chip-mask" aria-hidden />

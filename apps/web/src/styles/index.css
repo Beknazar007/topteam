@@ -203,19 +203,26 @@ html.tg-app {
   display: none;
 }
 /* Полноэкранный Telegram: чип — в верхней полосе кнопок «Закрыть» / «⋯» (высота --tg-content-safe-area-inset-top,
-   под системной зоной), по центру и не шире промежутка между кнопками (~110 px с каждой стороны на 390 px), длинное —
+   под системной зоной), по центру и не шире промежутка между кнопками (кнопки занимают ~86 px с каждой стороны,
+   отступаем 96 px), длинное —
    с «…». Ниже модальных шторок (Sheet, z-30), выше дока +1 (z-20). */
 html.tg-fullscreen .page-chip {
+  display: flex;
   position: fixed;
   z-index: 26;
   top: var(--tg-safe-area-inset-top, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
-  max-width: calc(100vw - 220px);
+  max-width: calc(100vw - 192px);
   height: var(--tg-content-safe-area-inset-top, 46px);
   align-items: center;
   margin: 0;
+}
+/* В полосе кнопок — плотнее, чтобы название суры чаще помещалось целиком */
+html.tg-fullscreen .page-chip > * {
+  padding-inline: 8px;
+  font-size: 11px;
 }
 /* Заливка зоны над контентом фоном темы: прокрученный лист не виден под статус-баром и кнопками Telegram (м4 ревью group-page) */
 html.tg-fullscreen .page-chip-mask {
