@@ -31,6 +31,11 @@ describe('PageChip', () => {
     fireEvent.click(screen.getByRole('button', { name: /Стр\. 582 · Джуз 30 · Ан-Наба/ }));
     expect(go).toHaveBeenCalledOnce();
   });
+
+  it('action — своя подпись действия («Открыть в мусхафе» на «Чтении» и фрагменте)', () => {
+    render(<PageChip mushaf={M} page={582} onClick={vi.fn()} action="Открыть в мусхафе" />);
+    expect(screen.getByRole('button', { name: 'Стр. 582 · Джуз 30 · Ан-Наба. Открыть в мусхафе' })).toBeTruthy();
+  });
 });
 
 describe('MushafSheet', () => {
