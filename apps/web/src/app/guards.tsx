@@ -34,7 +34,9 @@ function ProfileError({ retry }: { retry: () => void }) {
 export function RequireMember() {
   const me = useMe();
   if (me.isLoading) return <Spinner />;
-  if (me.isError || !me.data) return <ProfileError retry={() => me.refetch()} />;
+  // Ошибка загрузки без сохранённого профиля — экран «Повторить» (не онбординг: группа могла быть).
+  // С сохранённым профилем (нет сети) приложение работает дальше, запрос повторится сам.
+  if (!me.data) return <ProfileError retry={() => me.refetch()} />;
   if (!me.data.group || !me.data.role) return <Navigate to="/onboarding" replace />;
   return <Outlet />;
 }

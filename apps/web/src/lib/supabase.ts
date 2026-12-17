@@ -43,7 +43,14 @@ export function errorText(e: unknown, t: Dict = ru): string {
     'cannot_change_own_role',
     'invalid_role',
     'not_a_member',
+    'not_a_student',
+    'invalid_time',
+    'invalid_week',
+    'no_page',
+    'forbidden_past_week',
+    'invalid_op',
   ] as const;
-  for (const k of codes) if (msg.includes(k)) return t.err[k];
+  // Длинные коды раньше коротких: forbidden_past_week содержит forbidden
+  for (const k of [...codes].sort((a, b) => b.length - a.length)) if (msg.includes(k)) return t.err[k];
   return t.err.generic;
 }

@@ -69,6 +69,24 @@ export async function fetchMe(client: MeClient, uid: string): Promise<Me | null>
   };
 }
 
+const meCacheKey = (uid: string) => `kz.me.${uid}`;
+function readCachedMe(uid: string): Me | undefined {
+  try {
+    const v = localStorage.getItem(meCacheKey(uid));
+    return v ? (JSON.parse(v) as Me) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function writeCachedMe(uid: string, me: Me | null) {
+  try {
+    if (me) localStorage.setItem(meCacheKey(uid), JSON.stringify(me));
+    else localStorage.removeItem(meCacheKey(uid));
+  } catch {
+    /* приватный режим */
+  }
+}
+
 /** Текущий пользователь: профиль, группа (одна, AC-5), роль и признак владельца платформы. */
 export function useMe() {
   const { session } = useAuth();
@@ -76,6 +94,14 @@ export function useMe() {
   return useQuery({
     queryKey: [...ME_KEY, uid],
     enabled: Boolean(uid),
-    queryFn: () => fetchMe(supabase, uid!),
+    // Последний профиль — на устройстве: без сети приложение открывается с ним (мусхаф и «Чтение» офлайн, AC-25, AC-35),
+    // а сервер всё равно перезапрашивается сразу (initialDataUpdatedAt: 0)
+    initialData: () => (uid ? readCachedMe(uid) : undefined),
+    initialDataUpdatedAt: 0,
+    queryFn: async () => {
+      const me = await fetchMe(supabase, uid!);
+      writeCachedMe(uid!, me);
+      return me;
+    },
   });
 }
