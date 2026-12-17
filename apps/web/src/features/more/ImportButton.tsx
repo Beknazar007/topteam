@@ -6,6 +6,16 @@ import { savePrefs } from '../../lib/prefs';
 import { errorText, supabase } from '../../lib/supabase';
 import { toast } from '../../lib/toast';
 
+/** FileReader, а не file.text(): Blob.text() нет в iOS Safari до 14 (и в jsdom тестов). */
+function readText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result ?? ''));
+    r.onerror = () => reject(r.error ?? new Error('read_failed'));
+    r.readAsText(file);
+  });
+}
+
 /**
  * «Загрузить данные из старого приложения» (AC-36, AC-38). Файл читается на устройстве и проверяется (lib/import.ts),
  * записи переносит RPC import_legacy — повторная загрузка того же файла ничего не дублирует.
@@ -19,7 +29,7 @@ export function ImportButton() {
   const load = async (file: File) => {
     setBusy(true);
     try {
-      const parsed = parseBackup(await file.text(), file.size);
+      const parsed = parseBackup(await readText(file), file.size);
       if (!parsed.ok) {
         toast(t.err[parsed.code]);
         return;
