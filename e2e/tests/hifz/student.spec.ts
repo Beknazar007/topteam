@@ -65,8 +65,8 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expectNoHScroll(page);
   });
 
-  test('AC-22: страница не назначена — текст, кнопки +1 нет, «Заучивание» работает', async ({ page }) => {
-    await loginAs(page, 'nopage', '/');
+  test('AC-22: страница не назначена (у группы нет страницы) — текст, кнопки +1 нет, «Заучивание» работает', async ({ page }) => {
+    await loginAs(page, 'student2', '/');
     await expect(page.getByText('Устаз ещё не назначил страницу на эту неделю')).toBeVisible();
     await expect(plus(page)).toHaveCount(0);
     await page.getByRole('link', { name: 'Заучивание' }).click();
@@ -205,14 +205,34 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(stat(page, 'Серия дней')).toHaveText('1');
   });
 
-  test('AC-30: у ученика нет «Изменить страницу»; назначить себе страницу или цель — forbidden', async ({ page, backend, seed }) => {
+  test('AC-30: у ученика нет «Изменить страницу»; назначить себе страницу, страницу группы или цель — forbidden', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/');
     await expect(plus(page)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Изменить страницу' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Изменить для всех' })).toHaveCount(0);
     await expectRpcError(backend, ROLE, 'assign_page', { p_gym: seed.g1, p_user: ME, p_page: 10 }, 'forbidden');
+    await expectRpcError(backend, ROLE, 'set_group_page', { p_gym: seed.g1, p_page: 10 }, 'forbidden');
+    await expectRpcError(backend, ROLE, 'clear_student_page', { p_gym: seed.g1, p_user: ME }, 'forbidden');
+    await expectRpcError(backend, ROLE, 'group_page', { p_gym: seed.g1 }, 'forbidden');
     await expectRpcError(backend, ROLE, 'set_student_reps', { p_gym: seed.g1, p_user: ME, p_reps: 5 }, 'forbidden');
     const [w] = await backend.sql<{ page_a: number }>(`select page_a from week_pages where user_id = $1 and week_start = $2`, [ME, seed.week]);
     expect(w.page_a).toBe(PAGE_A);
+    const [g] = await backend.sql<{ page_a: number }>(`select page_a from group_week_pages where gym_id = $1 and week_start = $2`, [seed.g1, seed.week]);
+    expect(g.page_a).toBe(PAGE_A);
+  });
+
+  test('group-page: ученик сразу видит страницу группы после «Изменить для всех» (Чтение и Неделя)', async ({ page, backend, seed }) => {
+    await loginAs(page, ROLE, '/');
+    await expect(page.getByText(`Стр. ${PAGE_A}`).first()).toBeVisible();
+    await rpc(backend, 'ustaz', 'set_group_page', { p_gym: seed.g1, p_page: 300 });
+    await page.reload();
+    await expect(page.getByText('Стр. 300').first()).toBeVisible();
+    await expect(plus(page)).toBeVisible();
+    // Прочтения текущей части на месте — они привязаны к неделе и части, а не к номеру страницы
+    expect(await pageReads(backend)).toBe(READS_SEEDED);
+    await page.goto('/week');
+    await expect(page.getByText(/Стр\. 300/).first()).toBeVisible();
+    await expectNoHScroll(page);
   });
 
   test('AC-32: шторка слова — своя ошибка (правка, «Удалить»), замечание устаза (без «Удалить»), новая отметка', async ({ page, backend, seed }) => {

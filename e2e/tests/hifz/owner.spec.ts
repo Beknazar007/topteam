@@ -89,9 +89,16 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(page.getByTestId('student-row').filter({ hasText: st.name })).toContainText('Ошибки: 2');
   });
 
-  test('AC-12: у владельца в своей группе — права устаза (карточка, назначение страницы)', async ({ page, backend, seed }) => {
-    await loginAs(page, ROLE, `/students/${PEOPLE.student.id}`);
-    await page.getByRole('button', { name: 'Изменить страницу' }).click();
+  test('AC-12: у владельца в своей группе — права устаза (карточка, своя страница ученика, страница группы)', async ({ page, backend, seed }) => {
+    await loginAs(page, ROLE, '/students');
+    await page.getByRole('button', { name: 'Изменить для всех' }).click();
+    await page.getByLabel('Номер страницы (1–604)').fill('150');
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await expect(page.getByText('Назначено: A — 150 · B — 151')).toBeVisible();
+    const [g] = await backend.sql<{ page_a: number }>(`select page_a from group_week_pages where gym_id = $1 and week_start = $2`, [seed.g1, seed.week]);
+    expect(g.page_a).toBe(150);
+    await page.goto(`/students/${PEOPLE.student.id}`);
+    await page.getByRole('button', { name: 'Своя страница', exact: true }).click();
     await page.getByLabel('Номер страницы (1–604)').fill('200');
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.getByText('Назначено: A — 200 · B — 201')).toBeVisible();
@@ -99,11 +106,31 @@ test.describe(`hifz · ${ROLE}`, () => {
     expect(w.page_a).toBe(200);
   });
 
+  test('AC-11: у группы нет страницы — большой призыв «Назначить страницу для группы», у учеников «Страница не назначена»', async ({ page, backend, seed }) => {
+    await loginAs(page, 'owner2', '/students');
+    const block = page.getByTestId('group-page');
+    await expect(block.getByRole('button', { name: 'Назначить страницу для группы' })).toBeVisible();
+    const st2 = page.getByTestId('student-row').filter({ hasText: PEOPLE.student2.name });
+    await expect(st2).toContainText('Страница не назначена');
+    await expect(st2.getByRole('button', { name: 'Назначить', exact: true })).toHaveCount(0);
+    await expectNoHScroll(page);
+    await block.getByRole('button', { name: 'Назначить страницу для группы' }).click();
+    await page.getByLabel('Номер страницы (1–604)').fill('604');
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await expect(page.getByText('Назначено: A — 604 · B — 1')).toBeVisible();
+    await expect(block).toContainText('A — 604 · B — 1');
+    await expect(st2).toContainText('Стр. 604 · 1');
+    const [g] = await backend.sql<{ page_a: number; page_b: number }>(`select page_a, page_b from group_week_pages where gym_id = $1`, [seed.g2]);
+    expect(g).toEqual({ page_a: 604, page_b: 1 });
+  });
+
   test('AC-20: владелец не видит чужую группу — forbidden', async ({ backend, seed }) => {
     await expectRpcError(backend, ROLE, 'group_students', { p_gym: seed.g2 }, 'forbidden');
     await expectRpcError(backend, ROLE, 'student_week', { p_user: PEOPLE.student2.id }, 'forbidden');
     await expectRpcError(backend, ROLE, 'update_group_settings', { p_gym: seed.g2, p_lesson_sun: '18:00', p_lesson_thu: '21:00', p_morning_at: '08:00', p_reps: 30 }, 'forbidden');
     await expectRpcError(backend, ROLE, 'set_member_role', { p_gym: seed.g2, p_user: PEOPLE.student2.id, p_role: 'ustaz' }, 'forbidden');
+    await expectRpcError(backend, ROLE, 'set_group_page', { p_gym: seed.g2, p_page: 5 }, 'forbidden');
+    await expectRpcError(backend, ROLE, 'group_page', { p_gym: seed.g2 }, 'forbidden');
   });
 
   test('AC-36: «Ещё» владельца — язык, тема, вид, «Как пользоваться», «Выйти»; «Выйти» ведёт на вход', async ({ page }) => {

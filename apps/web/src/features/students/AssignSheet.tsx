@@ -92,7 +92,7 @@ export function AssignSheet({
             {mushaf ? ` (${pageTitle(mushaf, n)})` : ''} · B — {wrapPage(n + 1)}
           </p>
         )}
-        <p className="text-[13px] text-muted">{student ? fmt(t.card.assignHint, { name: student.name }) : t.card.groupHint}</p>
+        <p className="text-[13px] text-muted">{student ? t.card.assignHint : t.card.groupHint}</p>
         <Button disabled={!valid || busy} onClick={submit}>
           {t.card.save}
         </Button>

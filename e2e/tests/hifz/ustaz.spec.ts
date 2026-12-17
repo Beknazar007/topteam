@@ -15,9 +15,11 @@ const row = (page: Page, name: string) => page.getByRole('listitem').filter({ ha
 const member = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name });
 const weekRow = async (b: Backend, week: string) =>
   (await b.sql<{ page_a: number; page_b: number; reps: number }>(`select page_a, page_b, reps from week_pages where user_id = $1 and week_start = $2`, [ST.id, week]))[0];
-// Следующая неделя не хранится заранее: ensure_week выводит её от текущей (с учётом «Не сдал») — как увидит ученик в воскресенье
+// Следующая неделя не хранится заранее: ensure_week выводит её от страницы группы (+2) — как увидит ученик в воскресенье
 const nextWeek = async (b: Backend, g: string, week: string) =>
   (await b.sql<{ page_a: number; page_b: number }>(`select page_a, page_b from ensure_week($1, $2, $3)`, [g, ST.id, addDays(week, 7)]))[0];
+const groupWeek = async (b: Backend, g: string, week: string) =>
+  (await b.sql<{ page_a: number; page_b: number }>(`select page_a, page_b from group_week_pages where gym_id = $1 and week_start = $2`, [g, week]))[0];
 const studentReads = async (b: Backend) =>
   (await b.sql<{ n: number }>(`select count(*)::int n from readings where user_id = $1 and kind = 'page' and undone_at is null`, [ST.id]))[0].n;
 
@@ -112,18 +114,42 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expectNoHScroll(page);
   });
 
-  test('AC-11: ученик без страницы — первым, «Страница не назначена» и «Назначить»', async ({ page, backend }) => {
+  test('AC-11: страница группы сверху «Учеников»; «Изменить для всех» — сразу у всех учеников, прочтения на месте', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/students');
-    const first = page.getByTestId('student-row').first();
-    await expect(first).toContainText(PEOPLE.nopage.name);
-    await expect(first).toContainText('Страница не назначена');
-    await first.getByRole('button', { name: 'Назначить' }).click();
+    const block = page.getByTestId('group-page');
+    await expect(block).toContainText('Страница группы на эту неделю');
+    await expect(block).toContainText(`A — ${PAGE_A} · B — ${PAGE_A + 1}`);
+    // У всех учеников — страница группы, кнопки «Назначить» в строках нет
+    for (const n of [ST.name, PEOPLE.nopage.name]) await expect(row(page, n)).toContainText(`Стр. ${PAGE_A} · ${PAGE_A + 1}`);
+    await expect(page.getByText('Страница не назначена')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Назначить', exact: true })).toHaveCount(0);
+    await block.getByRole('button', { name: 'Изменить для всех' }).click();
+    await expect(page.getByTestId('group-sheet')).toContainText('Страница группы');
     await page.getByLabel('Номер страницы (1–604)').fill('10');
+    await expect(page.getByTestId('group-sheet')).toContainText('A — 10');
+    await expectNoHScroll(page);
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.getByText('Назначено: A — 10 · B — 11')).toBeVisible();
-    await expect(row(page, PEOPLE.nopage.name)).toContainText('Стр. 10 · 11');
-    const [w] = await backend.sql<{ page_a: number }>(`select page_a from week_pages where user_id = $1`, [PEOPLE.nopage.id]);
-    expect(w.page_a).toBe(10);
+    await expect(block).toContainText('A — 10 · B — 11');
+    for (const n of [ST.name, PEOPLE.nopage.name]) await expect(row(page, n)).toContainText('Стр. 10 · 11');
+    expect(await groupWeek(backend, seed.g1, seed.week)).toEqual({ page_a: 10, page_b: 11 });
+    expect(await studentReads(backend)).toBe(READS_SEEDED);
+    // Ученик сразу видит новую страницу, следующая неделя — +2 от группы
+    await switchUser(page, 'nopage', '/');
+    await expect(page.getByText('Стр. 10').first()).toBeVisible();
+    expect(await nextWeek(backend, seed.g1, seed.week)).toEqual({ page_a: 12, page_b: 13 });
+    // Страница группы — только устазу и владельцу этой группы
+    await expectRpcError(backend, ROLE, 'set_group_page', { p_gym: seed.g2, p_page: 5 }, 'forbidden');
+    await expectRpcError(backend, ROLE, 'group_page', { p_gym: seed.g2 }, 'forbidden');
+    for (const p of [0, 605]) await expectRpcError(backend, ROLE, 'set_group_page', { p_gym: seed.g1, p_page: p }, 'invalid_page');
+  });
+
+  test('AC-11: вступивший позже сразу на странице группы', async ({ page, backend }) => {
+    await rpc(backend, 'newbie', 'join_group', { p_code: GROUP.code });
+    await loginAs(page, ROLE, '/students');
+    await expect(row(page, PEOPLE.newbie.name)).toContainText(`Стр. ${PAGE_A} · ${PAGE_A + 1}`);
+    await switchUser(page, 'newbie', '/');
+    await expect(page.getByRole('button', { name: /^Прочитал страницу: \+1/ })).toBeVisible();
   });
 
   test('AC-12: карточка ученика — «Неделя» только для чтения, кнопки, «Сдача», «Заучивание»', async ({ page }) => {
@@ -131,7 +157,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     await page.getByRole('button', { name: ST.name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${card}$`));
     await expect(page.getByRole('heading', { name: ST.name })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Изменить страницу' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Своя страница', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Цель ученика · 30/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ошибки (2)' })).toBeVisible();
     await expect(page.getByRole('heading', { name: /^Сдача$/i })).toBeVisible();
@@ -141,23 +167,55 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expectNoHScroll(page);
   });
 
-  test('AC-13: «Изменить страницу» 604 → A 604, B 1, тост; прочтения недели на месте; 0 и 605 — отказ', async ({ page, backend, seed }) => {
+  test('AC-13: «Своя страница» 604 → A 604, B 1 только у ученика и на эту неделю; «Как у группы» снимает; 0 и 605 — отказ', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, card);
-    await page.getByRole('button', { name: 'Изменить страницу' }).click();
+    await page.getByRole('button', { name: 'Своя страница', exact: true }).click();
+    await expect(page.getByTestId('assign-sheet')).toContainText(`Сейчас у группы: A — ${PAGE_A} · B — ${PAGE_A + 1}`);
     await page.getByLabel('Номер страницы (1–604)').fill('604');
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect(page.getByText('Назначено: A — 604 · B — 1')).toBeVisible();
+    await expect(page.getByTestId('card-own-page')).toContainText('Своя страница на эту неделю');
     expect(await weekRow(backend, seed.week)).toMatchObject({ page_a: 604, page_b: 1 });
     expect(await studentReads(backend)).toBe(READS_SEEDED);
+    // Группа и другие ученики — на прежней странице; со следующей недели и этот ученик снова по группе
+    expect(await groupWeek(backend, seed.g1, seed.week)).toEqual({ page_a: PAGE_A, page_b: PAGE_A + 1 });
+    expect(await nextWeek(backend, seed.g1, seed.week)).toEqual({ page_a: PAGE_A + 2, page_b: PAGE_A + 3 });
+    await page.getByRole('link', { name: /Ученики/ }).first().click();
+    await expect(row(page, ST.name)).toContainText('Своя страница');
+    await expect(row(page, PEOPLE.nopage.name)).toContainText(`Стр. ${PAGE_A} · ${PAGE_A + 1}`);
+    await expect(page.getByTestId('group-page')).toContainText('Своя страница у учеников: 1');
+    // «Как у группы»
+    await page.goto(card);
+    await page.getByRole('button', { name: 'Своя страница', exact: true }).click();
+    await page.getByTestId('as-group').click();
+    await expect(page.getByText(`Как у группы: A — ${PAGE_A} · B — ${PAGE_A + 1}`)).toBeVisible();
+    await expect(page.getByTestId('card-own-page')).toHaveCount(0);
+    expect(await weekRow(backend, seed.week)).toMatchObject({ page_a: PAGE_A, page_b: PAGE_A + 1 });
     for (const p of [0, 605]) await expectRpcError(backend, ROLE, 'assign_page', { p_gym: seed.g1, p_user: ST.id, p_page: p }, 'invalid_page');
   });
 
-  test('AC-14: мусхаф из карточки — «Сделать частью A этой недели для <имя>»', async ({ page, backend, seed }) => {
+  test('AC-14: мусхаф из карточки — «Сделать частью A этой недели для <имя>» (своя страница)', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, `${card}/page/100`);
     await page.getByRole('button', { name: `Сделать частью A этой недели для ${ST.name}` }).click();
     await expect(page.getByText('Назначено: A — 100 · B — 101').first()).toBeVisible();
     expect(await weekRow(backend, seed.week)).toMatchObject({ page_a: 100, page_b: 101 });
+    expect(await groupWeek(backend, seed.g1, seed.week)).toEqual({ page_a: PAGE_A, page_b: PAGE_A + 1 });
     await expectNoHScroll(page);
+  });
+
+  test('AC-14: мусхаф из «Изменить для всех» — «Сделать частью A этой недели для всей группы»', async ({ page, backend, seed }) => {
+    await loginAs(page, ROLE, '/students');
+    await page.getByRole('button', { name: 'Изменить для всех' }).click();
+    await page.getByLabel('Номер страницы (1–604)').fill('120');
+    await page.getByRole('link', { name: 'Выбрать в мусхафе' }).click();
+    await expect(page).toHaveURL(/\/students\/group\/page\/120$/);
+    await page.getByRole('button', { name: 'Сделать частью A этой недели для всей группы' }).click();
+    await expect(page.getByText('Назначено: A — 120 · B — 121').first()).toBeVisible();
+    expect(await groupWeek(backend, seed.g1, seed.week)).toEqual({ page_a: 120, page_b: 121 });
+    expect(await weekRow(backend, seed.week)).toMatchObject({ page_a: 120, page_b: 121 });
+    await expectNoHScroll(page);
+    await page.getByRole('link', { name: /Ученики/ }).first().click();
+    await expect(page.getByTestId('group-page')).toContainText('A — 120 · B — 121');
   });
 
   test('AC-15: «Цель ученика» — степпер и «Как у группы»; действует с текущей недели', async ({ page, backend, seed }) => {
@@ -198,14 +256,17 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expectRpcError(backend, 'student', 'set_part_verdict', { p_gym: seed.g1, p_user: ST.id, p_week: seed.week, p_part: 'A', p_passed: false, p_comment: null }, 'forbidden');
   });
 
-  test('AC-16a: «Не сдал» — следующая неделя с теми же страницами; оба «Сдал» — сдвиг +2', async ({ page, backend, seed }) => {
+  test('AC-16a (изменено): «Не сдал» страницу не меняет — группа идёт вместе, следующая неделя +2', async ({ page, backend, seed }) => {
     expect(await nextWeek(backend, seed.g1, seed.week)).toEqual({ page_a: PAGE_A + 2, page_b: PAGE_A + 3 });
     await loginAs(page, ROLE, card);
     await page.getByRole('button', { name: /^Эта неделя · / }).click();
-    await expect(page.getByText('После «Не сдал» на следующей неделе страница останется прежней.')).toBeVisible();
+    await expect(page.getByText('Отметка не меняет страницу: группа идёт вместе. Повторить страницу — кнопка «Своя страница».')).toBeVisible();
     await page.getByTestId('verdict-B').getByRole('button', { name: '✗ Не сдал' }).click();
     await expect(page.getByTestId('verdict-B').getByRole('button', { name: '✗ Не сдал' })).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => nextWeek(backend, seed.g1, seed.week)).toEqual({ page_a: PAGE_A, page_b: PAGE_A + 1 });
+    await expect.poll(async () => (await backend.sql<{ p: boolean }>(`select b_passed p from week_pages where user_id = $1 and week_start = $2`, [ST.id, seed.week]))[0].p).toBe(false);
+    expect(await nextWeek(backend, seed.g1, seed.week)).toEqual({ page_a: PAGE_A + 2, page_b: PAGE_A + 3 });
+    expect(await weekRow(backend, seed.week)).toMatchObject({ page_a: PAGE_A, page_b: PAGE_A + 1 });
+    expect(await groupWeek(backend, seed.g1, seed.week)).toEqual({ page_a: PAGE_A, page_b: PAGE_A + 1 });
     await page.getByTestId('verdict-B').getByRole('button', { name: '✓ Сдал' }).click();
     await page.getByTestId('verdict-A').getByRole('button', { name: '✓ Сдал' }).click();
     await expect(page.getByTestId('verdict-A').getByRole('button', { name: '✓ Сдал' })).toHaveAttribute('aria-pressed', 'true');
@@ -283,6 +344,10 @@ test.describe(`hifz · ${ROLE}`, () => {
       ['goal_detail', { p_id: g.id }],
       ['assign_page', { p_gym: seed.g2, p_user: PEOPLE.student2.id, p_page: 5 }],
       ['assign_page', { p_gym: seed.g1, p_user: PEOPLE.student2.id, p_page: 5 }],
+      ['set_group_page', { p_gym: seed.g2, p_page: 5 }],
+      ['group_page', { p_gym: seed.g2 }],
+      ['clear_student_page', { p_gym: seed.g2, p_user: PEOPLE.student2.id }],
+      ['clear_student_page', { p_gym: seed.g1, p_user: PEOPLE.student2.id }],
       ['set_goal_verdict', { p_id: g.id, p_passed: true }],
       ['mark_word', { p_user: PEOPLE.student2.id, p_word_key: '1:1:1', p_page: 1, p_word: 'x', p_note: '' }],
       ['update_group_settings', { p_gym: seed.g2, p_lesson_sun: '18:00', p_lesson_thu: '21:00', p_morning_at: '08:00', p_reps: 30 }],
@@ -420,7 +485,7 @@ test.describe(`hifz · ${ROLE}`, () => {
 
   test('390px: экраны устаза без горизонтального скролла', async ({ page, seed }) => {
     await loginAs(page, ROLE, '/students');
-    for (const path of ['/students', card, `${card}/page/${PAGE_A}`, `/hifz/${seed.goalOwn}`, '/mushaf', '/group', '/more']) {
+    for (const path of ['/students', card, `${card}/page/${PAGE_A}`, `/students/group/page/${PAGE_A}`, `/hifz/${seed.goalOwn}`, '/mushaf', '/group', '/more']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       await expectNoHScroll(page);
@@ -455,8 +520,12 @@ test.describe(`hifz · ${ROLE} · «Ночь»`, () => {
       expect(await whiteOrLight(page, { lightBg: true }), path).toEqual([]);
     }
     await page.goto(card);
-    await page.getByRole('button', { name: 'Изменить страницу' }).click();
+    await page.getByRole('button', { name: 'Своя страница', exact: true }).click();
     await expect(page.getByLabel('Номер страницы (1–604)')).toBeVisible();
-    expect(await whiteOrLight(page, { lightBg: true }), 'шторка «Изменить страницу»').toEqual([]);
+    expect(await whiteOrLight(page, { lightBg: true }), 'шторка «Своя страница»').toEqual([]);
+    await page.goto('/students');
+    await page.getByRole('button', { name: 'Изменить для всех' }).click();
+    await expect(page.getByLabel('Номер страницы (1–604)')).toBeVisible();
+    expect(await whiteOrLight(page, { lightBg: true }), 'шторка «Изменить для всех»').toEqual([]);
   });
 });
