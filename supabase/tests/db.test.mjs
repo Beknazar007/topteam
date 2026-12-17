@@ -1711,4 +1711,174 @@ console.log('\n===== Этап 7: страница группы (group-page) ====
   await d7.close();
 }
 
+// ===== Этап 8 (chat-report) =====
+console.log('\n===== Этап 8: отчёт по чтению в Telegram-группу (chat-report) =====');
+{
+  // Отдельная БД: неделя с Вс 2026-03-01 (уроки по умолчанию Вс 18:00 и Чт 21:00, Бишкек = UTC+6).
+  const d8 = await freshDb();
+  await applyMigrations(d8);
+  const q = (sql, params = []) => d8.query(sql, params);
+  const row = async (sql, params = []) => (await q(sql, params)).rows[0];
+  // uid: строка — authenticated с этим sub; '' — authenticated без sub; null — anon; 'service' — service_role
+  const asU = async (uid, sql, params = []) => {
+    const role = uid === 'service' ? 'service_role' : uid === null ? 'anon' : 'authenticated';
+    await d8.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid && uid !== 'service' ? uid : ''}', false); set role ${role};`);
+    try { return await d8.query(sql, params); } finally { await d8.exec('reset role'); }
+  };
+  const err = async (label, code, p) => { try { await p; ok(`${label} — ожидалась ошибка ${code}`, false); } catch (e) { ok(`${label} → ${e.message}`, code === 'denied' ? /permission denied/.test(e.message) : e.message === code); } };
+  const names = ['own', 'ust', 's1', 's2', 's3', 's4', 's5', 's6', 'off', 'gone', 'nop', 'own2', 'ust2', 'z', 'out', 'own3'];
+  const V = Object.fromEntries(names.map((n, i) => [n, `8${String(i).padStart(7, '0')}-0000-4000-8000-000000000008`]));
+  const TGc = Object.fromEntries(names.map((n, i) => [n, 8000 + i]));
+  for (const n of names) {
+    await q(`insert into auth.users values ($1)`, [V[n]]);
+    await q(`insert into profiles (id, tg_id, display_name, notify) values ($1, $2, $3, $4)`, [V[n], TGc[n], n, n !== 'off']);
+  }
+  const gid = (await row(`insert into gyms (name, invite_code) values ('Медресе 8', 'RMD888') returning id`)).id;
+  const gid2 = (await row(`insert into gyms (name, invite_code) values ('Группа 8б', 'RMD889') returning id`)).id;
+  const gid3 = (await row(`insert into gyms (name, invite_code) values ('Пустая 8', 'RMD880') returning id`)).id;
+  for (const [n, role, g] of [['own', 'owner', gid], ['ust', 'ustaz', gid], ['s1', 'student', gid], ['s2', 'student', gid], ['s3', 'student', gid],
+    ['s4', 'student', gid], ['s5', 'student', gid], ['s6', 'student', gid], ['off', 'student', gid], ['gone', 'student', gid], ['nop', 'student', gid],
+    ['own2', 'owner', gid2], ['ust2', 'ustaz', gid2], ['z', 'student', gid2], ['own3', 'owner', gid3]]) {
+    await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, $3)`, [g, V[n], role]);
+  }
+  const W = '2026-03-01';
+  const C1 = -1001000000001, C2 = -1001000000002, C3 = -1001000000003;
+  const code = (who, g = gid) => asU(who, `select chat_link_code($1) r`, [g]);
+  const st = (who, g = gid) => asU(who, `select group_chat_status($1) r`, [g]);
+  const sw8 = (who, on, g = gid) => asU(who, `select set_chat_report($1, $2) r`, [g, on]);
+  const unl = (who, g = gid) => asU(who, `select unlink_group_chat($1) r`, [g]);
+  const link = async (c, tg, chat, type = 'supergroup', title = 'Шакирттер') =>
+    (await asU('service', `select link_group_chat($1, $2, $3, $4, $5) r`, [c, tg, chat, type, title])).rows[0].r;
+  const chatOf = async (g = gid) => row(`select * from group_chats where gym_id = $1`, [g]);
+
+  // ----- Безопасность -----
+  const FUNCS = ['chat_link_code', 'group_chat_status', 'set_chat_report', 'unlink_group_chat', 'link_group_chat',
+    'hifz_chat_status_json', 'hifz_chat_new_code'];
+  for (const f of FUNCS) {
+    const sd = await row(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd?.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+  for (const t of ['group_chats', 'chat_link_codes', 'chat_reports']) {
+    ok(`RLS включена на ${t}`, (await row(`select relrowsecurity r from pg_class where oid = $1::regclass`, ['public.' + t])).r === true);
+  }
+
+  // ----- Права: 4 RPC экрана «Группа» (CR-21…23) -----
+  for (const [label, call] of [['chat_link_code', code], ['group_chat_status', st], ['set_chat_report', (w, g) => sw8(w, false, g)], ['unlink_group_chat', unl]]) {
+    await err(`${label}: ученик → forbidden (CR-21)`, 'forbidden', call(V.s1));
+    await err(`${label}: устаз чужой группы → forbidden (CR-22)`, 'forbidden', call(V.ust2));
+    await err(`${label}: владелец чужой группы → forbidden (CR-22)`, 'forbidden', call(V.own2));
+    await err(`${label}: посторонний → forbidden (CR-23)`, 'forbidden', call(V.out));
+    await err(`${label}: аноним → отказ прав (CR-23)`, 'denied', call(null));
+    await err(`${label}: authenticated без sub → not_authenticated`, 'not_authenticated', call(''));
+    await err(`${label}: группа null → forbidden`, 'forbidden', call(V.ust, null));
+  }
+  await err('chat_link_code: устаз группы 1 — для группы 2 → forbidden', 'forbidden', code(V.ust, gid2));
+  ok('после отказов кодов нет', (await row(`select count(*)::int c from chat_link_codes`)).c === 0);
+
+  // ----- Статус до привязки -----
+  const s0 = (await st(V.ust)).rows[0].r;
+  ok('статус: не привязан, кода нет', s0.linked === false && s0.pending_code === null && s0.title === null && s0.blocked === false);
+  ok('статус владельца — тот же', (await st(V.own)).rows[0].r.linked === false);
+  await err('set_chat_report без привязки → not_linked', 'not_linked', sw8(V.ust, false));
+
+  // ----- Код (CR-2) -----
+  const k1 = (await code(V.ust)).rows[0].r;
+  ok(`код: 8 символов A–Z, 2–9 без I и O (${k1.code})`, /^[A-HJ-NP-Z2-9]{8}$/.test(k1.code));
+  ok('код: действует 15 минут', Math.abs(k1.expires_at - Date.now() - 15 * 60_000) < 60_000);
+  ok('код: команда /link@TopTeam07Bot КОД', k1.command === `/link@TopTeam07Bot ${k1.code}`);
+  const s1st = (await st(V.ust)).rows[0].r;
+  ok('статус: показан действующий код', s1st.pending_code?.code === k1.code && s1st.pending_code.expires_at === k1.expires_at);
+  ok('статус не отдаёт chat_id', !JSON.stringify(s1st).includes('chat_id'));
+  const k2 = (await code(V.own)).rows[0].r;
+  ok('новый код (владелец) гасит прежний', k2.code !== k1.code
+    && (await row(`select expires_at <= now() x from chat_link_codes where code = $1`, [k1.code])).x === true
+    && (await st(V.ust)).rows[0].r.pending_code.code === k2.code);
+  const codes = new Set();
+  for (let i = 0; i < 30; i++) codes.add((await row(`select hifz_chat_new_code() c`)).c);
+  ok('коды случайные (30 разных подряд)', codes.size === 30 && [...codes].every((c) => /^[A-HJ-NP-Z2-9]{8}$/.test(c)));
+
+  // ----- Привязка (CR-3…CR-5) -----
+  ok('прежний (погашенный) код → bad_code', (await link(k1.code, TGc.ust, C1)).error === 'bad_code');
+  ok('private-чат → not_group', (await link(k2.code, TGc.ust, TGc.ust, 'private')).error === 'not_group');
+  ok('канал → not_group', (await link(k2.code, TGc.ust, C1, 'channel')).error === 'not_group');
+  for (const n of ['s1', 'ust2', 'own2', 'out']) {
+    ok(`отправитель ${n} → not_staff`, (await link(k2.code, TGc[n], C1)).error === 'not_staff');
+  }
+  ok('незарегистрированный tg_id → not_staff', (await link(k2.code, 99999, C1)).error === 'not_staff');
+  ok('неверный код → bad_code', (await link('ZZZZZZZZ', TGc.ust, C1)).error === 'bad_code');
+  ok('после отказов привязки нет', (await row(`select count(*)::int c from group_chats`)).c === 0);
+  const l1 = await link(k2.code.toLowerCase(), TGc.ust, C1, 'group', 'Шакирттер <8>');
+  ok(`устаз привязывает кодом владельца, код без учёта регистра (${JSON.stringify(l1)})`, l1.ok === true && l1.gym_name === 'Медресе 8');
+  const gc1 = await chatOf();
+  ok('привязка: chat_id, тип, название, включено, linked_by = устаз', Number(gc1.chat_id) === C1 && gc1.chat_type === 'group'
+    && gc1.title === 'Шакирттер <8>' && gc1.enabled === true && gc1.linked_by === V.ust);
+  ok('код погашен: used_at, used_chat_id', (await row(`select used_at is not null u, used_chat_id c from chat_link_codes where code = $1`, [k2.code])).u === true);
+  ok('тот же код второй раз → bad_code', (await link(k2.code, TGc.ust, C1)).error === 'bad_code');
+  const s2st = (await st(V.ust)).rows[0].r;
+  ok('статус: привязан, название, включён, кода нет, отчётов не было', s2st.linked && s2st.title === 'Шакирттер <8>' && s2st.enabled
+    && s2st.pending_code === null && s2st.last_report_at === null && !JSON.stringify(s2st).includes(String(C1)));
+  // Просроченный код
+  const k3 = (await code(V.ust)).rows[0].r;
+  await q(`update chat_link_codes set expires_at = now() - interval '1 second' where code = $1`, [k3.code]);
+  ok('просроченный код → bad_code', (await link(k3.code, TGc.ust, C1)).error === 'bad_code');
+  // Чат группы 2 кодом группы 1 → chat_taken
+  const kg2 = (await code(V.ust2, gid2)).rows[0].r;
+  ok('устаз группы 2 привязывает свой чат', (await link(kg2.code, TGc.ust2, C2, 'supergroup', 'Топ 2')).ok === true);
+  const k4 = (await code(V.own)).rows[0].r;
+  ok('чат группы 2 кодом группы 1 → chat_taken', (await link(k4.code, TGc.own, C2)).error === 'chat_taken');
+  ok('после chat_taken привязки прежние', Number((await chatOf()).chat_id) === C1 && Number((await chatOf(gid2)).chat_id) === C2
+    && (await row(`select used_at from chat_link_codes where code = $1`, [k4.code])).used_at === null);
+  // Повтор тем же чатом той же группы — ok; блокировка и выключение сбрасываются
+  await q(`update group_chats set enabled = false, blocked_at = now(), blocked_reason = 'kicked', last_report_at = now() where gym_id = $1`, [gid]);
+  ok('повторная привязка того же чата — ok', (await link(k4.code, TGc.own, C1, 'supergroup', 'Шакирттер')).ok === true);
+  const gc2 = await chatOf();
+  ok('после привязки: enabled, blocked сброшен, тот же чат — дата отчёта прежняя', gc2.enabled && gc2.blocked_at === null
+    && gc2.blocked_reason === null && gc2.last_report_at !== null && gc2.chat_type === 'supergroup' && gc2.linked_by === V.own);
+  // Другой чат заменяет прежний (CR-5)
+  const k5 = (await code(V.ust)).rows[0].r;
+  ok('привязка другого чата — ok', (await link(k5.code, TGc.ust, C3, 'supergroup', 'Новый чат')).ok === true);
+  const gc3 = await chatOf();
+  ok('CR-5: одна строка, новый chat_id и название, «Отчётов ещё не было»', (await row(`select count(*)::int c from group_chats where gym_id = $1`, [gid])).c === 1
+    && Number(gc3.chat_id) === C3 && gc3.title === 'Новый чат' && gc3.last_report_at === null);
+  const k6 = (await code(V.ust)).rows[0].r;
+  ok('и обратно на прежний чат', (await link(k6.code, TGc.ust, C1, 'supergroup', 'Шакирттер')).ok === true && Number((await chatOf()).chat_id) === C1);
+
+  // ----- Переключатель и отвязка (CR-6, CR-7) -----
+  ok('CR-7: устаз выключает отчёт', (await sw8(V.ust, false)).rows[0].r.enabled === false && (await chatOf()).enabled === false);
+  ok('CR-7: владелец включает', (await sw8(V.own, true)).rows[0].r.enabled === true);
+  ok('CR-7: null не меняет', (await sw8(V.ust, null)).rows[0].r.enabled === true);
+  const kg3 = (await code(V.own3, gid3)).rows[0].r;
+  ok('владелец группы 3 привязывает чат', (await link(kg3.code, TGc.own3, -1001000000033, 'group', 'Пустая')).ok === true);
+  const kp = (await code(V.own3, gid3)).rows[0].r;
+  const u3 = (await unl(V.own3, gid3)).rows[0].r;
+  ok('CR-6: отвязка → не привязан, код погашен', u3.linked === false && u3.pending_code === null
+    && (await row(`select count(*)::int c from group_chats where gym_id = $1`, [gid3])).c === 0
+    && (await row(`select expires_at <= now() x from chat_link_codes where code = $1`, [kp.code])).x === true);
+  ok('CR-6: отвязка без привязки — без ошибки', (await unl(V.own3, gid3)).rows[0].r.linked === false);
+  const kg3b = (await code(V.own3, gid3)).rows[0].r;
+  ok('группа 3 снова привязана (для отчётов ниже)', (await link(kg3b.code, TGc.own3, -1001000000033, 'group', 'Пустая')).ok === true);
+
+  // ----- Таблицы напрямую: никто, кроме RPC (CR-21) -----
+  for (const [who, label] of [[V.s1, 'ученик'], [V.ust, 'устаз'], [V.out, 'посторонний'], [null, 'аноним']]) {
+    for (const t of ['group_chats', 'chat_link_codes', 'chat_reports']) {
+      await err(`${t}: ${label} не читает напрямую`, 'denied', asU(who, `select * from ${t}`));
+    }
+    await err(`group_chats: ${label} не вставляет`, 'denied', asU(who, `insert into group_chats (gym_id, chat_id, chat_type, title) values ($1, 1, 'group', 'x')`, [gid2]));
+    await err(`group_chats: ${label} не правит`, 'denied', asU(who, `update group_chats set enabled = false`));
+    await err(`chat_link_codes: ${label} не вставляет`, 'denied', asU(who, `insert into chat_link_codes (code, gym_id, created_by, expires_at) values ('ABCDEFGH', $1, $2, now())`, [gid, V.ust]));
+    await err(`chat_reports: ${label} не вставляет`, 'denied', asU(who, `insert into chat_reports (gym_id, kind, ref, payload, expires_at) values ($1, 'daily', 'x', '{}', now())`, [gid]));
+    await err(`chat_reports: ${label} не правит`, 'denied', asU(who, `update chat_reports set status = 'sent'`));
+  }
+  // Служебные функции: только service_role
+  for (const [label, sql] of [['link_group_chat', `select link_group_chat('ABCDEFGH', 1, 1, 'group', 'x')`], ['hifz_chat_new_code', `select hifz_chat_new_code()`],
+    ['hifz_chat_status_json', `select hifz_chat_status_json('${gid}')`]]) {
+    await err(`${label}: ученик → отказ прав`, 'denied', asU(V.s1, sql));
+    await err(`${label}: устаз → отказ прав`, 'denied', asU(V.ust, sql));
+    await err(`${label}: аноним → отказ прав`, 'denied', asU(null, sql));
+  }
+
+  // @@CHAT_REPORT_STEP2@@
+  await d8.close();
+}
+
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
