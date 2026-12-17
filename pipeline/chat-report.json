@@ -3,7 +3,7 @@
   "title": "Отчёт по чтению в Telegram-группу шакиртов (23:59 и перед уроком)",
   "branch": "feature/chat-report",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/15",
-  "next": "architect",
+  "next": "developer",
   "waiting_for": null,
   "review_iteration": 0,
   "verify_attempt": {
@@ -14,7 +14,7 @@
   "version": null,
   "artifacts": {
     "spec": "specs/chat-report.md",
-    "plan": null,
+    "plan": "specs/chat-report.plan.md",
     "review": null,
     "e2e": [],
     "user_guide": [],
@@ -34,6 +34,12 @@
       "at": "2026-12-17T12:01:43.658Z",
       "agent": "main",
       "note": "Спека утверждена человеком («Да» на ответы 1–6), решения дописаны в конец specs/chat-report.md."
+    },
+    {
+      "agent": "architect",
+      "at": "2026-12-17T18:40+06:00",
+      "result": "план specs/chat-report.plan.md (объём L): одна миграция 20261217000024_chat_report.sql — group_chats / chat_link_codes / chat_reports (RLS без политик, только RPC), app-RPC staff-only (chat_link_code, group_chat_status, set_chat_report, unlink_group_chat), service-RPC (link_group_chat, claim_chat_reports, chat_report_result, chat_migrate, chat_bot_status), cron hifz-chat-reports раз в минуту: daily 23:59 (кроме Вс/Чт) и урочное В НАЧАЛЕ урока по поправке человека; отправка из notify-send (HTML, разбиение ≤3, 403/migrate/429); tg-webhook → чистый webhook-core, allowed_updates + my_chat_member; ChatCard на «Группе». Поправку человека (урочное в lesson_thu/lesson_sun вместо −2 ч) внёс в план; в specs/chat-report.md не правил (роль architect пишет только план) — решение 3 и тексты CR-1/П1/Т3/Т4 в спеке нужно обновить главной сессии/человеку.",
+      "next": "developer"
     }
   ]
 }
