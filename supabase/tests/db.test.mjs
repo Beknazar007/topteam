@@ -1298,7 +1298,7 @@ console.log('\n===== Этап 6: импорт старого приложени�
       { t: ms(addD(P1, 1), '10:00'), g: 'A', w: P1 },              // дубль в файле — одна строка
       { t: ms(addD(P1, 2), '11:00'), g: 'A', w: P1 },
       { t: ms(addD(P1, 5), '10:00'), g: 'A', w: P1 },              // Пт — после урока Чт 21:00: не вовремя
-      { t: curA, g: 'A', w: cur },                                 // текущая неделя
+      { t: curA, g: 'A', w: cur },                                 // текущая неделя — пропуск (только прошлые, м1)
       { t: ms(addD(P1, 1), '12:00'), g: 'A', w: addD(P1, 1) },     // неделя не воскресенье — пропуск
       { t: ms(addD(P1, 1), '13:00'), g: 'C', w: P1 },              // часть не A/B — пропуск
       { t: Date.now() + 864e5, g: 'B', w: cur },                   // из будущего — пропуск
@@ -1312,24 +1312,26 @@ console.log('\n===== Этап 6: импорт старого приложени�
       '1:0:1': { p: 1, w: 'x' },                                   // аят 0 — пропуск
       '01:2:2': { p: 1, w: 'x' },                                  // не канонический ключ — пропуск
       '1:3:1': { p: 1, w: '' },                                    // пустое слово — пропуск
+      '1:5:1': { p: 1, w: 5 },                                     // слово не строка — пропуск (м3)
       '1:4:1': { p: 1, w: 'مَٰلِكِ', note: 'сервер не перезаписывается' },
     },
-    pw: { [P1]: { a: 10, b: 11 }, [P2]: { a: 8, b: 9 }, [cur]: { a: 100, b: 101 }, [addD(P1, 1)]: { a: 1, b: 2 }, '2026-02-30': { a: 1, b: 2 } },
+    pw: { [P1]: { a: 10, b: 11 }, [P2]: { a: 8, b: 9 }, [cur]: { a: 100, b: 101 }, [addD(P1, 1)]: { a: 1, b: 2 }, '2026-02-30': { a: 1, b: 2 },
+      [addD(cur, -21)]: { a: 0, b: 9999 }, [addD(cur, -28)]: { a: 5, b: 9 } },             // вне 1–604 и B ≠ A + 1 — пропуск (м4)
   };
   // До импорта: устаз назначил страницу текущей недели, а слово 1:4:1 уже отмечено на сервере
   await asU(V.ust, `select * from assign_page($1, $2, 64)`, [gid, V.st]);
   await asU(V.st, `select * from mark_word(null, '1:4:1', 1, 'مَٰلِكِ', 'с сервера')`);
   const imp = async (who, data) => (await asU(who, `select import_legacy($1::jsonb) r`, [JSON.stringify(data)])).rows[0].r;
   const r1 = await imp(V.st, file);
-  ok(`AC-38: вставлено ${JSON.stringify(r1)} — 4 прочтения, 2 ошибки, 2 прошлые недели`, r1.readings === 4 && r1.marks === 2 && r1.weeks === 2);
+  ok(`AC-38: вставлено ${JSON.stringify(r1)} — 3 прочтения, 2 ошибки, 2 прошлые недели`, r1.readings === 3 && r1.marks === 2 && r1.weeks === 2);
   const rs = (await q(`select week_start::text w, part, on_time from readings where user_id = $1 order by read_at`, [V.st])).rows;
   ok('AC-38: прочтения прошлой недели: 2 вовремя, 1 после урока', rs.filter(r => r.w === P1).length === 3
     && rs.filter(r => r.w === P1 && r.on_time).length === 2);
-  ok('AC-38: прочтение текущей недели засчитано', (await asU(V.st, `select student_week() r`)).rows[0].r.parts.A.count === 1);
+  ok('ревью 6, м1: прочтения текущей недели из файла не импортируются', (await asU(V.st, `select student_week() r`)).rows[0].r.parts.A.count === 0);
   const cw = await row(`select page_a, auto from week_pages where user_id = $1 and week_start = $2`, [V.st, cur]);
   ok('AC-38: страница текущей недели, назначенная устазом, не изменилась', cw.page_a === 64 && cw.auto === false);
-  ok('AC-38: прошлые недели из pw — auto, цель группы', (await row(`select count(*)::int c from week_pages where user_id = $1 and week_start in ($2, $3)
-      and auto and reps = 30 and ((week_start = $2 and page_a = 10 and page_b = 11) or (week_start = $3 and page_a = 8))`, [V.st, P1, P2])).c === 2);
+  ok('AC-38: прошлые недели из pw — auto, imported, цель группы', (await row(`select count(*)::int c from week_pages where user_id = $1 and week_start in ($2, $3)
+      and auto and imported and reps = 30 and ((week_start = $2 and page_a = 10 and page_b = 11) or (week_start = $3 and page_a = 8))`, [V.st, P1, P2])).c === 2);
   const mk = (await q(`select word_key, note, fixed, fixed_at is not null fa, author, author_id from word_marks where user_id = $1 order by word_key`, [V.st])).rows;
   ok('AC-38: ошибки — автор ученик, «исправлено» перенесено', mk.length === 3 && mk.find(m => m.word_key === '2:255:1')?.fixed === true
     && mk.find(m => m.word_key === '2:255:1')?.fa === true && mk.find(m => m.word_key === '1:2:1')?.note === 'харакат'
@@ -1355,12 +1357,25 @@ console.log('\n===== Этап 6: импорт старого приложени�
   const r0 = await imp(V.st2, { events: [], marks: {} });
   ok('AC-38: пустой файл (events [], marks {}) — 0 строк', r0.readings === 0 && r0.marks === 0 && r0.weeks === 0);
 
+  // ----- Ревью 6, №1: импорт ученику без назначенной страницы — страница недели не появляется (AC-11, AC-22) -----
+  const old21 = addD(cur, -21);
+  const r21 = await imp(V.st2, { events: [{ t: ms(addD(old21, 1), '10:00'), g: 'A', w: old21 }], marks: {}, pw: { [old21]: { a: 100, b: 101 } } });
+  ok('№1: история импортирована (1 неделя, 1 прочтение)', r21.weeks === 1 && r21.readings === 1);
+  const sw2 = (await asU(V.st2, `select student_week() r`)).rows[0].r;
+  ok('№1: «Страница не назначена» — текущая неделя без страницы', sw2.assigned === false && sw2.page_a === null);
+  ok('№1: от импортированной недели ничего не выведено', (await row(`select count(*)::int c from week_pages where user_id = $1`, [V.st2])).c === 1);
+  const gs2 = (await asU(V.ust, `select group_students($1) r`, [gid])).rows[0].r.find((x) => x.user_id === V.st2);
+  ok('№1: у устаза ученик — «Страница не назначена»', gs2 && gs2.assigned === false);
+  ok('№1: итоги видят импортированную неделю как историю', (await asU(V.st2, `select student_stats() r`)).rows[0].r.past_weeks.length === 1);
+  await asU(V.ust, `select * from assign_page($1, $2, 300)`, [gid, V.st2]);
+  ok('№1: после назначения устазом — его страница', (await asU(V.st2, `select student_week() r`)).rows[0].r.page_a === 300);
+
   // ----- Права: только ученик и только себе -----
   for (const n of ['ust', 'own', 'out', 'own2']) await expectCode(`AC-42–44: import_legacy от ${n}`, 'forbidden', imp(V[n], file));
   await expectDenied('AC-44: import_legacy от анонима', asU(null, `select import_legacy('{}'::jsonb)`));
   await expectCode('AC-45: удалённый из группы', 'forbidden', imp(V.gone, file));
-  ok('после отказов у устаза, владельцев и постороннего строк нет', (await row(`select count(*)::int c from readings where user_id <> $1`, [V.st])).c === 0
-    && (await row(`select count(*)::int c from word_marks where user_id <> $1`, [V.st])).c === 0);
+  ok('после отказов у устаза, владельцев и постороннего строк нет', (await row(`select count(*)::int c from readings where user_id not in ($1, $2)`, [V.st, V.st2])).c === 0
+    && (await row(`select count(*)::int c from word_marks where user_id not in ($1, $2)`, [V.st, V.st2])).c === 0);
   ok('прочтения импорта — только в группе ученика', (await row(`select count(*)::int c from readings where gym_id <> $1`, [gid])).c === 0);
   ok('import_legacy: security definer, search_path = public', await row(`select prosecdef s, proconfig c from pg_proc where proname = 'import_legacy'`)
     .then(r => r.s === true && String(r.c).includes('search_path=public')));
