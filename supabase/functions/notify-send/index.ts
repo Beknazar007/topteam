@@ -1,10 +1,12 @@
 // Рассылка уведомлений из очереди в Telegram. Вызывается pg_cron каждую минуту (заголовок x-cron-secret).
 // Очередь наполняют hifz_reminders (утро, вечер, за 2 ч до урока) и RPC устаза (замечание, вердикт по фрагменту).
 // Текст уже на языке получателя; кнопка «Открыть Kazyk · Хифз» — по profiles.lang (claim_notifications.lang).
+// Затем — отчёты в Telegram-группы шакиртов (фича chat-report): их ставит hifz_chat_reports, отправляет sendChatReports.
 import { admin, env, json, tg } from '../_shared/util.ts';
 import { notificationPayload } from '../_shared/bot-texts.ts';
+import { sendChatReports, type TgResponse } from '../_shared/chat-sender.ts';
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 Deno.serve(async (req) => {
   if (req.headers.get('x-cron-secret') !== env('CRON_SECRET')) return new Response('forbidden', { status: 403 });
@@ -29,5 +31,15 @@ Deno.serve(async (req) => {
     }
     await sleep(40); // < 30 сообщений/сек
   }
-  return json({ sent, failed });
+
+  const chat = await sendChatReports({
+    rpc: async (fn, args) => {
+      const { data, error: e } = await db.rpc(fn, args);
+      return { data, error: e ? { message: e.message } : null };
+    },
+    tg: (method, payload) => tg(method, payload) as Promise<TgResponse>,
+    sleep,
+    log: (...a) => console.log(...a),
+  });
+  return json({ sent, failed, ...chat });
 });

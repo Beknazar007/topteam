@@ -1,6 +1,6 @@
 # Фаза 3 — Архитектура
 
-> **Актуально с переделки в Kazyk · Хифз (specs/hifz.md, specs/hifz.plan.md, миграции 013–020).**
+> **Актуально с переделки в Kazyk · Хифз (specs/hifz.md, specs/hifz.plan.md, миграции 013–024).**
 > Ниже первой секции — исторический документ CrossFit-версии TopTeam: стек, вход через Telegram, RLS и деплой
 > остались, а таблицы и RPC WOD / XP / ленты / номинаций снесены миграцией 013.
 
@@ -21,6 +21,9 @@
 | `word_marks` | ошибки и замечания на словах (`сура:аят:слово`), автор ученик или устаз |
 | `hifz_goals` | фрагменты заучивания (сура, аяты с–по, срок, статус, вердикт) |
 | `notifications` | очередь бота; `ref` + частичный уникальный индекс — «не чаще раза»; `expires_at` — срок годности |
+| `group_chats` | привязка группы к Telegram-чату шакиртов (одна на группу, чат — у одной группы), «Ежедневный отчёт», блокировка бота, последний отчёт |
+| `chat_link_codes` | одноразовые коды привязки чата (8 символов, 15 минут) |
+| `chat_reports` | журнал и очередь отчётов в чат: снимок «кто выполнил / кто нет», `unique (gym_id, kind, ref)` — без дублей |
 
 Чтение — только через `can_read_student` (ученик — себя, staff — свою группу). Запись — только RPC:
 `sync_reps` (пачка нажатий), `assign_page`, `set_student_reps`, `set_part_verdict`, `update_group_settings`,
@@ -33,6 +36,17 @@
 **Бот и кроны.** `hifz-reminders` (pg_cron, каждые 5 мин) ставит в очередь: утро (с `morning_at` группы, не дольше 3 ч,
 пока идёт та же часть), вечер (20:00–22:00, если часть началась не сегодня и норма дня не выполнена), «за 2 ч до урока».
 `notify-send` (каждую минуту) отправляет очередь на языке профиля; `tg-webhook` — вход, `/start`, `/stop`, `/notify`.
+
+**Отчёт в Telegram-группу (specs/chat-report.md, миграция 024).** Устаз или владелец на «Группе» получает код
+(`chat_link_code`) и открывает `t.me/<бот>?startgroup=link_<КОД>`; команда в чате приходит в `tg-webhook`, тот вызывает
+`link_group_chat` (service_role: код, отправитель — staff группы кода по `tg_id`, тип чата). Таблицы `group_chats`,
+`chat_link_codes`, `chat_reports` — RLS без политик, только RPC; ученику chat_id и название не отдаются.
+`hifz-chat-reports` (pg_cron, каждую минуту) → `hifz_chat_reports()`: отчёт 23:59 по норме дня (`hifz_pace_target`,
+кроме Вс и Чт) и урочное сообщение в начале урока (`lesson_thu` / `lesson_sun`) по сдаваемой части. Отправляет та же
+`notify-send`: `claim_chat_reports` → тексты `_shared/chat-report-texts.ts` (кыргызский, HTML, упоминания
+`tg://user?id`, ≤ 3 сообщений) → `sendMessage` → `chat_report_result`; 403 — предупреждение на карточке,
+`migrate_to_chat_id` — `chat_migrate`. Webhook подписан на `message` и `my_chat_member` (`chat_bot_status`); логика
+webhook и отправки — чистые модули `_shared/webhook-core.ts`, `_shared/chat-sender.ts` (проверяются в vitest).
 
 **Фронтенд.** `apps/web/src/features/`: `reading` (Чтение, Неделя), `hifz` (Заучивание), `mushaf`, `errors`,
 `students` (устаз), `group`, `more` (настройки, импорт), `guide` (сторис «Как пользоваться»), `auth`, `onboarding`.

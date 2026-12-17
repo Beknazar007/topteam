@@ -27,6 +27,8 @@ export interface WebApp {
   safeAreaInset?: Inset;
   contentSafeAreaInset?: Inset;
   onEvent?(event: string, cb: (...args: unknown[]) => void): void;
+  /** Открыть t.me-ссылку внутри Telegram (Mini App не закрывается). */
+  openTelegramLink?(url: string): void;
 }
 declare global {
   interface Window {
@@ -47,6 +49,24 @@ export const BOT_USERNAME = (import.meta.env.VITE_TELEGRAM_BOT_USERNAME as strin
  */
 export function botLink(inviteCode?: string) {
   return `https://t.me/${BOT_USERNAME}?startapp=${inviteCode ?? 'open'}`;
+}
+
+/**
+ * Открыть ссылку t.me (например, «добавить бота в группу» — фича chat-report): внутри Mini App — openTelegramLink,
+ * в браузере — новая вкладка, а если её заблокировали — переход в этой.
+ */
+export function openTgLink(url: string, wa: WebApp | null = webApp) {
+  if (wa?.openTelegramLink) {
+    try {
+      wa.openTelegramLink(url);
+      return;
+    } catch {
+      /* старый клиент — откроем как обычную ссылку */
+    }
+  }
+  // Без 'noopener': с ним window.open всегда возвращает null и мы ушли бы со страницы
+  const w = window.open(url, '_blank');
+  if (!w) window.location.href = url;
 }
 
 const atLeast = (wa: WebApp, v: string) => {
