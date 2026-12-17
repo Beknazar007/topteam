@@ -367,3 +367,97 @@ begin
   execute $s$select cron.schedule('hifz-chat-reports', '* * * * *', 'select public.hifz_chat_reports()')$s$;
 end
 $do$;
+
+-- ===== Отправка: notify-send (service_role) =====
+-- Забрать отчёты к отправке. chat_id — текущий из group_chats (после миграции чата — новый, CR-18).
+-- Не отправляются и помечаются skipped: группа отвязана (unlinked, CR-6), отчёт выключен (disabled, CR-7),
+-- срок вышел (expired: после 00:30 / через 30 мин после начала урока, CR-12, CR-14).
+-- Взятая строка — sending: повторный claim её не вернёт, дубля в чате нет (CR-15). Зависшая sending после срока — failed.
+create or replace function public.claim_chat_reports(p_limit int default 5)
+returns table (id bigint, chat_id bigint, kind text, payload jsonb)
+language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
+begin
+  update chat_reports c set status = 'skipped',
+    error = case when gc.gym_id is null then 'unlinked' when not gc.enabled then 'disabled' else 'expired' end
+  from chat_reports c2 left join group_chats gc on gc.gym_id = c2.gym_id
+  where c.id = c2.id and c.status = 'pending'
+    and (gc.gym_id is null or not gc.enabled or c.expires_at <= now());
+  update chat_reports set status = 'failed', error = coalesce(error, 'stuck')
+  where status = 'sending' and expires_at <= now();
+
+  return query
+  with picked as (
+    select c.id from chat_reports c
+    where c.status = 'pending'
+    order by c.created_at, c.id
+    limit greatest(coalesce(p_limit, 5), 0)
+    for update skip locked
+  ), u as (
+    update chat_reports c set status = 'sending', claimed_at = now(), attempts = c.attempts + 1
+    from picked where c.id = picked.id
+    returning c.id, c.gym_id, c.kind, c.payload
+  )
+  select u.id, gc.chat_id, u.kind, u.payload from u join group_chats gc on gc.gym_id = u.gym_id;
+end $$;
+revoke execute on function public.claim_chat_reports(int) from public, anon, authenticated;
+grant execute on function public.claim_chat_reports(int) to service_role;
+
+-- Итог отправки:
+--   ok         → sent; «Последний отчёт» (CR-19); предупреждение о доступе снимается (CR-17);
+--   p_blocked  → failed; на карточке предупреждение «Бот не может писать…» (CR-17);
+--   p_retry    → снова pending, если попыток < 3 и срок не вышел (сеть, 5xx, 429 до первой доставленной части);
+--   иначе      → failed (ошибка — в last_error группы).
+create or replace function public.chat_report_result(p_id bigint, p_ok boolean, p_message_ids bigint[], p_error text,
+                                                     p_blocked boolean, p_retry boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  c chat_reports;
+  v_err text := left(p_error, 300);
+begin
+  select * into c from chat_reports where id = p_id and status = 'sending' for update;
+  if not found then return; end if;
+  if coalesce(p_ok, false) then
+    update chat_reports set status = 'sent', sent_at = now(), message_ids = p_message_ids, error = null where id = p_id;
+    update group_chats set last_report_at = now(), blocked_at = null, blocked_reason = null, last_error = null where gym_id = c.gym_id;
+  elsif coalesce(p_blocked, false) then
+    update chat_reports set status = 'failed', message_ids = p_message_ids, error = coalesce(v_err, 'blocked') where id = p_id;
+    update group_chats set blocked_at = coalesce(blocked_at, now()), blocked_reason = coalesce(v_err, 'blocked'), last_error = v_err
+    where gym_id = c.gym_id;
+  elsif coalesce(p_retry, false) and c.attempts < 3 and c.expires_at > now() then
+    update chat_reports set status = 'pending', error = v_err where id = p_id;
+  else
+    update chat_reports set status = 'failed', message_ids = p_message_ids, error = coalesce(v_err, 'error') where id = p_id;
+    update group_chats set last_error = v_err where gym_id = c.gym_id;
+  end if;
+end $$;
+revoke execute on function public.chat_report_result(bigint, boolean, bigint[], text, boolean, boolean) from public, anon, authenticated;
+grant execute on function public.chat_report_result(bigint, boolean, bigint[], text, boolean, boolean) to service_role;
+
+-- Группа стала супергруппой и сменила id (migrate_to_chat_id): привязка переходит на новый id без устаза (CR-18).
+-- Новый id уже привязан к другой группе — ничего не делаем (чат ровно у одной группы).
+create or replace function public.chat_migrate(p_old bigint, p_new bigint) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_old is null or p_new is null or p_old = p_new then return; end if;
+  if exists (select 1 from group_chats where chat_id = p_new) then return; end if;
+  update group_chats set chat_id = p_new, chat_type = 'supergroup' where chat_id = p_old;
+end $$;
+revoke execute on function public.chat_migrate(bigint, bigint) from public, anon, authenticated;
+grant execute on function public.chat_migrate(bigint, bigint) to service_role;
+
+-- Событие my_chat_member: бота удалили / исключили / запретили писать → предупреждение на карточке (CR-17).
+-- Снимается оно только успешной отправкой или новой привязкой (CR-17), не возвратом бота в чат.
+-- Название чата обновляется. Непривязанный чат — ничего.
+create or replace function public.chat_bot_status(p_chat_id bigint, p_status text, p_can_send boolean, p_title text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_status in ('left', 'kicked') or (p_status = 'restricted' and not coalesce(p_can_send, true)) then
+    update group_chats set blocked_at = coalesce(blocked_at, now()), blocked_reason = p_status where chat_id = p_chat_id;
+  end if;
+  if nullif(btrim(coalesce(p_title, '')), '') is not null then
+    update group_chats set title = left(p_title, 255) where chat_id = p_chat_id;
+  end if;
+end $$;
+revoke execute on function public.chat_bot_status(bigint, text, boolean, text) from public, anon, authenticated;
+grant execute on function public.chat_bot_status(bigint, text, boolean, text) to service_role;

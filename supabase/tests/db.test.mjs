@@ -1996,7 +1996,137 @@ console.log('\n===== Этап 8: отчёт по чтению в Telegram-гру
     await err(`${label}: аноним → отказ прав`, 'denied', asU(null, sql));
   }
 
-  // @@CHAT_REPORT_STEP3@@
+  // ===== Отправка: claim_chat_reports, chat_report_result, chat_migrate, chat_bot_status (CR-6, CR-7, CR-15, CR-17, CR-18) =====
+  for (const f of ['claim_chat_reports', 'chat_report_result', 'chat_migrate', 'chat_bot_status']) {
+    const sd = await row(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd?.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+  const svc = async (sql, params = []) => (await asU('service', sql, params)).rows;
+  const claim = (n = 5) => svc(`select * from claim_chat_reports($1)`, [n]);
+  const result = (id, o = {}) => svc(`select chat_report_result($1, $2, $3, $4, $5, $6)`,
+    [id, o.ok ?? false, o.ids ?? null, o.error ?? null, o.blocked ?? false, o.retry ?? false]);
+  const idOf = async (kind, ref, g = gid) => (await rp(kind, ref, g)).id;
+  const fresh = (id) => q(`update chat_reports set status = 'pending', expires_at = now() + interval '1 hour' where id = $1`, [id]);
+  const st8 = async (g = gid) => (await st(V.ust, g)).rows[0].r;
+  const C4 = -1001000000004;
+
+  const dGid = await idOf('daily', '2026-03-02');
+  await fresh(dGid);
+  await fresh(await idOf('daily', '2026-03-02', gid2));
+  await sw8(V.ust2, false, gid2);
+  const orphan = (await row(`insert into chat_reports (gym_id, kind, ref, payload, expires_at) values ($1, 'daily', '2026-03-09', '{}', now() + interval '1 hour') returning id`, [gid3])).id;
+  const c1 = await claim();
+  ok(`claim: один отчёт, текущий chat_id (${c1.length})`, c1.length === 1 && Number(c1[0].id) === Number(dGid) && Number(c1[0].chat_id) === C1
+    && c1[0].kind === 'daily' && c1[0].payload.date === '2026-03-02');
+  ok('claim: sending, попытка 1', (await rp('daily', '2026-03-02')).status === 'sending' && (await rp('daily', '2026-03-02')).attempts === 1);
+  ok('CR-15: повторный claim — пусто', (await claim()).length === 0);
+  ok('CR-7: выключен → skipped / disabled', (await rp('daily', '2026-03-02', gid2)).status === 'skipped' && (await rp('daily', '2026-03-02', gid2)).error === 'disabled');
+  ok('CR-6: отвязан → skipped / unlinked', (await row(`select status, error from chat_reports where id = $1`, [orphan])).error === 'unlinked');
+  ok('CR-12: просроченные → skipped / expired', (await rp('daily', '2026-03-03')).status === 'skipped' && (await rp('daily', '2026-03-03')).error === 'expired'
+    && (await row(`select count(*)::int c from chat_reports where status = 'pending'`)).c === 0);
+  ok('CR-19: до отправки — «Отчётов ещё не было»', (await st8()).last_report_at === null);
+  await result(dGid, { ok: true, ids: [101, 102] });
+  const sent = await rp('daily', '2026-03-02');
+  ok('result ok → sent, message_ids', sent.status === 'sent' && sent.sent_at !== null && sent.message_ids.map(Number).join() === '101,102');
+  const afterOk = await st8();
+  ok('CR-19: статус — время последнего отчёта', typeof Number(afterOk.last_report_at) === 'number' && Math.abs(Number(afterOk.last_report_at) - Date.now()) < 60_000);
+  await result(dGid, { ok: false, blocked: true });
+  ok('result по уже отправленному — ничего не меняет', (await rp('daily', '2026-03-02')).status === 'sent' && (await st8()).blocked === false);
+
+  // Повтор: сеть / 5xx до первой доставленной части — до 3 попыток
+  const lA = await idOf('lesson', `${W}:A`);
+  await fresh(lA);
+  for (let i = 1; i <= 3; i++) {
+    const c = await claim();
+    ok(`повтор: попытка ${i} взята`, c.length === 1 && Number(c[0].id) === Number(lA));
+    await result(lA, { retry: true, error: 'network' });
+  }
+  const lAr = await row(`select status, attempts, error from chat_reports where id = $1`, [lA]);
+  ok(`повтор: после 3 попыток — failed (${lAr.status}, ${lAr.attempts})`, lAr.status === 'failed' && lAr.attempts === 3 && lAr.error === 'network');
+  ok('ошибка без блокировки — предупреждения нет', (await st8()).blocked === false);
+
+  // CR-17: нет доступа → предупреждение; первая успешная отправка снимает
+  const lB = await idOf('lesson', `${W}:B`);
+  await fresh(lB);
+  await claim();
+  await result(lB, { blocked: true, error: 'Forbidden: bot was kicked from the supergroup chat' });
+  ok('CR-17: blocked → failed и предупреждение', (await rp('lesson', `${W}:B`)).status === 'failed' && (await st8()).blocked === true
+    && (await chatOf()).blocked_reason.startsWith('Forbidden'));
+  const d3id = await idOf('daily', '2026-03-03');
+  await fresh(d3id);
+  await claim();
+  await result(d3id, { ok: true, ids: [103] });
+  ok('CR-17: успешная отправка снимает предупреждение', (await st8()).blocked === false);
+
+  // CR-18: группа → супергруппа
+  await svc(`select chat_migrate($1, $2)`, [C1, C4]);
+  ok('CR-18: chat_migrate → новый id, supergroup', Number((await chatOf()).chat_id) === C4 && (await chatOf()).chat_type === 'supergroup');
+  const d4id = await idOf('daily', '2026-03-04');
+  await fresh(d4id);
+  ok('CR-18: следующий отчёт — на новый id', Number((await claim())[0]?.chat_id) === C4);
+  await result(d4id, { ok: true, ids: [104] });
+  await svc(`select chat_migrate($1, $2)`, [C4, C2]);
+  ok('CR-18: новый id занят другой группой → no-op', Number((await chatOf()).chat_id) === C4 && Number((await chatOf(gid2)).chat_id) === C2);
+  await svc(`select chat_migrate($1, $2)`, [-5, -6]);
+  ok('chat_migrate непривязанного чата — ничего', (await row(`select count(*)::int c from group_chats where chat_id in (-5, -6)`)).c === 0);
+
+  // CR-17: my_chat_member
+  await svc(`select chat_bot_status($1, 'member', true, 'Шакирттер 2026')`, [C4]);
+  ok('my_chat_member member — название обновлено, без предупреждения', (await chatOf()).title === 'Шакирттер 2026' && (await st8()).blocked === false);
+  await svc(`select chat_bot_status($1, 'restricted', true, null)`, [C4]);
+  ok('restricted, но писать может — без предупреждения', (await st8()).blocked === false && (await chatOf()).title === 'Шакирттер 2026');
+  await svc(`select chat_bot_status($1, 'restricted', false, null)`, [C4]);
+  ok('restricted без права писать → предупреждение', (await st8()).blocked === true);
+  await q(`update group_chats set blocked_at = null, blocked_reason = null where gym_id = $1`, [gid]);
+  await svc(`select chat_bot_status($1, 'kicked', null, null)`, [C4]);
+  ok('CR-17: kicked → предупреждение', (await st8()).blocked === true && (await chatOf()).blocked_reason === 'kicked');
+  await svc(`select chat_bot_status($1, 'member', true, null)`, [C4]);
+  ok('CR-17: бот вернулся — предупреждение до первой успешной отправки', (await st8()).blocked === true);
+  await svc(`select chat_bot_status(-777, 'kicked', false, 'чужой')`);
+  ok('чужой (непривязанный) чат — no-op', (await row(`select count(*)::int c from group_chats where chat_id = -777 or title = 'чужой'`)).c === 0);
+  const k7 = (await code(V.ust)).rows[0].r;
+  await link(k7.code, TGc.ust, C4, 'supergroup', 'Шакирттер 2026');
+  ok('CR-17: новая привязка снимает предупреждение', (await st8()).blocked === false);
+
+  // CR-6: отвязка снимает с очереди ещё не отправленное
+  const pend = (await row(`insert into chat_reports (gym_id, kind, ref, payload, expires_at) values ($1, 'daily', '2026-03-10', '{}', now() + interval '1 hour') returning id`, [gid2])).id;
+  const sending = (await row(`insert into chat_reports (gym_id, kind, ref, payload, status, expires_at) values ($1, 'daily', '2026-03-11', '{}', 'sending', now() + interval '1 hour') returning id`, [gid2])).id;
+  await unl(V.ust2, gid2);
+  ok('CR-6: отвязка → pending и sending группы skipped / unlinked',
+    (await row(`select count(*)::int c from chat_reports where id in ($1, $2) and status = 'skipped' and error = 'unlinked'`, [pend, sending])).c === 2);
+
+  // Права: служебные RPC — только service_role
+  for (const [label, sql] of [['claim_chat_reports', `select * from claim_chat_reports(5)`],
+    ['chat_report_result', `select chat_report_result(1, true, null, null, false, false)`],
+    ['chat_migrate', `select chat_migrate(1, 2)`], ['chat_bot_status', `select chat_bot_status(1, 'kicked', false, 'x')`]]) {
+    await err(`${label}: ученик → отказ прав`, 'denied', asU(V.s1, sql));
+    await err(`${label}: устаз → отказ прав`, 'denied', asU(V.ust, sql));
+    await err(`${label}: посторонний → отказ прав`, 'denied', asU(V.out, sql));
+    await err(`${label}: аноним → отказ прав`, 'denied', asU(null, sql));
+  }
+
+  // ----- Миграция 24 поверх данных прода (миграции 1–23 + группы, недели, прочтения) -----
+  const before24 = (f) => f < '20261217000024';
+  const lg8 = await freshDb();
+  await applyMigrations(lg8, before24);
+  const P = ['po', 'pa', 'pb'].map((n, i) => `9${String(i).padStart(7, '0')}-0000-4000-8000-000000000024`);
+  for (const [i, id] of P.entries()) {
+    await lg8.query(`insert into auth.users values ($1)`, [id]);
+    await lg8.query(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [id, 92400 + i, 'p' + i]);
+  }
+  const pg = (await lg8.query(`insert into gyms (name, invite_code) values ('Прод 24', 'PROD24') returning id`)).rows[0].id;
+  await lg8.query(`insert into gym_members (gym_id, user_id, role) values ($1, $2, 'owner'), ($1, $3, 'student'), ($1, $4, 'student')`, [pg, ...P]);
+  await lg8.query(`insert into group_week_pages (gym_id, week_start, page_a, page_b) values ($1, $2, 20, 21)`, [pg, W]);
+  await lg8.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 20, 21, 30)`, [pg, P[1], W]);
+  await lg8.query(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at) values ($1, gen_random_uuid(), $2, 'page', $3, 'A', '2026-03-02T05:00:00Z'), ($1, gen_random_uuid(), $2, 'page', $3, 'A', '2026-03-02T06:00:00Z')`, [P[1], pg, W]);
+  const cnt24 = async () => (await lg8.query(`select (select count(*) from readings)::int r, (select count(*) from week_pages)::int w, (select count(*) from group_week_pages)::int g, (select count(*) from gym_members)::int m`)).rows[0];
+  const b24 = await cnt24();
+  try { await applyMigrations(lg8, (f) => !before24(f)); ok('миграция 24 применяется поверх данных прода', true); }
+  catch (e) { ok('миграция 24 применяется поверх данных прода: ' + e.message, false); }
+  ok('миграция 24: readings, week_pages, group_week_pages, gym_members целы', JSON.stringify(await cnt24()) === JSON.stringify(b24));
+  ok('миграция 24: без привязанных чатов cron ничего не создаёт', (await lg8.query(`select hifz_chat_reports('2026-03-02T17:59:00Z') n`)).rows[0].n === 0
+    && (await lg8.query(`select count(*)::int c from chat_reports`)).rows[0].c === 0);
+  await lg8.close();
   await d8.close();
 }
 
