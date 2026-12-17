@@ -36,7 +36,10 @@ export function useGroupProgress(gid: string | undefined, sel: { week: string; p
     enabled: Boolean(gid && uid),
     initialData: () => (cacheKey ? cacheGet(cacheKey) : undefined),
     initialDataUpdatedAt: 0, // сразу перезагрузить с сервера
-    refetchInterval: 60_000, // «Сегодня» — не реже раза в минуту, пока экран открыт (GP-11)
+    // «Сегодня» обновляется при открытии экрана, при возврате на вкладку и не реже раза в минуту (GP-11):
+    // staleTime 0 — иначе общий staleTime 30 с пропустил бы возврат на вкладку
+    staleTime: 0,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
     queryFn: async (): Promise<GroupProgress> => {
       const startedAt = Date.now();
