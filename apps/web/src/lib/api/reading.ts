@@ -28,6 +28,11 @@ export interface StudentWeek {
   assigned: boolean;
   page_a: number | null;
   page_b: number | null;
+  /** Своя страница на эту неделю (исключение из страницы группы). */
+  personal?: boolean;
+  /** Страница группы этой недели (null — у группы нет страницы); основа следующих недель для rollWeek. */
+  group_page_a?: number | null;
+  group_page_b?: number | null;
   reps: number;
   lesson_sun: string;
   lesson_thu: string;
@@ -217,29 +222,31 @@ export function applyPending(w: StudentWeek, ops: readonly QueueOp[], now: numbe
 /**
  * Неделя на устройстве, если воскресный урок уже прошёл, а свежей недели с сервера нет (нет сети) — как weekKeyAt и
  * pagesFor в reference. Без этого нажатия +1 уходили бы в старую неделю, и сервер отклонял их с invalid_week (ревью
- * этапа 1, №1, AC-25). Страницы — по правилу ensure_week: «Не сдал» у прошлой недели — те же, иначе +2 за каждую неделю.
- * Цель — прежняя, счётчики — 0 (плюс очередь через applyPending). Сервер посчитает ту же неделю через ensure_week.
+ * этапа 1, №1, AC-25). Страницы — по правилу ensure_group_week (group-page): +2 за каждую неделю от страницы группы;
+ * своя страница ученика действует только свою неделю, «Не сдал» сдвиг не останавливает. У группы нет страницы — нет и
+ * у ученика. Цель — прежняя, счётчики — 0 (плюс очередь через applyPending). Сервер посчитает ту же неделю.
  */
 export function rollWeek(w: StudentWeek, now: number): StudentWeek {
   if (now < w.parts.B.to) return w;
   const L: Lessons = { sun: w.lesson_sun, thu: w.lesson_thu };
   const week = weekAt(now, L);
   if (week <= w.week_start) return w;
-  let a = w.page_a;
-  let b = w.page_b;
-  if (w.assigned && a !== null) {
-    let failed = w.verdicts.a_passed === false || w.verdicts.b_passed === false;
-    for (let k = w.week_start; k < week; k = addDays(k, 7)) {
-      if (!failed) ({ a, b } = nextPages(a!));
-      failed = false; // у промежуточных недель отметок нет
-    }
+  // Кеш до group-page (без group_page_a) — от своей страницы, как сервер выводил раньше без «Не сдал»
+  let a: number | null = w.group_page_a !== undefined ? w.group_page_a : w.assigned ? w.page_a : null;
+  let b: number | null = null;
+  if (a !== null) {
+    for (let k = w.week_start; k < week; k = addDays(k, 7)) ({ a, b } = nextPages(a!));
   }
   const part = (p: 'A' | 'B') => ({ ...partBounds(week, p, L), count: 0, on_time: 0, before_today: 0, today: 0 });
   return {
     ...w,
     week_start: week,
+    assigned: a !== null,
     page_a: a,
     page_b: b,
+    personal: false,
+    group_page_a: a,
+    group_page_b: b,
     parts: { A: part('A'), B: part('B') },
     days: Array.from({ length: 8 }, (_, i) => ({ date: addDays(week, i), a: 0, b: 0, any: 0 })),
     verdicts: { a_passed: null, a_comment: null, b_passed: null, b_comment: null },

@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GROUP } from '../../stand/people';
+import { PAGE_A } from '../../stand/seed';
 import { E2E, ROOT } from '../../stand/env';
 import { colorsOf, lum, whiteOrLight } from '../../fixtures/colors';
 
@@ -54,7 +55,9 @@ test.describe(`hifz · ${ROLE}`, () => {
   test('AC-4: по ссылке /join/<КОД> после входа становится учеником и попадает на «Чтение»', async ({ page, backend }) => {
     await loginAs(page, ROLE, `/join/${GROUP.code}`);
     await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
-    await expect(page.getByText('Устаз ещё не назначил страницу на эту неделю')).toBeVisible();
+    // group-page: у группы уже есть страница — новый ученик сразу на ней, с кнопкой +1
+    await expect(page.getByRole('button', { name: /^Прочитал страницу: \+1/ })).toBeVisible();
+    await expect(page.getByText(`Стр. ${PAGE_A}`).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Чтение' })).toBeVisible();
     const [m] = await backend.sql<{ role: string }>(`select role from gym_members where user_id = $1`, [PEOPLE[ROLE].id]);
     expect(m.role).toBe('student');
@@ -87,6 +90,9 @@ test.describe(`hifz · ${ROLE}`, () => {
       ['group_students', { p_gym: seed.g1 }],
       ['student_goals', { p_user: st }],
       ['assign_page', { p_gym: seed.g1, p_user: st, p_page: 10 }],
+      ['set_group_page', { p_gym: seed.g1, p_page: 10 }],
+      ['group_page', { p_gym: seed.g1 }],
+      ['clear_student_page', { p_gym: seed.g1, p_user: st }],
       ['set_student_reps', { p_gym: seed.g1, p_user: st, p_reps: 10 }],
       ['set_part_verdict', { p_gym: seed.g1, p_user: st, p_week: seed.week, p_part: 'A', p_passed: true, p_comment: null }],
       ['update_group_settings', { p_gym: seed.g1, p_lesson_sun: '18:00', p_lesson_thu: '21:00', p_morning_at: '08:00', p_reps: 30 }],
@@ -100,7 +106,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     ];
     for (const [fn, args] of forbidden) await expectRpcError(backend, ROLE, fn, args, 'forbidden');
     const who = { uid: PEOPLE[ROLE].id };
-    for (const t of ['readings', 'word_marks', 'week_pages', 'hifz_goals', 'gym_members', 'student_settings']) {
+    for (const t of ['readings', 'word_marks', 'week_pages', 'group_week_pages', 'hifz_goals', 'gym_members', 'student_settings']) {
       expect(await backend.select(who, t, new URLSearchParams()), t).toEqual([]);
     }
     // Группу без кода не найти
@@ -123,6 +129,9 @@ test.describe(`hifz · ${ROLE}`, () => {
     for (const [fn, args] of [
       ['student_week', { p_user: PEOPLE.student.id }],
       ['group_students', { p_gym: seed.g1 }],
+      ['group_page', { p_gym: seed.g1 }],
+      ['set_group_page', { p_gym: seed.g1, p_page: 10 }],
+      ['clear_student_page', { p_gym: seed.g1, p_user: PEOPLE.student.id }],
       ['goal_detail', { p_id: seed.goalOwn }],
       ['join_group', { p_code: GROUP.code }],
     ] as const) {
@@ -130,7 +139,7 @@ test.describe(`hifz · ${ROLE}`, () => {
       expect(r.data, fn).toBeNull();
       expect(r.error, fn).toMatch(/not_authenticated|permission denied/);
     }
-    for (const t of ['readings', 'word_marks', 'gyms', 'profiles']) {
+    for (const t of ['readings', 'word_marks', 'gyms', 'profiles', 'group_week_pages']) {
       const r = await backend.select({ uid: null }, t, new URLSearchParams()).catch((e) => e.body?.message ?? String(e));
       expect(Array.isArray(r) ? r : [], t).toEqual([]);
     }

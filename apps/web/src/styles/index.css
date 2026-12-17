@@ -48,11 +48,12 @@
   --qr-light: #f3ead2;
 }
 
+/* Фон «Ночи» — #101820 (решение человека 2026-12-17: тёмная тема Mini App как у Telegram), поверхности — в тон */
 [data-theme='night'] {
-  --bg: #070708;
-  --surface: #0f0f12;
-  --surface2: #17171b;
-  --line: #26262c;
+  --bg: #101820;
+  --surface: #131b25;
+  --surface2: #141f29;
+  --line: #263240;
   --text: #ece8dc;
   --muted: #a29e93;
   --dim: #8b877d;
@@ -75,21 +76,46 @@
   color-scheme: dark;
 }
 
+/* Высота приложения: в Telegram — стабильная высота окна Mini App (--tg-viewport-stable-height, без прыжков при
+   свайпе и клавиатуре), иначе 100dvh (старые браузеры — 100vh). 100vh напрямую не используется: на iOS он выше видимой области. */
+:root {
+  --app-height: 100vh;
+  --sticky-top: 0px;
+}
+@supports (height: 100dvh) {
+  :root {
+    --app-height: 100dvh;
+  }
+}
+html.tg-app {
+  --app-height: var(--tg-viewport-stable-height, 100dvh);
+  /* Липкие шапки (мусхаф) — ниже кнопок Telegram «Закрыть» / «⋯» в полноэкранном режиме */
+  --sticky-top: var(--safe-top);
+}
+
 html,
 body,
 #root {
   min-height: 100%;
+  margin: 0;
+  /* Ничего не уезжает вбок. clip, а не hidden: hidden делает элемент контейнером прокрутки и ломает sticky */
+  overflow-x: hidden;
+}
+@supports (overflow-x: clip) {
+  html,
+  body,
+  #root {
+    overflow-x: clip;
+  }
 }
 #root {
-  min-height: 100dvh;
+  min-height: var(--app-height);
 }
 
 body {
   @apply bg-bg font-sans text-text antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
-  /* Страховка: если что-то окажется шире экрана, страница не уезжает вбок (clip не ломает sticky) */
-  overflow-x: clip;
 }
 
 /* iOS Safari: нативные поля даты/времени имеют свою минимальную ширину и игнорируют width:100% */
@@ -130,20 +156,36 @@ input[type='time']::-webkit-date-and-time-value {
     var(--bg);
 }
 
+/* Безопасные зоны. Вне Telegram — как раньше, env(safe-area-inset-*) (PWA и браузер).
+   Внутри Telegram (html.tg-app, lib/telegram.ts) — зоны Telegram 8.0+: сверху системная + зона кнопок «Закрыть» / «⋯»
+   в полноэкранном режиме, снизу — системная. В старых клиентах переменных нет — запасной env(). */
+:root {
+  --safe-top: env(safe-area-inset-top);
+  --safe-bottom: env(safe-area-inset-bottom);
+}
+html.tg-app {
+  --safe-top: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top)) + var(--tg-content-safe-area-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px));
+}
+
 .pb-safe {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-bottom);
 }
 /* Отступ сверху с учётом «чёлки» iPhone (PWA со статус-баром black-translucent) */
 .pt-safe-5 {
-  padding-top: calc(1.25rem + env(safe-area-inset-top));
+  padding-top: calc(1.25rem + var(--safe-top));
 }
 /* Место под нижнее меню + полоса жестов iPhone */
 .pb-nav {
-  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(6rem + var(--safe-bottom));
 }
 @media (min-width: 768px) {
   .pt-safe-5 {
     padding-top: 2rem;
+  }
+  /* Планшет в полноэкранном Telegram — тоже ниже кнопок «Закрыть» / «⋯» */
+  html.tg-app .pt-safe-5 {
+    padding-top: calc(2rem + var(--safe-top));
   }
   .pb-nav {
     padding-bottom: 3rem;
@@ -408,7 +450,7 @@ input[type='time']::-webkit-date-and-time-value {
 
 /* ===== Кнопка +1 и док (#dock / #plus в reference) ===== */
 .dock-pos {
-  bottom: calc(62px + env(safe-area-inset-bottom) + 10px);
+  bottom: calc(62px + var(--safe-bottom) + 10px);
 }
 @media (min-width: 768px) {
   .dock-pos {

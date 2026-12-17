@@ -39,13 +39,14 @@ export async function seed(b: Backend): Promise<SeedInfo> {
   await b.sql(`update gyms set invite_code = $2 where id = $1`, [g1, GROUP.code]);
   for (const r of ['ustaz', 'student', 'nopage'] as const) await rpc(r, 'join_group', { p_code: GROUP.code });
   await rpc('owner', 'set_member_role', { p_gym: g1, p_user: PEOPLE.ustaz.id, p_role: 'ustaz' });
-  await rpc('ustaz', 'assign_page', { p_gym: g1, p_user: PEOPLE.student.id, p_page: PAGE_A });
+  // Страница группы (group-page): одна на всех учеников группы 1 — у student и nopage сразу 64/65
+  await rpc('ustaz', 'set_group_page', { p_gym: g1, p_page: PAGE_A });
 
   // Группа 2 (чужая для устаза группы 1)
   const g2 = (await rpc('owner2', 'create_group', { p_name: GROUP2.name })).id as string;
   await b.sql(`update gyms set invite_code = $2 where id = $1`, [g2, GROUP2.code]);
+  // У группы 2 страницы нет: student2 — ученик без назначенной страницы (AC-11, AC-22)
   await rpc('student2', 'join_group', { p_code: GROUP2.code });
-  await rpc('owner2', 'assign_page', { p_gym: g2, p_user: PEOPLE.student2.id, p_page: 100 });
 
   // Прочтения ученика в текущей части (минуту назад — нажатия из прошлого сервер принимает до 14 дней)
   const [{ week, part }] = await b.sql<{ week: string; part: 'A' | 'B' }>(

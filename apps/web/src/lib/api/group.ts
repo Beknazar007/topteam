@@ -1,4 +1,4 @@
-// Данные устаза: список учеников (group_students), назначение страницы, личная цель, сдача частей, настройки группы.
+// Данные устаза: список учеников (group_students), страница группы, своя страница ученика, личная цель, сдача частей, настройки группы.
 // Права проверяет БД (RPC отвечают forbidden ученику и чужим); здесь — только вызовы и обновление кешей.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../supabase';
@@ -12,6 +12,8 @@ export interface StudentRow {
   assigned: boolean;
   page_a: number | null;
   page_b: number | null;
+  /** Своя страница на эту неделю (исключение из страницы группы, group-page). */
+  personal?: boolean;
   reps: number;
   personal_reps: number | null;
   week_start: string;
@@ -35,7 +37,17 @@ export interface WeekRow {
   b_comment: string | null;
 }
 
+/** Страница группы на текущую неделю (group_page / set_group_page). personal — сколько учеников со своей страницей. */
+export interface GroupPage {
+  week_start: string;
+  assigned: boolean;
+  page_a: number | null;
+  page_b: number | null;
+  personal: number;
+}
+
 export const STUDENTS_KEY = 'group_students';
+export const GROUP_PAGE_KEY = 'group_page';
 const WEEKS_KEY = 'week_rows';
 
 /** Все ученики группы одним RPC. Обновляется не чаще раза в 30 с (план, «Производительность»). */
@@ -76,7 +88,7 @@ function useInvalidateStudent() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      [STUDENTS_KEY, WEEKS_KEY, 'student_week', 'student_stats'].map((k) => qc.invalidateQueries({ queryKey: [k] })),
+      [STUDENTS_KEY, GROUP_PAGE_KEY, WEEKS_KEY, 'student_week', 'student_stats'].map((k) => qc.invalidateQueries({ queryKey: [k] })),
     );
 }
 
@@ -87,6 +99,46 @@ export function useAssignPage(gymId: string) {
       const { data, error } = await supabase.rpc('assign_page', { p_gym: gymId, p_user: userId, p_page: page });
       if (error) throw error;
       return data as WeekRow;
+    },
+    onSuccess: () => inv(),
+  });
+}
+
+/** Страница группы на эту неделю — блок сверху «Учеников» (AC-11). */
+export function useGroupPage(gymId: string | undefined) {
+  return useQuery({
+    queryKey: [GROUP_PAGE_KEY, gymId],
+    enabled: Boolean(gymId),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    queryFn: async (): Promise<GroupPage> => {
+      const { data, error } = await supabase.rpc('group_page', { p_gym: gymId });
+      if (error) throw error;
+      return data as GroupPage;
+    },
+  });
+}
+
+/** «Изменить для всех»: страница группы на текущую неделю, сразу у всех без своей страницы (AC-13). */
+export function useSetGroupPage(gymId: string) {
+  const inv = useInvalidateStudent();
+  return useMutation({
+    mutationFn: async (page: number): Promise<GroupPage> => {
+      const { data, error } = await supabase.rpc('set_group_page', { p_gym: gymId, p_page: page });
+      if (error) throw error;
+      return data as GroupPage;
+    },
+    onSuccess: () => inv(),
+  });
+}
+
+/** «Как у группы»: снять свою страницу ученика на эту неделю. */
+export function useClearStudentPage(gymId: string) {
+  const inv = useInvalidateStudent();
+  return useMutation({
+    mutationFn: async (userId: string) => {
+      const { error } = await supabase.rpc('clear_student_page', { p_gym: gymId, p_user: userId });
+      if (error) throw error;
     },
     onSuccess: () => inv(),
   });

@@ -107,7 +107,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="login-bg flex min-h-[100dvh] flex-col justify-end px-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))] md:justify-center">
+    <div className="login-bg flex min-h-[var(--app-height)] flex-col justify-end px-5 pb-[calc(2.5rem+var(--safe-bottom))] pt-[calc(2rem+var(--safe-top))] md:justify-center">
       <div className="mx-auto w-full max-w-md">
         <h1 className="text-[40px] font-black leading-[1] tracking-tight min-[360px]:text-[46px] md:text-[60px]">
           Kazyk <span className="text-gold">· Хифз</span>
