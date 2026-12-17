@@ -5,7 +5,7 @@ import { Chip } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Segmented } from '../../components/ui/Segmented';
 import { Spinner } from '../../components/ui/Spinner';
-import { useGroupStudents, type StudentRow } from '../../lib/api/group';
+import { useGroupPage, useGroupStudents, type GroupPage } from '../../lib/api/group';
 import { fmt, useT } from '../../lib/i18n';
 import { useMe } from '../../lib/me';
 import { savePrefs, usePrefs } from '../../lib/prefs';
@@ -13,8 +13,36 @@ import { rowChip, sortStudents, studentView, type StudentsSort, type StudentView
 import { useNow } from '../../lib/use-now';
 import { AssignSheet } from './AssignSheet';
 
+/**
+ * Страница группы на эту неделю (AC-11, group-page): «A — a · B — b» и «Изменить для всех»; у группы ещё нет
+ * страницы — большой призыв «Назначить страницу для группы». Ставится один раз на всех, дальше +2 каждую неделю.
+ */
+function GroupPageBlock({ gp, onChange }: { gp: GroupPage; onChange: () => void }) {
+  const t = useT();
+  if (!gp.assigned || gp.page_a === null || gp.page_b === null) {
+    return (
+      <div className="card mb-3 grid gap-3 border-accent/50 p-4" data-testid="group-page">
+        <p className="text-[15px] text-muted">{t.students.assignGroupHint}</p>
+        <button type="button" onClick={onChange} className="min-h-[56px] rounded-2xl bg-accent px-4 text-[17px] font-extrabold text-onaccent" data-testid="assign-group">
+          {t.students.assignGroup}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="card mb-3 grid gap-2 p-4" data-testid="group-page">
+      <div className="text-[13px] font-bold uppercase tracking-wide text-muted">{t.students.groupPage}</div>
+      <div className="num text-[22px] font-black leading-tight text-gold">{fmt(t.students.groupPages, { a: gp.page_a, b: gp.page_b })}</div>
+      {gp.personal > 0 && <div className="text-[13px] text-muted">{fmt(t.students.personalCount, { n: gp.personal })}</div>}
+      <button type="button" onClick={onChange} className="mt-1 min-h-12 rounded-2xl border border-line bg-surface2 px-4 font-extrabold text-gold" data-testid="change-for-all">
+        {t.students.changeForAll}
+      </button>
+    </div>
+  );
+}
+
 /** Строка ученика (AC-10): аватар и имя, «Стр. A · B», «A n/цель» с полосой, «Сегодня x/норма», чип, ошибки, «К сдаче». */
-function Row({ v, onOpen, onAssign }: { v: StudentView; onOpen: () => void; onAssign: () => void }) {
+function Row({ v, onOpen }: { v: StudentView; onOpen: () => void }) {
   const t = useT();
   const { row, part, pace: p } = v;
   const chip = rowChip(v, t.time);
@@ -32,12 +60,9 @@ function Row({ v, onOpen, onAssign }: { v: StudentView; onOpen: () => void; onAs
           )}
         </div>
         {!row.assigned || !p ? (
+          // Без кнопки «Назначить»: страницу ставят всей группе блоком сверху (group-page), исключение — в карточке
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <Chip kind="warn">{t.students.noPage}</Chip>
-            {/* Кнопка над общей кнопкой строки: назначить, не открывая карточку (AC-11) */}
-            <button type="button" onClick={onAssign} className="relative z-[1] h-11 rounded-full bg-accent px-4 text-sm font-extrabold text-onaccent">
-              {t.students.assign}
-            </button>
           </div>
         ) : (
           <>
@@ -59,6 +84,7 @@ function Row({ v, onOpen, onAssign }: { v: StudentView; onOpen: () => void; onAs
                 </span>
               )}
               {chip && <Chip kind={chip.kind}>{chip.text}</Chip>}
+              {row.personal && <Chip kind="neutral">{t.students.ownPage}</Chip>}
               {(row.open_marks ?? 0) > 0 && <Chip kind="bad">{fmt(t.students.errors, { n: row.open_marks! })}</Chip>}
               {(row.ready_goals ?? 0) > 0 && <Chip kind="ok">{fmt(t.students.toPass, { k: row.ready_goals! })}</Chip>}
             </div>
@@ -69,7 +95,7 @@ function Row({ v, onOpen, onAssign }: { v: StudentView; onOpen: () => void; onAs
   );
 }
 
-/** «Ученики» (/students) — главный экран устаза и владельца (AC-6, AC-10, AC-11). */
+/** «Ученики» (/students) — главный экран устаза и владельца (AC-6, AC-10, AC-11): сверху — страница группы. */
 export function StudentsPage() {
   const t = useT();
   const nav = useNavigate();
@@ -77,8 +103,9 @@ export function StudentsPage() {
   const prefs = usePrefs();
   const gid = me.data?.group?.id;
   const q = useGroupStudents(gid);
+  const gp = useGroupPage(gid);
   const now = useNow();
-  const [assign, setAssign] = useState<StudentRow | null>(null);
+  const [sheet, setSheet] = useState(false);
   const sort: StudentsSort = prefs.studentsSort;
   const list = useMemo(() => sortStudents((q.data ?? []).map((r) => studentView(r, now)), sort), [q.data, now, sort]);
 
@@ -88,6 +115,7 @@ export function StudentsPage() {
         {t.students.title}
         {q.data ? <span className="num ml-2 text-lg font-bold text-muted">{q.data.length}</span> : null}
       </h1>
+      {gp.data && <GroupPageBlock gp={gp.data} onChange={() => setSheet(true)} />}
       <div className="mb-3">
         <Segmented<StudentsSort>
           value={sort}
@@ -116,11 +144,11 @@ export function StudentsPage() {
       ) : (
         <ul className="grid grid-cols-1 gap-2">
           {list.map((v) => (
-            <Row key={v.row.user_id} v={v} onOpen={() => nav(`/students/${v.row.user_id}`)} onAssign={() => setAssign(v.row)} />
+            <Row key={v.row.user_id} v={v} onOpen={() => nav(`/students/${v.row.user_id}`)} />
           ))}
         </ul>
       )}
-      {assign && gid && <AssignSheet open onClose={() => setAssign(null)} gymId={gid} student={assign} current={null} />}
+      {sheet && gid && <AssignSheet open onClose={() => setSheet(false)} gymId={gid} current={gp.data?.page_a ?? null} />}
     </>
   );
 }

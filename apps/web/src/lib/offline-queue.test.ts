@@ -141,7 +141,8 @@ describe('applyPending: счётчик = сервер + очередь', () => {
   const now = Date.parse('2026-12-14T12:00:00+06:00');
   const part = { from: 0, to: 0, count: 5, on_time: 5, before_today: 3, today: 2 };
   const w: StudentWeek = {
-    week_start: '2026-12-13', assigned: true, page_a: 64, page_b: 65, reps: 30, lesson_sun: '18:00', lesson_thu: '21:00',
+    week_start: '2026-12-13', assigned: true, page_a: 64, page_b: 65, personal: false, group_page_a: 64, group_page_b: 65,
+    reps: 30, lesson_sun: '18:00', lesson_thu: '21:00',
     parts: { A: { ...part }, B: { ...part, count: 0, today: 0, before_today: 0 } },
     days: [{ date: '2026-12-14', a: 2, b: 0, any: 2 }],
     verdicts: { a_passed: null, a_comment: null, b_passed: null, b_comment: null },
@@ -167,7 +168,8 @@ describe('applyPending: счётчик = сервер + очередь', () => {
 describe('rollWeek: урок прошёл, а сети нет (ревью этапа 1, №1, AC-25)', () => {
   const L = { sun: '18:00', thu: '21:00' };
   const old: StudentWeek = {
-    week_start: '2026-12-13', assigned: true, page_a: 64, page_b: 65, reps: 30, lesson_sun: '18:00', lesson_thu: '21:00',
+    week_start: '2026-12-13', assigned: true, page_a: 64, page_b: 65, personal: false, group_page_a: 64, group_page_b: 65,
+    reps: 30, lesson_sun: '18:00', lesson_thu: '21:00',
     parts: {
       A: { ...partBounds('2026-12-13', 'A', L), count: 30, on_time: 30, before_today: 30, today: 0 },
       B: { ...partBounds('2026-12-13', 'B', L), count: 12, on_time: 12, before_today: 12, today: 0 },
@@ -195,15 +197,28 @@ describe('rollWeek: урок прошёл, а сети нет (ревью эта
     expect(r.parts.A.count).toBe(1);
     expect(r.parts.A.today).toBe(1);
   });
-  it('«Не сдал» у прошлой недели — те же страницы; пропуск недель — +2 за каждую; 604 → 1', () => {
+  it('group-page: «Не сдал» сдвиг не останавливает; пропуск недель — +2 за каждую; 604 → 1', () => {
     const failed = { ...old, verdicts: { ...old.verdicts, b_passed: false } };
-    expect(rollWeek(failed, after).page_a).toBe(64);
-    expect(rollWeek(failed, Date.parse('2026-12-27T19:00:00+06:00')).page_a).toBe(66);
-    const end = { ...old, page_a: 603, page_b: 604 };
+    expect(rollWeek(failed, after).page_a).toBe(66);
+    expect(rollWeek(failed, Date.parse('2026-12-27T19:00:00+06:00')).page_a).toBe(68);
+    const end = { ...old, page_a: 603, page_b: 604, group_page_a: 603, group_page_b: 604 };
     expect([rollWeek(end, after).page_a, rollWeek(end, after).page_b]).toEqual([1, 2]);
   });
-  it('страница не назначена — остаётся не назначенной', () => {
-    const r = rollWeek({ ...old, assigned: false, page_a: null, page_b: null }, after);
-    expect([r.assigned, r.page_a]).toEqual([false, null]);
+  it('group-page: своя страница — только на свою неделю, следующая — от страницы группы', () => {
+    const own = { ...old, page_a: 300, page_b: 301, personal: true };
+    const r = rollWeek(own, after);
+    expect([r.page_a, r.page_b, r.personal, r.group_page_a]).toEqual([66, 67, false, 66]);
+  });
+  it('у группы нет страницы — не назначена, даже если была своя', () => {
+    const r = rollWeek({ ...old, assigned: true, page_a: 300, page_b: 301, personal: true, group_page_a: null, group_page_b: null }, after);
+    expect([r.assigned, r.page_a, r.page_b]).toEqual([false, null, null]);
+    const none = rollWeek({ ...old, assigned: false, page_a: null, page_b: null, group_page_a: null, group_page_b: null }, after);
+    expect([none.assigned, none.page_a]).toEqual([false, null]);
+  });
+  it('кеш до group-page (без group_page_a) — от своей страницы +2', () => {
+    const legacy: StudentWeek = { ...old };
+    delete legacy.group_page_a;
+    delete legacy.group_page_b;
+    expect(rollWeek(legacy, after).page_a).toBe(66);
   });
 });

@@ -4,13 +4,14 @@ import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { GotoSheet } from '../../components/mushaf/GotoSheet';
 import { useWordSheet } from '../../components/mushaf/use-word-sheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
-import { useAssignPage, useGroupStudents } from '../../lib/api/group';
+import { useAssignPage, useGroupPage, useGroupStudents, useSetGroupPage } from '../../lib/api/group';
 import { fmt, useT } from '../../lib/i18n';
 import { useMe } from '../../lib/me';
 import { clampPage, juzOf, pageTitle, useMushaf, wrapPage } from '../../lib/mushaf';
 import { errorText } from '../../lib/supabase';
 import { toast } from '../../lib/toast';
 import { assignedToast } from './assigned-toast';
+import { GROUP_TARGET } from './group-target';
 
 const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -20,7 +21,8 @@ const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
 
 /**
  * Мусхаф из карточки ученика (/students/:id/page/:p, AC-14): листание как в «Мусхафе» и кнопка
- * «Сделать частью A этой недели для <имя>» — то же, что «Изменить страницу» (AC-13). Ошибки ученика на листе и замечания на словах — AC-17, AC-18.
+ * «Сделать частью A этой недели для <имя>» — то же, что «Своя страница» (AC-13). Ошибки ученика на листе и замечания на словах — AC-17, AC-18.
+ * /students/group/page/:p — тот же мусхаф из «Изменить для всех»: кнопка ставит страницу группы (group-page), без ошибок ученика.
  */
 export function StudentMushafPage() {
   const { id = '', p = '1' } = useParams();
@@ -29,8 +31,11 @@ export function StudentMushafPage() {
   const me = useMe();
   const gid = me.data?.group?.id ?? '';
   const list = useGroupStudents(gid || undefined);
-  const row = list.data?.find((r) => r.user_id === id);
+  const group = id === GROUP_TARGET;
+  const row = group ? undefined : list.data?.find((r) => r.user_id === id);
+  const gp = useGroupPage(group && gid ? gid : undefined);
   const assign = useAssignPage(gid);
+  const setGroup = useSetGroupPage(gid);
   const { mushaf, error, retry } = useMushaf();
   const page = clampPage(p);
   // ?hl= — слово из строки ошибки в карточке ученика (AC-17)
@@ -48,12 +53,19 @@ export function StudentMushafPage() {
     window.scrollTo({ top: 0 });
   };
   const btn = 'flex h-12 w-12 flex-none items-center justify-center rounded-2xl border border-line bg-surface text-text active:scale-95';
-  const current = row?.page_a === page;
+  const current = group ? gp.data?.page_a === page : row?.page_a === page;
+  const back = group ? '/students' : `/students/${id}`;
+  const pending = assign.isPending || setGroup.isPending;
+  const make = () => {
+    const opts = { onSuccess: () => assignedToast(t, page), onError: (e: unknown) => toast(errorText(e, t)) };
+    if (group) setGroup.mutate(page, opts);
+    else assign.mutate({ userId: id, page }, opts);
+  };
 
   return (
     <>
-      <Link to={`/students/${id}`} className="mb-2 inline-flex h-11 max-w-full items-center gap-1 truncate rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold">
-        ← {row?.name ?? t.card.back}
+      <Link to={back} className="mb-2 inline-flex h-11 max-w-full items-center gap-1 truncate rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold">
+        ← {group ? t.card.back : (row?.name ?? t.card.back)}
       </Link>
       <div className="sticky top-0 z-[5] -mx-4 flex items-center gap-2 bg-bg/95 px-4 pb-2 pt-1 backdrop-blur md:static md:mx-0 md:px-0">
         <button type="button" className={btn} aria-label={t.mushaf.next} onClick={() => setP(page + 1)}>
@@ -97,23 +109,22 @@ export function StudentMushafPage() {
         )}
       </div>
 
-      {row && (
+      {(row || (group && gid)) && (
         <div className="dock-pos fixed inset-x-3 z-20 mx-auto max-w-[520px] md:left-64">
           <button
             type="button"
-            disabled={assign.isPending || current}
-            onClick={() =>
-              assign.mutate(
-                { userId: id, page },
-                { onSuccess: () => assignedToast(t, page), onError: (e) => toast(errorText(e, t)) },
-              )
-            }
+            disabled={pending || current}
+            onClick={make}
             className={`min-h-[56px] w-full rounded-[22px] px-4 py-2 text-[15px] font-extrabold leading-tight shadow-2xl ${
               current ? 'border border-ok/40 bg-surface text-ok' : 'bg-accent text-onaccent disabled:opacity-60'
             }`}
             data-testid="make-a"
           >
-            {current ? `✓ ${fmt(t.card.assigned, { a: page, b: wrapPage(page + 1) })}` : fmt(t.card.makeA, { name: row.name })}
+            {current
+              ? `✓ ${fmt(t.card.assigned, { a: page, b: wrapPage(page + 1) })}`
+              : group
+                ? t.card.makeAGroup
+                : fmt(t.card.makeA, { name: row?.name ?? '' })}
           </button>
         </div>
       )}

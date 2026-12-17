@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Avatar } from '../../components/ui/Avatar';
+import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
-import { logCardOpen, useGroupStudents, useWeekRows } from '../../lib/api/group';
+import { logCardOpen, useGroupPage, useGroupStudents, useWeekRows } from '../../lib/api/group';
 import { useStudentStats, useStudentWeek } from '../../lib/api/reading';
 import { fmt, useT } from '../../lib/i18n';
 import { weekRange, type Part } from '../../lib/hifz-week';
@@ -16,7 +17,8 @@ import { StudentErrors } from './StudentErrors';
 import { StudentGoals } from './StudentGoals';
 
 /**
- * Карточка ученика (/students/:id, AC-12): «Неделя» ученика только для чтения (без +1 — AC-19), «Изменить страницу»,
+ * Карточка ученика (/students/:id, AC-12): «Неделя» ученика только для чтения (без +1 — AC-19), «Своя страница»
+ * (исключение из страницы группы на эту неделю, «Как у группы» — в той же шторке),
  * «Цель ученика», «Ошибки (n)» (AC-18), блок «Сдача» (над «Неделей»), блок «Заучивание» (AC-58).
  */
 export function StudentCard() {
@@ -25,6 +27,7 @@ export function StudentCard() {
   const me = useMe();
   const gid = me.data?.group?.id;
   const list = useGroupStudents(gid);
+  const gp = useGroupPage(gid);
   const week = useStudentWeek(id);
   const stats = useStudentStats(id);
   const rows = useWeekRows(id);
@@ -65,6 +68,11 @@ export function StudentCard() {
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[24px] font-black leading-tight tracking-tight">{row?.name ?? ''}</h1>
           {w && <div className="num text-sm text-muted">{weekRange(w.week_start, t.time.days)}</div>}
+          {row?.personal && (
+            <div className="mt-1" data-testid="card-own-page">
+              <Chip kind="neutral">{t.card.ownNow}</Chip>
+            </div>
+          )}
         </div>
       </div>
 
@@ -109,7 +117,15 @@ export function StudentCard() {
       )}
 
       {row && sheet === 'page' && (
-        <AssignSheet open onClose={() => setSheet(null)} gymId={gid} student={row} current={row.page_a} />
+        <AssignSheet
+          open
+          onClose={() => setSheet(null)}
+          gymId={gid}
+          student={row}
+          current={row.page_a}
+          personal={row.personal}
+          groupPage={gp.data?.page_a ?? null}
+        />
       )}
       {row && sheet === 'goal' && me.data?.group && (
         <GoalSheet open onClose={() => setSheet(null)} gymId={gid} student={row} personal={row.personal_reps} groupReps={me.data.group.reps_default} />
