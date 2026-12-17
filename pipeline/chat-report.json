@@ -1,0 +1,39 @@
+{
+  "feature": "chat-report",
+  "title": "Отчёт по чтению в Telegram-группу шакиртов (23:59 и перед уроком)",
+  "branch": "feature/chat-report",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/15",
+  "next": "architect",
+  "waiting_for": null,
+  "review_iteration": 0,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/chat-report.md",
+    "plan": null,
+    "review": null,
+    "e2e": [],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": null,
+    "code": []
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-12-17T+06:00",
+      "result": "спека-черновик specs/chat-report.md: привязка чата одноразовым кодом (startgroup / /link@TopTeam07Bot, только устаз/владелец своей группы), отчёт 23:59 по норме дня hifz_pace_target (в день урока — по новой части), предурочное за 2 ч по сдаваемой части, тексты ky Т1–Т4, упоминания tg://user?id с экранированием, без дублей, статус и ошибки бота на «Группе»; CR-1…CR-26; 6 открытых вопросов (числа в отчёте, отчёт в Чт после урока 21:00, время предурочного, кого упоминать, notify=false, один/два переключателя)",
+      "next": "architect"
+    },
+    {
+      "at": "2026-12-17T12:01:43.658Z",
+      "agent": "main",
+      "note": "Спека утверждена человеком («Да» на ответы 1–6), решения дописаны в конец specs/chat-report.md."
+    }
+  ]
+}
