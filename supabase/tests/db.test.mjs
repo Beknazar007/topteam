@@ -689,4 +689,149 @@ console.log('\n===== Этап 2: устаз — настройки группы,
   await expectErr('analytics: от чужого имени запрещено', as(U.ustaz, `insert into analytics_events (user_id, name) values ($1, 'student_card_open')`, [U.st1]));
 }
 
+// ===== Этап 3 =====
+console.log('\n===== Этап 3: ошибки и замечания на словах =====');
+{
+  for (const f of ['mark_word', 'set_mark_fixed', 'delete_mark', 'notify_student']) {
+    const sd = await one(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd?.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+  ok('RLS включена на word_marks', (await one(`select relrowsecurity r from pg_class where oid = 'public.word_marks'::regclass`)).r === true);
+  await expectDenied('notify_student недоступна устазу', as(U.ustaz, `select notify_student($1, 'x', null, 'a', 'b')`, [U.st1]));
+
+  const mw = (who, user, key, page, word, note, goal = null) =>
+    as(who, `select * from mark_word($1, $2, $3, $4, $5, $6)`, [user, key, page, word, note, goal]);
+  const fx = (who, id, v) => as(who, `select * from set_mark_fixed($1, $2)`, [id, v]);
+  const dm = (who, id) => as(who, `select delete_mark($1)`, [id]);
+  const notes = async (u) => (await db.query(`select text, ref from notifications where user_id = $1 and kind = 'hifz_remark' order by id`, [u])).rows;
+  const W = 'كَلِمَة';
+  await db.query(`update profiles set lang = 'ru', notify = true where id in ($1, $2)`, [U.st1, U.st2]);  // этап 0 ставил st1 lang = ky
+
+  // ----- Ученик (AC-32) -----
+  const s1 = (await mw(U.st1, U.st1, '67:5:2', 562, W, '  путаю огласовку  ')).rows[0];
+  ok('AC-32: ученик отметил своё слово (author student, заметка обрезана, открыта)',
+    s1.author === 'student' && s1.author_id === U.st1 && s1.note === 'путаю огласовку' && s1.fixed === false && s1.gym_id === g1.id);
+  ok('AC-40a: своя отметка ученика — без уведомления', (await notes(U.st1)).length === 0);
+  const s1b = (await mw(U.st1, null, '67:5:2', 562, W, 'новая заметка')).rows[0];
+  ok('AC-32: ученик правит свою заметку (p_user = null — себе), строка та же', s1b.id === s1.id && s1b.note === 'новая заметка'
+    && (await one(`select count(*)::int c from word_marks where user_id = $1`, [U.st1])).c === 1);
+  await expectCode('AC-42: ученик отмечает слово одногруппнику', 'forbidden', mw(U.st1, U.st2, '67:5:3', 562, W, ''));
+  await expectCode('AC-44: посторонний отмечает слово ученику', 'forbidden', mw(U.out, U.st1, '67:5:3', 562, W, ''));
+  await expectCode('посторонний «себе» (не ученик группы)', 'forbidden', mw(U.out, U.out, '67:5:3', 562, W, ''));
+  await expectCode('AC-20: устаз группы 1 — ученику группы 2', 'forbidden', mw(U.ustaz, U.st4, '67:5:3', 562, W, ''));
+  await expectCode('AC-20: владелец группы 2 — ученику группы 1', 'forbidden', mw(U.owner2, U.st1, '67:5:3', 562, W, ''));
+  await expectCode('устаз «себе» (у staff нет ошибок)', 'forbidden', mw(U.ustaz, U.ustaz, '67:5:3', 562, W, ''));
+  await expectDenied('AC-44: mark_word от анонима', asAnon(`select mark_word($1, '67:5:3', 562, 'x', '')`, [U.st1]));
+  await expectCode('неверный word_key (буквы)', 'invalid_word', mw(U.st1, U.st1, '67:a:1', 562, W, ''));
+  await expectCode('неверный word_key (сура 115)', 'invalid_word', mw(U.st1, U.st1, '115:1:1', 562, W, ''));
+  await expectCode('неверный word_key (аят 31 в Аль-Мульк)', 'invalid_word', mw(U.st1, U.st1, '67:31:1', 562, W, ''));
+  await expectCode('неверный word_key (слово 0 — номер аята)', 'invalid_word', mw(U.st1, U.st1, '67:5:0', 562, W, ''));
+  await expectCode('пустое слово', 'invalid_word', mw(U.st1, U.st1, '67:5:3', 562, '  ', ''));
+  await expectCode('страница не той суры', 'invalid_page', mw(U.st1, U.st1, '67:5:3', 100, W, ''));
+  await expectCode('страница 605', 'invalid_page', mw(U.st1, U.st1, '114:1:1', 605, W, ''));
+  ok('последняя сура — до стр. 604', (await mw(U.st1, U.st1, '114:1:1', 604, W, '')).rows[0].page === 604);
+  await expectCode('заметка 1001 символ', 'note_too_long', mw(U.st1, U.st1, '67:5:3', 562, W, 'я'.repeat(1001)));
+  await expectCode('фрагмент до этапа 4', 'invalid_goal', mw(U.st1, U.st1, '67:5:3', 562, W, '', '00000000-0000-4000-8000-000000000001'));
+  ok('после отказов у st1 две отметки, у st2 ни одной',
+    (await one(`select count(*)::int c from word_marks where user_id = $1`, [U.st1])).c === 2
+    && (await one(`select count(*)::int c from word_marks where user_id = $1`, [U.st2])).c === 0);
+
+  // ----- Устаз (AC-17, AC-18, AC-40a) -----
+  const u1 = (await mw(U.ustaz, U.st1, '67:6:1', 562, W, 'Тафхим буквы ра')).rows[0];
+  ok('AC-17: устаз отметил слово ученика (author ustaz)', u1.author === 'ustaz' && u1.author_id === U.ustaz && u1.user_id === U.st1 && !u1.fixed);
+  let n1 = await notes(U.st1);
+  ok(`AC-40a: 1 уведомление hifz_remark: «${n1[0]?.text}»`, n1.length === 1
+    && n1[0].text === '✍️ Устаз оставил замечание: Аль-Мульк 67:6 — «Тафхим буквы ра»' && n1[0].ref === u1.id);
+  await mw(U.ustaz, U.st1, '67:6:1', 562, W, 'Тафхим буквы ра, аят 6');
+  ok('AC-40a: правка замечания — уведомлений по-прежнему 1', (await notes(U.st1)).length === 1
+    && (await one(`select note from word_marks where id = $1`, [u1.id])).note === 'Тафхим буквы ра, аят 6');
+  await mw(U.owner, U.st1, '67:7:1', 562, W, '  ');
+  n1 = await notes(U.st1);
+  ok(`AC-40a: пустая заметка (владелец группы) → «отмечено слово»: «${n1[1]?.text}»`, n1.length === 2
+    && n1[1].text === '✍️ Устаз оставил замечание: Аль-Мульк 67:7 — отмечено слово');
+  // Поверх отметки ученика: без изменения текста — ничего; с текстом — замечание устаза и сообщение
+  const same = (await mw(U.ustaz, U.st1, '67:5:2', 562, W, 'новая заметка')).rows[0];
+  ok('AC-18: устаз сохранил отметку ученика без правки — она остаётся отметкой ученика', same.author === 'student' && (await notes(U.st1)).length === 2);
+  await fx(U.st1, s1.id, true);
+  const over = (await mw(U.ustaz, U.st1, '67:5:2', 562, W, 'Да, мадд 4 счёта')).rows[0];
+  ok('AC-18/40a: устаз впервые написал поверх — замечание устаза, снова открыто, +1 уведомление',
+    over.id === s1.id && over.author === 'ustaz' && over.fixed === false && over.fixed_at === null && (await notes(U.st1)).length === 3);
+  await expectCode('AC-32: ученик правит замечание устаза', 'forbidden', mw(U.st1, U.st1, '67:5:2', 562, W, 'моё'));
+  ok('…и заметка устаза не изменилась', (await one(`select note from word_marks where id = $1`, [s1.id])).note === 'Да, мадд 4 счёта');
+  // notify = false и язык ky
+  await db.query(`update profiles set notify = false where id = $1`, [U.st2]);
+  await mw(U.ustaz, U.st2, '1:2:1', 1, 'ٱلۡحَمۡدُ', 'x');
+  ok('AC-41: при notify = false уведомления нет', (await notes(U.st2)).length === 0);
+  await db.query(`update profiles set notify = true, lang = 'ky' where id = $1`, [U.st2]);
+  await mw(U.ustaz, U.st2, '1:2:2', 1, 'لِلَّهِ', '');
+  const n2 = await notes(U.st2);
+  ok(`AC-37/40a: ученику с lang = ky — текст ky: «${n2[0]?.text}»`, n2.length === 1 && n2[0].text === '✍️ Устаз эскертүү калтырды: Аль-Фатиха 1:2 — сөз белгиленди');
+  await db.query(`update profiles set lang = 'ru' where id = $1`, [U.st2]);
+  ok('тексты уведомлений без TopTeam и WOD', (await one(`select count(*)::int c from notifications where kind = 'hifz_remark' and (text ilike '%topteam%' or text ilike '%wod%')`)).c === 0);
+  await expectCode('AC-20: ustaz группы 2 нет — owner2 правит отметку ученика группы 1', 'forbidden', mw(U.owner2, U.st1, '67:6:1', 562, W, 'x'));
+
+  // ----- «Исправлено» / «Вернуть» (AC-18, AC-32, AC-33) -----
+  const f1 = (await fx(U.st1, u1.id, true)).rows[0];
+  ok('AC-32: ученик ставит «Исправлено» на замечании устаза', f1.fixed === true && f1.fixed_at !== null && f1.author === 'ustaz');
+  const f2 = (await fx(U.ustaz, u1.id, false)).rows[0];
+  ok('AC-18: устаз «Вернуть»', f2.fixed === false && f2.fixed_at === null);
+  ok('AC-18: владелец группы — «Исправлено»', (await fx(U.owner, u1.id, true)).rows[0].fixed === true);
+  await fx(U.st1, u1.id, false);
+  await expectCode('AC-42: одногруппник ставит «Исправлено»', 'forbidden', fx(U.st2, u1.id, true));
+  await expectCode('AC-44: посторонний ставит «Исправлено»', 'forbidden', fx(U.out, u1.id, true));
+  await expectCode('AC-20: владелец группы 2 ставит «Исправлено»', 'forbidden', fx(U.owner2, u1.id, true));
+  await expectCode('нет такой отметки', 'forbidden', fx(U.ustaz, '00000000-0000-4000-8000-0000000000ff', true));
+  await expectDenied('AC-44: set_mark_fixed от анонима', asAnon(`select set_mark_fixed($1, true)`, [u1.id]));
+  ok('после отказов замечание открыто', (await one(`select fixed from word_marks where id = $1`, [u1.id])).fixed === false);
+
+  // ----- group_students: open_marks (AC-10) -----
+  const om = async () => Object.fromEntries((await as(U.ustaz, `select group_students($1) r`, [g1.id])).rows[0].r.map((x) => [x.user_id, x.open_marks]));
+  let o = await om();
+  ok(`AC-10: открытые ошибки в списке учеников (st1 ${o[U.st1]}, st2 ${o[U.st2]}, st3 ${o[U.st3]})`, o[U.st1] === 4 && o[U.st2] === 2 && o[U.st3] === 0);
+  await fx(U.st1, u1.id, true);
+  o = await om();
+  ok('AC-33: «Исправлено» уменьшает число открытых', o[U.st1] === 3);
+
+  // ----- RLS (AC-18, AC-42, AC-44, AC-45) -----
+  const vis = async (who, user) => (await as(who, `select count(*)::int c from word_marks where user_id = $1`, [user])).rows[0].c;
+  ok('AC-18: устаз видит все ошибки ученика — свои и ученика (4)', await vis(U.ustaz, U.st1) === 4);
+  ok('ученик видит свои (4)', await vis(U.st1, U.st1) === 4);
+  ok('AC-42: st1 не видит метки st2', await vis(U.st1, U.st2) === 0);
+  ok('AC-44: посторонний не видит меток', (await as(U.out, `select count(*)::int c from word_marks`)).rows[0].c === 0);
+  ok('AC-20: владелец группы 2 не видит меток группы 1', (await as(U.owner2, `select count(*)::int c from word_marks`)).rows[0].c === 0);
+  ok('AC-44: аноним не видит меток', await asAnon(`select count(*)::int c from word_marks`).then(r => r.rows[0].c === 0, e => /permission denied/.test(e.message)));
+  await expectErr('word_marks: запись в обход RPC запрещена', as(U.st1, `insert into word_marks (gym_id, user_id, word_key, page, word, author) values ($1, $2, '67:9:1', 562, 'x', 'ustaz')`, [g1.id, U.st1]));
+  const up = await as(U.st1, `update word_marks set note = 'взлом', author = 'student' where user_id = auth.uid()`).catch((e) => e);
+  ok('word_marks: ученик не правит замечание в обход RPC', up instanceof Error || up.affectedRows === 0);
+  ok('уведомления не видны ученику', (await as(U.st1, `select count(*)::int c from notifications`)).rows[0].c === 0);
+
+  // ----- Удаление (AC-18, AC-32) -----
+  await expectCode('AC-32: ученик удаляет замечание устаза', 'forbidden', dm(U.st1, u1.id));
+  await expectCode('AC-42: одногруппник удаляет чужую отметку', 'forbidden', dm(U.st2, s1.id));
+  await expectCode('AC-44: посторонний удаляет отметку', 'forbidden', dm(U.out, u1.id));
+  await expectCode('AC-20: владелец группы 2 удаляет отметку', 'forbidden', dm(U.owner2, u1.id));
+  await expectDenied('AC-44: delete_mark от анонима', asAnon(`select delete_mark($1)`, [u1.id]));
+  const own = (await mw(U.st1, U.st1, '67:8:1', 562, W, '')).rows[0];
+  await dm(U.st1, own.id);
+  ok('AC-32: ученик удаляет свою отметку', (await one(`select count(*)::int c from word_marks where id = $1`, [own.id])).c === 0);
+  const own2 = (await mw(U.st1, U.st1, '67:8:2', 562, W, 'моя')).rows[0];
+  await dm(U.ustaz, own2.id);
+  ok('AC-18: устаз удаляет отметку ученика', (await one(`select count(*)::int c from word_marks where id = $1`, [own2.id])).c === 0);
+  await dm(U.ustaz, u1.id);
+  ok('AC-18: устаз удаляет своё замечание', (await one(`select count(*)::int c from word_marks where id = $1`, [u1.id])).c === 0);
+
+  // ----- AC-45: удалённый из группы -----
+  await as(U.ustaz, `select remove_member($1, $2)`, [g1.id, U.st3]);
+  await expectCode('AC-45: устаз отмечает слово удалённому ученику', 'forbidden', mw(U.ustaz, U.st3, '67:5:2', 562, W, ''));
+  await expectCode('AC-45: удалённый отмечает себе', 'forbidden', mw(U.st3, U.st3, '67:5:2', 562, W, ''));
+  await as(U.st3, `select * from join_group($1)`, [g1.invite_code]);
+  ok('AC-45: вернулся — снова может отмечать', (await mw(U.st3, U.st3, '67:5:2', 562, W, '')).rows[0].user_id === U.st3);
+  const k = (await one(`select id from word_marks where user_id = $1`, [U.st3])).id;
+  await as(U.ustaz, `select remove_member($1, $2)`, [g1.id, U.st3]);
+  ok('AC-45: метки удалённого не удалены, но не видны ни ему, ни устазу',
+    (await one(`select count(*)::int c from word_marks where id = $1`, [k])).c === 1 && await vis(U.ustaz, U.st3) === 0 && await vis(U.st3, U.st3) === 0);
+  await expectCode('AC-45: устаз не ставит «Исправлено» удалённому', 'forbidden', fx(U.ustaz, k, true));
+  await as(U.st3, `select * from join_group($1)`, [g1.invite_code]);
+}
+
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
