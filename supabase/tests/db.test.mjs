@@ -1123,4 +1123,141 @@ console.log('\n===== Этап 4: заучивание — цели хифза ==
   ok('тексты уведомлений без TopTeam и WOD', (await one(`select count(*)::int c from notifications where kind in ('hifz_verdict','hifz_remark') and (text ilike '%topteam%' or text ilike '%wod%')`)).c === 0);
 }
 
+// ===== Этап 5 =====
+console.log('\n===== Этап 5: напоминания и бот =====');
+{
+  // Отдельная БД: фиксированные даты (неделя с Вс 2026-03-01, уроки по умолчанию Вс 18:00 и Чт 21:00), без влияния прошлых этапов.
+  const d5 = await freshDb();
+  await applyMigrations(d5);
+  const q = (sql, params = []) => d5.query(sql, params);
+  const row = async (sql, params = []) => (await q(sql, params)).rows[0];
+  const asRole = async (role, sql, params = []) => {
+    await d5.exec(`reset role; select set_config('request.jwt.claim.sub', '${U.st1}', false); set role ${role};`);
+    try { return await d5.query(sql, params); } finally { await d5.exec('reset role'); }
+  };
+  const names = ['own', 'ust', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 'off', 'gone'];
+  const V = Object.fromEntries(names.map((n, i) => [n, `5${String(i).padStart(7, '0')}-0000-4000-8000-000000000005`]));
+  for (const [i, n] of names.entries()) {
+    await q(`insert into auth.users values ($1)`, [V[n]]);
+    await q(`insert into profiles (id, tg_id, display_name, lang, notify) values ($1, $2, $3, $4, $5)`,
+      [V[n], 5000 + i, n, n === 's2' ? 'ky' : 'ru', n !== 'off']);
+  }
+  const gid = (await row(`insert into gyms (name, invite_code) values ('Медресе 5', 'RMD555') returning id`)).id;
+  for (const n of names) {
+    await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, $3)`,
+      [gid, V[n], n === 'own' ? 'owner' : n === 'ust' ? 'ustaz' : 'student']);
+  }
+  const W = '2026-03-01';
+  // Страница назначена всем, кроме s4; у устаза и владельца — тоже (проверка, что роль отсекает)
+  for (const n of names.filter(n => n !== 's4')) {
+    await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 64, 65, 30)`, [gid, V[n], W]);
+  }
+  let rid = 0;
+  const read = async (n, cnt, at, part = 'A') => {
+    for (let i = 0; i < cnt; i++) {
+      rid++;
+      await q(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at) values ($1, $2, $3, 'page', $4, $5, $6)`,
+        [V[n], `00000000-0000-4000-8000-${String(rid).padStart(12, '0')}`, gid, W, part, at]);
+    }
+  };
+  const goal = async (n, from, to, due, status = 'active') =>
+    (await row(`insert into hifz_goals (gym_id, user_id, surah, ayah_from, ayah_to, due_date, status, by_ustaz)
+                values ($1, $2, 67, $3, $4, $5, $6, false) returning id`, [gid, V[n], from, to, due, status])).id;
+  await read('s3', 30, '2026-03-02T04:00:00Z');                 // s3: часть A выполнена в понедельник
+  await goal('s5', 1, 10, '2026-03-05');                          // s5: фрагмент «В работе»
+  await q(`delete from gym_members where user_id = $1`, [V.gone]); // удалён из группы (AC-45)
+  const rem = async (iso) => (await row(`select hifz_reminders($1::timestamptz) n`, [iso])).n;
+  const note = async (n, kind) => (await row(`select text from notifications where user_id = $1 and kind = $2 order by id desc limit 1`, [V[n], kind]))?.text;
+  const cnt = async (kind) => (await row(`select count(*)::int c from notifications where kind = $1`, [kind])).c;
+
+  // ----- pace / норма (м5 ревью этапа 1) -----
+  const pt = async (goal, c, before, now, from, to) => (await row(`select hifz_pace_target($1, $2, $3, $4, $5, $6) n`, [goal, c, before, now, from, to])).n;
+  ok('норма как pace(): Вт, урок в Чт, 0 → 10', await pt(30, 0, 0, '2026-03-03T02:05:00Z', '2026-03-01T12:00:00Z', '2026-03-05T15:00:00Z') === 10);
+  ok('норма как pace(): после урока — остаток goal − count (а не goal − before_today)',
+    await pt(30, 25, 20, '2026-03-05T16:00:00Z', '2026-03-01T12:00:00Z', '2026-03-05T15:00:00Z') === 5);
+  ok('норма как pace(): в день урока до урока — остаток goal − before_today',
+    await pt(30, 25, 20, '2026-03-05T10:00:00Z', '2026-03-01T12:00:00Z', '2026-03-05T15:00:00Z') === 10);
+
+  // ----- AC-39: утро -----
+  ok('AC-39: 07:55 по Бишкеку — ничего', await rem('2026-03-03T01:55:00Z') === 0);
+  const m1 = await rem('2026-03-03T02:05:00Z');
+  ok(`AC-39: 08:05 — утренние: s1, s2, s5, s6, s7 (${m1})`, m1 === 5 && await cnt('hifz_morning') === 5);
+  ok('AC-39: «Сегодня: стр. 64 — 10 раз. До урока 3 дн., прочитано 0/30»',
+    await note('s1', 'hifz_morning') === '☀️ Сегодня: стр. 64 — 10 раз. До урока 3 дн., прочитано 0/30');
+  ok('AC-39: фрагмент «В работе» — строка «Заучивание: Аль-Мульк 1–10»',
+    (await note('s5', 'hifz_morning')).endsWith('\nЗаучивание: Аль-Мульк 1–10'));
+  ok('AC-37: ученик с ky получает текст на кыргызском', (await note('s2', 'hifz_morning')).startsWith('☀️ Бүгүн: 64-бет — 10 жолу'));
+  ok('AC-39: часть выполнена — сообщения нет', await note('s3', 'hifz_morning') === undefined);
+  ok('AC-39: страница не назначена — сообщения нет', await note('s4', 'hifz_morning') === undefined);
+  ok('AC-41: notify = false — ничего', await note('off', 'hifz_morning') === undefined);
+  ok('AC-41: устаз и владелец не получают', await note('ust', 'hifz_morning') === undefined && await note('own', 'hifz_morning') === undefined);
+  ok('AC-45: удалённый из группы не получает', await note('gone', 'hifz_morning') === undefined);
+  ok('AC-41: повторный запуск в тот же день — 0 новых', await rem('2026-03-03T02:10:00Z') === 0 && await rem('2026-03-03T09:00:00Z') === 0);
+  await expectErr('AC-41: повтор в обход функции упирается в уникальный индекс',
+    q(`insert into notifications (user_id, kind, text, ref) values ($1, 'hifz_morning', 'x', '2026-03-03')`, [V.s1]));
+  // Время утреннего напоминания — из настроек группы
+  await q(`update gyms set morning_at = '09:00' where id = $1`, [gid]);
+  ok('AC-39: «Утреннее напоминание» 09:00 — в 08:30 ничего', await rem('2026-03-04T02:30:00Z') === 0);
+  ok('AC-39: …в 09:05 — утренние следующего дня', await rem('2026-03-04T03:05:00Z') === 5);
+  ok('AC-39: в среду норма 30/2 = 15', (await note('s1', 'hifz_morning')).includes('стр. 64 — 15 раз. До урока 2 дн.'));
+  await q(`update gyms set morning_at = '08:00' where id = $1`, [gid]);
+
+  // ----- AC-39a: вечер (среда, 20:05) -----
+  await read('s1', 3, '2026-03-04T04:00:00Z');   // s1: 3 из 15
+  await read('s6', 15, '2026-03-04T05:00:00Z');  // s6: норма дня выполнена
+  const e1 = await rem('2026-03-04T14:05:00Z');
+  ok('AC-39a: «Сегодня прочитано 3 из 15. Стр. 64, осталось 27 до урока»',
+    await note('s1', 'hifz_evening') === '📖 Сегодня прочитано 3 из 15. Стр. 64, осталось 27 до урока');
+  ok('AC-39a: норма выполнена — сообщения нет', await note('s6', 'hifz_evening') === undefined);
+  ok('AC-39a: часть выполнена — нет', await note('s3', 'hifz_evening') === undefined);
+  ok(`AC-39a: вечерние — s1, s2, s5, s7 (${e1})`, e1 === 4);
+  ok('AC-41: вечер повторно — 0', await rem('2026-03-04T14:30:00Z') === 0);
+  ok('AC-39a: Пн 22:05 — ни утреннего, ни вечернего (окна закрыты)', await rem('2026-03-02T16:05:00Z') === 0);
+  ok('AC-39a: Пн 19:55 — вечернего ещё нет', (await rem('2026-03-02T13:55:00Z'), await row(`select count(*)::int c from notifications where kind = 'hifz_evening' and ref = '2026-03-02'`)).c === 0);
+
+  // ----- AC-40: за 2 ч до урока (Чт 19:05, урок 21:00) -----
+  await read('s7', 30, '2026-03-02T04:00:00Z');
+  await goal('s7', 11, 20, '2026-03-05', 'ready');   // «Готов к сдаче» — не повод
+  await read('s6', 15, '2026-03-04T06:00:00Z');      // s6: 30/30
+  await goal('s6', 21, 30, '2026-03-05');            // …но фрагмент «В работе» на этот урок
+  await goal('s6', 1, 5, '2026-03-12');              // фрагмент на другой урок — не в напоминании
+  ok('AC-40: 18:55 — сообщений о уроке нет', (await rem('2026-03-05T12:55:00Z'), await cnt('hifz_lesson')) === 0);
+  await rem('2026-03-05T13:05:00Z');
+  ok('AC-40: «⏰ До урока 2 ч. Стр. 64: 3/30»', await note('s1', 'hifz_lesson') === '⏰ До урока 2 ч. Стр. 64: 3/30');
+  ok('AC-40: s5 — страница и «Заучивание» на этот урок', await note('s5', 'hifz_lesson') === '⏰ До урока 2 ч. Стр. 64: 0/30\nЗаучивание: Аль-Мульк 1–10');
+  ok('AC-40: цель набрана, но есть фрагмент «В работе» к уроку — только строка заучивания',
+    await note('s6', 'hifz_lesson') === '⏰ До урока 2 ч.\nЗаучивание: Аль-Мульк 21–30');
+  ok('AC-40: цель набрана и фрагмент только «Готов к сдаче» — нет', await note('s7', 'hifz_lesson') === undefined);
+  ok('AC-40: цель набрана, фрагментов нет — нет', await note('s3', 'hifz_lesson') === undefined);
+  ok('AC-40: ky — «Сабакка 2 саат калды»', (await note('s2', 'hifz_lesson')).startsWith('⏰ Сабакка 2 саат калды. 64-бет: 0/30'));
+  ok('AC-40: ref = неделя:часть', (await row(`select ref from notifications where user_id = $1 and kind = 'hifz_lesson'`, [V.s1])).ref === `${W}:A`);
+  ok('AC-41: урок — 1 раз', await cnt('hifz_lesson') === 4 && (await rem('2026-03-05T14:00:00Z'), await cnt('hifz_lesson')) === 4);
+  ok('AC-41: устаз, владелец, notify = false, удалённый — ни одного напоминания',
+    (await row(`select count(*)::int c from notifications where user_id = any($1::uuid[])`, [[V.ust, V.own, V.off, V.gone]])).c === 0);
+  ok('AC-41: тексты без TopTeam, WOD и «зал»',
+    (await row(`select count(*)::int c from notifications where text ilike '%topteam%' or text ilike '%wod%' or text ilike '%зал%'`)).c === 0);
+  ok('перед уроком в Чт после 21:00 — уже часть B, по A ничего', (await rem('2026-03-05T15:30:00Z'), await cnt('hifz_lesson')) === 4);
+
+  // ----- Права -----
+  await expectDenied('hifz_reminders недоступна ученику', asRole('authenticated', `select hifz_reminders()`));
+  await expectDenied('hifz_reminders недоступна анониму', asRole('anon', `select hifz_reminders()`));
+  await expectDenied('hifz_pace_target недоступна ученику', asRole('authenticated', `select hifz_pace_target(1, 0, 0, now(), now(), now())`));
+  await expectDenied('claim_notifications недоступна ученику', asRole('authenticated', `select * from claim_notifications(5)`));
+  await expectDenied('claim_notifications недоступна анониму', asRole('anon', `select * from claim_notifications(5)`));
+
+  // ----- claim_notifications: язык, /stop между постановкой и отправкой, старые напоминания -----
+  await q(`update notifications set sent_at = now()`);
+  await q(`insert into notifications (user_id, kind, text, ref) values ($1, 'hifz_remark', 'r1', 'x1'), ($2, 'hifz_verdict', 'v2', 'x2'),
+           ($3, 'hifz_remark', 'r3', 'x3')`, [V.s1, V.s2, V.s3]);
+  await q(`insert into notifications (user_id, kind, text, ref, created_at) values ($1, 'hifz_morning', 'old', '2026-01-01', now() - interval '3 hours')`, [V.s1]);
+  await q(`update profiles set notify = false where id = $1`, [V.s3]);
+  const claimed = (await asRole('service_role', `select * from claim_notifications(10)`)).rows;
+  ok('claim_notifications: возвращает lang', claimed.length === 2 && claimed.find(c => c.text === 'v2')?.lang === 'ky'
+    && claimed.find(c => c.text === 'r1')?.lang === 'ru' && Number(claimed.find(c => c.text === 'r1')?.tg_id) === 5002);
+  ok('AC-41: после /stop не отправляется (notify_off)', (await row(`select sent_at is not null s, error from notifications where text = 'r3'`)).error === 'notify_off');
+  ok('напоминание старше 2 ч не отправляется', (await row(`select sent_at from notifications where text = 'old'`)).sent_at === null);
+  ok('claim_notifications: повторно — пусто', (await asRole('service_role', `select * from claim_notifications(10)`)).rows.length === 0);
+  await d5.close();
+}
+
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
