@@ -3,7 +3,7 @@
   "title": "Kazyk · Хифз — трекер чтения и заучивания Корана (переделка TopTeam)",
   "branch": "feature/hifz",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/13",
-  "next": "verifier",
+  "next": "docs",
   "waiting_for": null,
   "review_iteration": 1,
   "build_stage": 6,
@@ -189,6 +189,11 @@
       "at": "2026-12-17T12:30+06:00",
       "result": "новый стенд e2e без Docker: PGlite со всеми миграциями (1…22) + подмена Supabase через context.route, vite build + preview, фейковая сессия; старые CrossFit-тесты и Docker-стенд удалены. 94 теста (outsider 16, owner 9, student 41, ustaz 28) в Pixel 7 / 390px: 93 passed, 1 failed — баг 1: приглашение /join/<КОД> во вторую группу молча уводит на «Чтение» без текста «Вы уже состоите в группе «…»» (AC-5; RPC already_in_group верный). Не покрыто e2e: AC-27 (зависит от дня/часа), AC-39/39a/40/41 (pg_cron и бот — тесты БД). Отчёт e2e/reports/hifz.md",
       "next": "verifier (режим qa)"
+    },
+    {
+      "at": "2026-12-17T06:37:03.366Z",
+      "agent": "main",
+      "note": "Выкат: PR #3 смержен (f484837), Deploy supabase и Deploy web зелёные, миграции 1–22 в проде, cron hifz-reminders работает. Дамп ~/Backups/topteam-2026-12-17. wipe-legacy выполнен (12 пользователей, 1 зал удалены), владелец tg 603641826 записан в app_owners, бот перерегистрирован (setup=1). Сайт отдаёт «Kazyk · Хифз»."
     }
   ],
   "build_stage_status": {
