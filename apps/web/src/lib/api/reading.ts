@@ -119,8 +119,9 @@ export function useQueueRunner(uid: string | undefined, enabled: boolean) {
         toast(errorText({ message: status }, t));
       },
       onFlushed: () => {
-        // Фрагменты заучивания (этап 4) — те же нажатия, счётчики в student_goals / goal_detail
-        for (const k of [WEEK_KEY, STATS_KEY, 'student_goals', 'goal_detail']) void qc.invalidateQueries({ queryKey: [k] });
+        // Фрагменты заучивания (этап 4) — те же нажатия, счётчики в student_goals / goal_detail;
+        // group_progress — своя строка в «Прогрессе группы» после отправки нажатий (GP-16)
+        for (const k of [WEEK_KEY, STATS_KEY, 'student_goals', 'goal_detail', 'group_progress']) void qc.invalidateQueries({ queryKey: [k] });
       },
     });
     const flush = () => void q.flush();
