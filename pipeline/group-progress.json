@@ -1,0 +1,33 @@
+{
+  "feature": "group-progress",
+  "title": "Прогресс группы: кто сколько прочитал (за часть и за день, итог к уроку)",
+  "branch": "feature/group-progress",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/17",
+  "next": "architect",
+  "waiting_for": "spec_approval",
+  "review_iteration": 0,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/group-progress.md",
+    "plan": null,
+    "review": null,
+    "e2e": [],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": null
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-12-17T+06:00",
+      "result": "спека-черновик specs/group-progress.md: новый экран /progress для ученика/устаза/владельца — в строке ученика сразу за часть n/цель и за день x/норма ✓; лента дней части, «Итог к уроку» (как CR-14), части на 4 недели назад, в день урока после начала по умолчанию итог сданной части; вход — карточка на «Неделе» и кнопка на «Ученики»; ученик только смотрит (без страниц других, tg, ошибок, заучивания, карточек); security-definer RPC, RLS не ослабляется; GP-1…GP-25; 4 открытых вопроса",
+      "next": "architect"
+    }
+  ]
+}
