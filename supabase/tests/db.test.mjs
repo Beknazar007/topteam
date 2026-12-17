@@ -1272,7 +1272,7 @@ console.log('\n===== Этап 6: импорт старого приложени�
     await d6.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid ?? ''}', false); set role ${uid ? 'authenticated' : 'anon'};`);
     try { return await d6.query(sql, params); } finally { await d6.exec('reset role'); }
   };
-  const names = ['own', 'ust', 'st', 'st2', 'out', 'own2', 'gone', 'ev1', 'ev2', 'ev3', 'ev4'];
+  const names = ['own', 'ust', 'st', 'st2', 'out', 'own2', 'gone', 'ev1', 'ev2', 'ev3', 'ev4', 'st3'];
   const V = Object.fromEntries(names.map((n, i) => [n, `6${String(i).padStart(7, '0')}-0000-4000-8000-000000000006`]));
   for (const [i, n] of names.entries()) {
     await q(`insert into auth.users values ($1)`, [V[n]]);
@@ -1281,7 +1281,7 @@ console.log('\n===== Этап 6: импорт старого приложени�
   const gid = (await row(`insert into gyms (name, invite_code) values ('Медресе 6', 'RMD666') returning id`)).id;
   const gid2 = (await row(`insert into gyms (name, invite_code) values ('Группа 6б', 'RMD667') returning id`)).id;
   for (const [n, role, g] of [['own', 'owner', gid], ['ust', 'ustaz', gid], ['st', 'student', gid], ['st2', 'student', gid],
-    ['own2', 'owner', gid2], ['ev1', 'student', gid], ['ev2', 'student', gid2], ['ev3', 'student', gid2], ['ev4', 'student', gid]]) {
+    ['own2', 'owner', gid2], ['ev1', 'student', gid], ['ev2', 'student', gid2], ['ev3', 'student', gid2], ['ev4', 'student', gid], ['st3', 'student', gid]]) {
     await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, $3)`, [g, V[n], role]);
   }
 
@@ -1369,6 +1369,16 @@ console.log('\n===== Этап 6: импорт старого приложени�
   ok('№1: итоги видят импортированную неделю как историю', (await asU(V.st2, `select student_stats() r`)).rows[0].r.past_weeks.length === 1);
   await asU(V.ust, `select * from assign_page($1, $2, 300)`, [gid, V.st2]);
   ok('№1: после назначения устазом — его страница', (await asU(V.st2, `select student_week() r`)).rows[0].r.page_a === 300);
+
+  // ----- Ревью 6, м9: недели из файла — только раньше первой недели устаза -----
+  await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps, auto, set_by) values ($1, $2, $3, 50, 51, 30, false, $4)`,
+    [gid, V.st3, addD(cur, -14), V.ust]);   // устаз назначил 50/51 две недели назад; дальше — его цепочка
+  const r9 = await imp(V.st3, { events: [], marks: {}, pw: { [addD(cur, -7)]: { a: 500, b: 501 }, [addD(cur, -21)]: { a: 10, b: 11 } } });
+  ok(`м9: импортирована только неделя раньше устаза ${JSON.stringify(r9)}`, r9.weeks === 1
+    && (await row(`select count(*)::int c from week_pages where user_id = $1 and week_start = $2`, [V.st3, addD(cur, -21)])).c === 1);
+  const w9 = await row(`select page_a, imported from week_pages where user_id = $1 and week_start = $2`, [V.st3, addD(cur, -7)]);
+  ok('м9: неделя cur−7 (500/501) из файла не импортирована', !w9 || (w9.page_a !== 500 && w9.imported === false));
+  ok('м9: текущая неделя — продолжение цепочки устаза (50 + 4 = 54)', (await asU(V.st3, `select student_week() r`)).rows[0].r.page_a === 54);
 
   // ----- Права: только ученик и только себе -----
   for (const n of ['ust', 'own', 'out', 'own2']) await expectCode(`AC-42–44: import_legacy от ${n}`, 'forbidden', imp(V[n], file));
