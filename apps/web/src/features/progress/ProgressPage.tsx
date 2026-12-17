@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
@@ -14,7 +14,8 @@ import { ProgressRow } from './ProgressRow';
 type Sel = { week: string; part: 'A' | 'B' } | null;
 
 /**
- * «Прогресс группы» (/progress, GP-3): переключатель части, лента дней с «Итог к уроку», строка итога и список.
+ * «Прогресс группы» (/progress, GP-3): переключатель части, лента дней с «Итог части», строка итога и список.
+ * Это вкладка нижнего меню (вместо «Мусхафа»), поэтому кнопки «Назад» нет.
  * Один экран для ученика, устаза и владельца. Ученик только смотрит: строки не нажимаются, кнопок устаза нет (GP-18).
  */
 export function ProgressPage() {
@@ -39,6 +40,19 @@ export function ProgressPage() {
   const failed = q.isError || q.fetchStatus === 'paused';
   const stale = Boolean(p && failed);
 
+  // Выбранный чип (на уроке — «Итог части», он последний) прокручивается в видимую часть ленты: иначе на 390px
+  // активный вид оказывается за краем экрана. Только по горизонтали ленты — страница не прыгает.
+  const chipsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = chipsRef.current;
+    const el = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!box || !el) return;
+    const left = el.offsetLeft - box.offsetLeft;
+    if (left < box.scrollLeft || left + el.offsetWidth > box.scrollLeft + box.clientWidth) {
+      box.scrollLeft = Math.max(0, left + el.offsetWidth - box.clientWidth + 8);
+    }
+  }, [view, p?.week_start, p?.part]);
+
   const goPart = (s: Sel) => {
     setSel(s);
     setPicked(null); // новая часть открывается на своём последнем дне или на итоге (GP-14)
@@ -51,14 +65,6 @@ export function ProgressPage() {
           <h1 className="text-[28px] font-black leading-tight tracking-tight">{t.progress.title}</h1>
           <div className="text-sm text-muted">{t.progress.subtitle}</div>
         </div>
-        <button
-          type="button"
-          onClick={() => nav(staff ? '/students' : '/week')}
-          className="h-11 rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold"
-          data-testid="progress-back"
-        >
-          {t.progress.back}
-        </button>
       </div>
 
       {!p ? (
@@ -101,7 +107,7 @@ export function ProgressPage() {
           </div>
 
           {/* Лента дней прокручивается сама; страница по горизонтали — нет (GP-3) */}
-          <div className="-mx-1 mb-2 overflow-x-auto px-1 pb-1" data-testid="day-chips">
+          <div ref={chipsRef} className="-mx-1 mb-2 overflow-x-auto px-1 pb-1" data-testid="day-chips">
             <div className="flex w-max gap-2">
               {p.days.map((d) => (
                 <button

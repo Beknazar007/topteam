@@ -2300,16 +2300,26 @@ console.log('\n===== Этап 9: прогресс группы (group-progress) 
   ok(`GP-11: прошлая часть B — 4 дня (${rPastB.days})`, rPastB.days.join() === '2026-03-05,2026-03-06,2026-03-07,2026-03-08');
   ok('прошлая часть: день урока — норма считается внутри части', dayOf(byName(rPastA, 's1'), '2026-03-05').norm === 13);
 
-  // ----- GP-12: итог к уроку = урочное сообщение бота (hifz_chat_roster на t_cut = начало урока) -----
+  // ----- GP-12: итог части = все неотменённые прочтения части на момент запроса (как student_week; поправка 2026-12-17) -----
   const before = await gp('2026-03-05T14:59:00Z', W, 'A');
   ok('GP-13: Чт 20:59 — итога ещё нет', before.lesson_done === false && before.students.every((s) => s.lesson === null));
   const roster = (await q(`select name, reps, cnt from hifz_chat_roster($1, $2, 'A', hifz_part_end($1, $2, 'A'), null)`, [gid, W])).rows;
   ok(`GP-12: состав итога = ростер бота (${roster.map((x) => x.name)})`, rL.students.map((s) => s.name).join() === roster.map((x) => x.name).join());
-  ok('GP-12: итог каждого = cnt ростера на начало урока, reached = cnt ≥ цель',
-    roster.every((x) => { const s = byName(rL, x.name); return s.lesson.read === x.cnt && s.lesson.reached === (x.cnt >= x.reps) && s.reps === x.reps; }));
+  // Формула student_week (parts.X.count): undone_at is null — здесь на момент p_now; плюс офлайн-нажатия, пришедшие позже, не видны
+  const swCount = async (n, at) => (await row(`select count(*)::int c from readings where user_id = $1 and gym_id = $2 and kind = 'page'
+      and week_start = $3 and part = 'A' and (undone_at is null or undone_at > $4) and created_at <= $4`, [V[n], gid, W, at])).c;
+  const lessonOk = [];
+  for (const s of rL.students) lessonOk.push(s.lesson.read === await swCount(s.name, '2026-03-05T15:30:00Z') && s.lesson.reached === (s.lesson.read >= s.reps));
+  ok('GP-12: итог каждого = все прочтения части на момент запроса (формула student_week), reached = итог ≥ цель', lessonOk.every(Boolean));
+  ok('GP-12: итог части = «за часть» в строке', rL.students.every((s) => s.lesson.read === s.total));
   const s4L = byName(rL, 's4');
-  ok(`GP-12: после начала урока не входят, отменённые после — входят (s4 ${JSON.stringify(s4L.lesson)}, живой ${s4L.total})`,
-    s4L.lesson.read === 28 && s4L.lesson.reached === false && s4L.total === 32);
+  ok(`GP-12: дочитанные на уроке входят, отменённые до запроса — нет (s4 ${JSON.stringify(s4L.lesson)}, живой ${s4L.total})`,
+    s4L.lesson.read === 32 && s4L.lesson.reached === true && s4L.total === 32);
+  const s4Early = byName(await gp('2026-03-05T15:05:00Z', W, 'A'), 's4');
+  ok(`GP-12: в 21:05 — 28 (отменённые в 21:10 ещё считаются, дочитанные в 21:20 — ещё нет) (${JSON.stringify(s4Early.lesson)})`,
+    s4Early.lesson.read === 28 && s4Early.lesson.reached === false);
+  const rotL = roster.find((x) => x.name === 's4');
+  ok(`урочное сообщение бота по-прежнему снимок на начало урока (s4 ${rotL.cnt})`, rotL.cnt === 28);
   ok('GP-12: s1 17/30 не дошёл, sp 20/20 дошёл', byName(rL, 's1').lesson.read === 17 && !byName(rL, 's1').lesson.reached && byName(rL, 'sp').lesson.reached);
 
   // ----- GP-9: часть по умолчанию -----
@@ -2416,6 +2426,19 @@ console.log('\n===== Этап 9: прогресс группы (group-progress) 
       s && s.total === p.count && s.reps === sw.reps && today.read === p.today && today.norm === norm && today.total === p.count
       && today.date === pr8.today && pr8.from === p.from && pr8.to === p.to);
   }
+  // GP-12 на реальном now(): итог части A = «Чтение» parts.A.count (включая прочитанное после начала урока)
+  const t8 = await row(`select hifz_part_end($1, $2::date, 'A') e, now() >= hifz_part_end($1, $2::date, 'A') done`, [g8, cur.w]);
+  for (let i = 0; i < 2; i++) {
+    rid8++;
+    await q(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at) values ($1, $2, $3, 'page', $4, 'A', now())`,
+      [V8.b8, `00000000-0000-4000-9800-${String(rid8).padStart(12, '0')}`, g8, cur.w]);
+  }
+  const prA = (await pub(V8.b8, g8, cur.w, 'A')).rows[0].r;
+  const swB = (await asU(V8.b8, `select student_week() r`)).rows[0].r;
+  ok(`GP-12: на now() итог части A совпадает со student_week (часть ${t8.done ? 'сдана' : 'идёт'})`,
+    t8.done ? byName(prA, 'b8').lesson.read === swB.parts.A.count && byName(prA, 'b8').lesson.reached === (swB.parts.A.count >= swB.reps)
+      && prA.students.every((s) => s.lesson !== null)
+      : prA.lesson_done === false && prA.students.every((s) => s.lesson === null) && byName(prA, 'b8').total === swB.parts.A.count);
   ok('GP-8: личная страница у c8, цель 20 у b8 — в списке без страниц', byName(pr8, 'b8').reps === 20 && !JSON.stringify(pr8).includes('300'));
 
   // ----- GP-19: RLS и RPC устаза не изменились -----

@@ -25,7 +25,6 @@ test.describe(`group-progress · ${ROLE}`, () => {
     const y = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
     const order = [await y('part-switch'), await y('day-chips'), await y('progress-summary'), await y('progress-list')];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(await y('progress-back')).toBeLessThan(order[0]);
     // Стрелки и чипы — не меньше 44×44
     for (const el of [page.getByTestId('part-prev'), page.getByTestId('part-next'), page.getByTestId('lesson-chip'), page.getByTestId('day-chip').first()]) {
       const b = (await el.boundingBox())!;
@@ -33,19 +32,61 @@ test.describe(`group-progress · ${ROLE}`, () => {
       expect(b.width).toBeGreaterThanOrEqual(44);
     }
     await expectNoHScroll(page);
-    await page.getByTestId('progress-back').click();
-    await expect(page).toHaveURL(/\/week$/);
+    // Это вкладка меню: «Назад» нет, активна вкладка «Прогресс»
+    await expect(page.getByTestId('progress-back')).toHaveCount(0);
+    await expect(page.getByRole('navigation').last().getByRole('link', { name: /Прогресс/ })).toHaveClass(/text-gold/);
+  });
+
+  test('вкладка «Прогресс» вместо «Мусхафа»: с «Чтения» одним нажатием → /progress; мусхаф — в «Ещё»', async ({ page }) => {
+    await loginAs(page, ROLE, '/');
+    const nav = page.getByRole('navigation').last();
+    for (const tab of ['Чтение', 'Заучивание', 'Прогресс', 'Ошибки', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    await expect(nav.getByRole('link', { name: /Мусхаф/ })).toHaveCount(0);
+    await expectNoHScroll(page);
+    await nav.getByRole('link', { name: /Прогресс/ }).click();
+    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page.getByRole('heading', { name: 'Прогресс группы' })).toBeVisible();
+    await expect(page.getByTestId('progress-row')).toHaveCount(2);
+    // Ученик только смотрит: строки не ссылки
+    await expect(page.getByTestId('progress-list').getByRole('link')).toHaveCount(0);
+    await nav.getByRole('link', { name: /Ещё/ }).click();
+    await page.getByTestId('more-mushaf').click();
+    await expect(page).toHaveURL(/\/mushaf/);
+  });
+
+  test('GP-12 (поправка 2026-12-17): дочитанное на уроке входит в «Итог части» — как в карточке ученика', async ({ page, backend, seed }) => {
+    const prevSel = await seedPrevPart(backend, seed.g1);
+    // Нурлан (5/30) дочитывает 25 раз уже после начала урока сдачи
+    await backend.sql(
+      `insert into readings (user_id, id, gym_id, kind, week_start, part, read_at, created_at)
+       select $1, gen_random_uuid(), $2, 'page', $3, $4, t, t from generate_series(1, 25) i,
+         lateral (select greatest(hifz_part_end($2, $3::date, $4), now() - interval '5 seconds') t) x`,
+      [PEOPLE.nopage.id, seed.g1, prevSel.week, prevSel.part],
+    );
+    await loginAs(page, ROLE, '/progress');
+    const prev = await openPrev(page, backend, ROLE, seed.g1);
+    const np = prev.students.find((s) => s.name === NP)!;
+    expect(np.lesson).toEqual({ read: 30, reached: true });
+    expect(np.total).toBe(30);
+    await expect(page.getByTestId('lesson-chip')).toHaveText('Итог части');
+    await expect(page.getByTestId('lesson-chip')).toHaveAttribute('aria-pressed', 'true');
+    // Выбранный чип виден на 390px (лента прокручена к нему), страница без горизонтального скролла
+    await expect(page.getByTestId('lesson-chip')).toBeInViewport({ ratio: 0.9 });
+    await expectNoHScroll(page);
+    await expect(rowOf(page, NP).getByTestId('part-count')).toHaveText('30/30');
+    await expect(rowOf(page, NP).getByTestId('lesson-mark')).toHaveText('✓ Дошёл');
+    await expect(page.getByTestId('progress-summary')).toHaveText('Дошли до цели: 2 из 2');
   });
 
   test('GP-4, GP-5, GP-6, GP-11, GP-13: текущая часть — «Сегодня», обе цифры, «Вы», сортировка, нет будущих дней, итог неактивен', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/progress');
     const cur = await openCurrent(page, backend, ROLE, seed.g1);
-    // Чипы — дни части до сегодня (будущих нет), последний — «Сегодня», затем «Итог к уроку»
+    // Чипы — дни части до сегодня (будущих нет), последний — «Сегодня», затем «Итог части»
     await expect(page.getByTestId('day-chip')).toHaveCount(cur.days.length);
     await expect(page.getByTestId('day-chip').last()).toHaveText('Сегодня');
     await expect(page.getByTestId('day-chip').last()).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('lesson-chip')).toHaveText('Итог к уроку');
-    await expect(page.getByTestId('lesson-soon')).toHaveText(/^Урок (Вс 18:00|Чт 21:00) — итог появится в начале урока$/);
+    await expect(page.getByTestId('lesson-chip')).toHaveText('Итог части');
+    await expect(page.getByTestId('lesson-soon')).toHaveText(/^Урок (Вс 18:00|Чт 21:00) — итог части откроется с начала урока$/);
     await expect(page.getByTestId('part-next')).toBeDisabled();
     await expect(page.getByTestId('part-label')).toHaveText(new RegExp(`^Часть ${cur.part} · \\d\\d\\.\\d\\d–\\d\\d\\.\\d\\d$`));
     // Строки: Бакыт (3 прочтения) выше Нурлана (0) — GP-6; «Вы» и выделение только у себя — GP-5
@@ -73,11 +114,11 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expectNoHScroll(page);
   });
 
-  test('GP-9, GP-10, GP-12, GP-14: прошлая часть — итог к уроку, чипы дней меняют обе цифры', async ({ page, backend, seed }) => {
+  test('GP-9, GP-10, GP-12, GP-14: прошлая часть — итог части, чипы дней меняют обе цифры', async ({ page, backend, seed }) => {
     await seedPrevPart(backend, seed.g1);
     await loginAs(page, ROLE, '/progress');
     const prev = await openPrev(page, backend, ROLE, seed.g1);
-    // Прошедшая часть открывается на «Итог к уроку» (GP-14), колонки дня нет (GP-12)
+    // Прошедшая часть открывается на «Итог части» (GP-14), колонки дня нет (GP-12)
     await expect(page.getByTestId('lesson-chip')).toBeEnabled();
     await expect(page.getByTestId('lesson-chip')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('lesson-soon')).toHaveCount(0);
@@ -216,7 +257,7 @@ test.describe(`group-progress · ${ROLE} · Ночь, ky`, () => {
     await expect(page.getByTestId('progress-card')).toContainText('Ким канча окуду');
     await page.getByTestId('progress-card').click();
     await expect(page.getByRole('heading', { name: 'Топтун прогресси' })).toBeVisible();
-    await expect(page.getByTestId('lesson-chip')).toHaveText('Сабакка карата жыйынтык');
+    await expect(page.getByTestId('lesson-chip')).toHaveText('Бөлүктүн жыйынтыгы');
     await expect(page.getByTestId('progress-summary')).toHaveText(/^(Норманы аткарышты|Максатка жетишти): 2 ичинен \d$/);
     await expect(page.getByText('Прогресс группы')).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');

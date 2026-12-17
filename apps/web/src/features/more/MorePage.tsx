@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Segmented } from '../../components/ui/Segmented';
 import { Switch } from '../../components/ui/Switch';
+import { MushafIcon } from '../../components/ui/icons';
 import { ViewSheet } from '../../components/mushaf/ViewSheet';
 import { useT } from '../../lib/i18n';
 import { useMe } from '../../lib/me';
@@ -22,7 +24,7 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /**
- * «Ещё» (AC-36). Имя с кнопкой «Изменить» (edit-name, все роли), «Как пользоваться», «Язык», «Тема», «Вид и размер шрифта», «Выйти»; у ученика ещё «Напоминания» (бот),
+ * «Ещё» (AC-36). Имя с кнопкой «Изменить» (edit-name, все роли), «Как пользоваться», «Мусхаф», «Язык», «Тема», «Вид и размер шрифта», «Выйти»; у ученика ещё «Напоминания» (бот),
  * «Не гасить экран», «Вибрация», «Звук нажатия» и «Загрузить данные из старого приложения».
  * Напоминания AC-39–40 получают только ученики, поэтому переключатель — только у ученика (план, этап 5).
  */
@@ -52,6 +54,20 @@ export function MorePage() {
         </span>
         <span aria-hidden className="text-xl text-dim">›</span>
       </button>
+
+      {/* Мусхаф ушёл из нижнего меню (там теперь «Прогресс») — вход сюда, плюс чип страницы на «Чтении» */}
+      <Link
+        to="/mushaf"
+        className="mt-2 flex min-h-[60px] w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-2 text-left"
+        data-testid="more-mushaf"
+      >
+        <MushafIcon />
+        <span className="min-w-0 flex-1">
+          <b className="block font-semibold">{t.tabs.mushaf}</b>
+          <small className="text-xs text-muted">{t.more.mushafHint}</small>
+        </span>
+        <span aria-hidden className="text-xl text-dim">›</span>
+      </Link>
 
       <h2 className="h-section">{t.more.language}</h2>
       <LanguagePicker profile={profile} />
