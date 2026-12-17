@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
+import { PageChip } from '../../components/mushaf/PageChip';
 import { useWordSheet } from '../../components/mushaf/use-word-sheet';
 import { PlusButton } from '../../components/ui/PlusButton';
 import { Spinner } from '../../components/ui/Spinner';
@@ -33,7 +34,7 @@ const UndoIcon = () => (
 
 /**
  * Экран фрагмента (/hifz/:id, AC-53, AC-55, AC-59): шапка «<сура> · аяты с–по», срок, статус; листы с этими аятами —
- * слова фрагмента подсвечены, остальное приглушено; стрелки «Стр. p (1/2)».
+ * как обычный мусхаф, без выделения фрагмента (изменено 2026-12-17), диапазон — строкой под листом; стрелки «Стр. p (1/2)».
  * Ученик: +1 и отмена (офлайн-очередь), кольцо — если задано «Повторений», «Замечание устаза», «Готов к сдаче» / «Ещё не готов»,
  * «Изменить» для своего несданного. Устаз: «Сдал» / «Не сдал», «Замечание к заучиванию», замечания на словах фрагмента.
  */
@@ -224,14 +225,14 @@ export function GoalPage() {
 
       <div className={!staff && mine ? 'pb-[150px]' : 'pb-6'}>
         {mushaf && page ? (
-          <MushafSheet
-            mushaf={mushaf}
-            page={page}
-            juzLabel={t.mushaf.juz}
-            marks={words.marks}
-            onWordTap={words.onWordTap}
-            range={{ s: g.surah, from: g.ayah_from, to: g.ayah_to }}
-          />
+          <>
+            <PageChip mushaf={mushaf} page={page} />
+            <MushafSheet mushaf={mushaf} page={page} marks={words.marks} onWordTap={words.onWordTap} />
+            {/* Диапазон фрагмента — одной строкой вне листа: на листе аяты не выделяются (AC-53) */}
+            <p className="num mt-2 text-center text-[13px] font-semibold text-muted" data-testid="goal-range">
+              {g.surah_name} · {fmt(t.hifz.ayahs, { a: g.ayah_from, b: g.ayah_to })}
+            </p>
+          </>
         ) : (
           <MushafStatus error={mErr} retry={retry} />
         )}

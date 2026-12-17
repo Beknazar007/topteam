@@ -64,15 +64,15 @@ describe.each(Object.entries(THEMES))('тема %s', (_name, t) => {
     expect(contrast(t['sheet-accent'], t.sheet)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('AC-65: ошибка, «исправлено» и подсветка фрагмента — заметны (≥ 3), арабский на них ≥ 7', () => {
+  it('AC-65: ошибка, «исправлено» и подсветка слова — заметны (≥ 3), арабский на них ≥ 7', () => {
     // .mp .wd.mk: фон err 24 % поверх листа, рамка полного цвета --err; «исправлено» — ok 20 % и рамка --ok
     expect(contrast(t.ink, mix(t.err, t.sheet, 0.24)), 'арабский на ошибке').toBeGreaterThanOrEqual(7);
     expect(contrast(t.ink, mix(t.ok, t.sheet, 0.2)), 'арабский на «исправлено»').toBeGreaterThanOrEqual(7);
     expect(contrast(t.err, t.sheet), 'рамка ошибки к листу').toBeGreaterThanOrEqual(3);
     expect(contrast(t.ok, t.sheet), 'рамка «исправлено» к листу').toBeGreaterThanOrEqual(3);
-    // Подсветка фрагмента (AC-53): по спеке — отличается от текста или фона ≥ 3; арабский на ней ≥ 7.
-    // От светлого листа «Бумаги» на 3:1 при тексте ≥ 7:1 отличиться нельзя (оба условия вместе невыполнимы),
-    // поэтому отличие — от текста, а остальные слова фрагмента приглушены (opacity) — см. отчёт этапа 6.
+    // Подсветка --hl — слово, открытое из «Ошибок» (.wd.hl). Фрагмент заучивания на листе больше не выделяется
+    // (AC-53/AC-65, изменено 2026-12-17). От светлого листа «Бумаги» на 3:1 при тексте ≥ 7:1 отличиться нельзя
+    // (оба условия вместе невыполнимы), поэтому отличие — от текста.
     expect(contrast(t.ink, t.hl), 'арабский на подсветке').toBeGreaterThanOrEqual(7);
     expect(Math.max(contrast(t.hl, t.ink), contrast(t.hl, t.sheet)), 'подсветка к тексту или листу').toBeGreaterThanOrEqual(3);
   });

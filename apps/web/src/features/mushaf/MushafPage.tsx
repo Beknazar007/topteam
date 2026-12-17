@@ -6,6 +6,7 @@ import { ViewSheet } from '../../components/mushaf/ViewSheet';
 import { useWordSheet } from '../../components/mushaf/use-word-sheet';
 import { isStaff, useMe } from '../../lib/me';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
+import { PageChip } from '../../components/mushaf/PageChip';
 import { useT } from '../../lib/i18n';
 import { clampPage, juzOf, pageTitle, useMushaf, wrapPage } from '../../lib/mushaf';
 import { savePrefs, usePrefs } from '../../lib/prefs';
@@ -92,7 +93,11 @@ export function MushafPage() {
         }}
       >
         {mushaf ? (
-          <MushafSheet mushaf={mushaf} page={page} hl={hl} turn={turn} juzLabel={t.mushaf.juz} marks={words.marks} onWordTap={words.onWordTap} />
+          <>
+            {/* Над листом уже есть панель «Стр. p / 604»: чип — только в полосе кнопок полноэкранного Telegram */}
+            <PageChip mushaf={mushaf} page={page} inline={false} onClick={() => setGoto(true)} />
+            <MushafSheet mushaf={mushaf} page={page} hl={hl} turn={turn} marks={words.marks} onWordTap={words.onWordTap} />
+          </>
         ) : (
           <MushafStatus error={error} retry={retry} />
         )}

@@ -224,6 +224,7 @@ export const ky: Dict = {
   },
   mushaf: {
     juz: 'Жуз',
+    chip: '{p}-бет · Жуз {j} · {s}',
     goto: 'Өтүү',
     gotoPage: 'Беттин номери',
     surahs: 'Сүрөлөр',

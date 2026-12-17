@@ -2,7 +2,7 @@
 // Лист строится напрямую в DOM (как в оригинале): 15 строк по ~10 слов, после построения строки подгоняются
 // по ширине (scaleX), а страницы 1–2 вписываются в круглый медальон. Цвета — из темы (.mp в index.css).
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { juzOf, pageTitle, type Mushaf, type Word } from '../../lib/mushaf';
+import { type Mushaf, type Word } from '../../lib/mushaf';
 import { usePrefs } from '../../lib/prefs';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -10,32 +10,20 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /** Отметки слов (этап 3): ok — «Исправлено». */
 export type WordMarks = Record<string, { ok: boolean }>;
 
-/** Фрагмент заучивания (этап 4, AC-53): аяты from…to суры s подсвечены, остальное приглушено. */
-export interface SheetRange {
-  s: number;
-  from: number;
-  to: number;
-}
-
-const inRange = (key: string, r: SheetRange | undefined) => {
-  if (!r) return false;
-  const [s, a] = key.split(':').map(Number);
-  return s === r.s && a >= r.from && a <= r.to;
-};
-
-function wordHtml(w: Word, hl: string | undefined, marks: WordMarks | undefined, range?: SheetRange) {
-  const fg = inRange(w[1], range);
-  if (w[1].endsWith(':0')) return `<span class="ae${fg ? ' fa' : ''}">${w[0]}</span>`;
+// Фрагмент заучивания на листе не выделяется (AC-53, изменено 2026-12-17 по решению человека): лист — как обычный
+// мусхаф, диапазон аятов показан строкой вне листа (GoalPage).
+function wordHtml(w: Word, hl: string | undefined, marks: WordMarks | undefined) {
+  if (w[1].endsWith(':0')) return `<span class="ae">${w[0]}</span>`;
   const m = marks?.[w[1]];
-  const cl = 'wd' + (fg ? ' fg' : '') + (m ? (m.ok ? ' mk ok' : ' mk') : '') + (hl === w[1] ? ' hl' : '');
+  const cl = 'wd' + (m ? (m.ok ? ' mk ok' : ' mk') : '') + (hl === w[1] ? ' hl' : '');
   return `<span class="${cl}" data-k="${w[1]}">${w[0]}</span>`;
 }
 
-function buildPage(M: Mushaf, p: number, o: { flow: boolean; flowFs: number; hl?: string; marks?: WordMarks; juzLabel: string; range?: SheetRange }) {
+function buildPage(M: Mushaf, p: number, o: { flow: boolean; flowFs: number; hl?: string; marks?: WordMarks }) {
   const pg = M.pages[p];
   const d = document.createElement('div');
   const fat = p <= 2 && !o.flow;
-  d.className = 'mp' + (fat ? ' fat' : '') + (o.flow ? ' flow' : '') + (o.range ? ' frag' : '');
+  d.className = 'mp' + (fat ? ' fat' : '') + (o.flow ? ' flow' : '');
   d.dir = 'rtl';
   d.dataset.p = String(p);
   if (o.flow) d.style.setProperty('--ffs', o.flowFs + 'px');
@@ -57,15 +45,13 @@ function buildPage(M: Mushaf, p: number, o: { flow: boolean; flowFs: number; hl?
     } else if (l[0] === 'b') {
       flush();
       h += `<div class="ln b"><span class="bsmg" role="img" aria-label="${esc(M.bsm)}">﷽</span></div>`;
-    } else if (o.flow) l[1].forEach((w) => para.push(wordHtml(w, o.hl, o.marks, o.range)));
-    else h += '<div class="ln w">' + l[1].map((w) => wordHtml(w, o.hl, o.marks, o.range)).join('') + '</div>';
+    } else if (o.flow) l[1].forEach((w) => para.push(wordHtml(w, o.hl, o.marks)));
+    else h += '<div class="ln w">' + l[1].map((w) => wordHtml(w, o.hl, o.marks)).join('') + '</div>';
   }
   flush();
   if (fat) h = `<div class="orn">${hd}<div class="med"><div class="medin">${h}</div></div></div>`;
-  d.innerHTML =
-    `<div class="rh"><span>${esc(o.juzLabel)} ${juzOf(p)}</span><span>${esc(pageTitle(M, p))}</span></div>` +
-    h +
-    `<div class="pn">${p.toLocaleString('ar-EG')}</div>`;
+  // Строка «джуз · сура» над текстом убрана: её заменил компактный PageChip над листом (или в полосе кнопок Telegram)
+  d.innerHTML = h + `<div class="pn">${p.toLocaleString('ar-EG')}</div>`;
   return d;
 }
 
@@ -147,9 +133,7 @@ export function MushafSheet({
   hl,
   marks,
   turn = 0,
-  juzLabel,
   onWordTap,
-  range,
 }: {
   mushaf: Mushaf;
   page: number;
@@ -158,23 +142,17 @@ export function MushafSheet({
   marks?: WordMarks;
   /** Анимация перелистывания: 1 — вперёд, −1 — назад. */
   turn?: number;
-  juzLabel: string;
   onWordTap?: (key: string, page: number) => void;
-  range?: SheetRange;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const prefs = usePrefs();
   const tapRef = useRef(onWordTap);
-  // Диапазон — числами в зависимостях: новый объект при каждой отрисовке не перестраивает лист
-  const rs = range?.s;
-  const rf = range?.from;
-  const rt = range?.to;
   tapRef.current = onWordTap;
 
   useLayoutEffect(() => {
     const el = host.current;
     if (!el) return;
-    const d = buildPage(mushaf, page, { flow: prefs.view === 'flow', flowFs: prefs.flowFs, hl, marks, juzLabel, range: rs ? { s: rs, from: rf!, to: rt! } : undefined });
+    const d = buildPage(mushaf, page, { flow: prefs.view === 'flow', flowFs: prefs.flowFs, hl, marks });
     if (turn) d.classList.add(turn > 0 ? 'tn' : 'tp');
     el.replaceChildren(d);
     const run = () => fitPage(d);
@@ -188,7 +166,7 @@ export function MushafSheet({
       alive = false;
       window.removeEventListener('resize', onResize);
     };
-  }, [mushaf, page, hl, marks, turn, juzLabel, prefs.view, prefs.flowFs, rs, rf, rt]);
+  }, [mushaf, page, hl, marks, turn, prefs.view, prefs.flowFs]);
 
   useEffect(() => {
     const el = host.current;
