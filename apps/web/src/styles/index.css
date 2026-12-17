@@ -48,11 +48,12 @@
   --qr-light: #f3ead2;
 }
 
+/* Фон «Ночи» — #101820 (решение человека 2026-12-17: тёмная тема Mini App как у Telegram), поверхности — в тон */
 [data-theme='night'] {
-  --bg: #070708;
-  --surface: #0f0f12;
-  --surface2: #17171b;
-  --line: #26262c;
+  --bg: #101820;
+  --surface: #131b25;
+  --surface2: #141f29;
+  --line: #263240;
   --text: #ece8dc;
   --muted: #a29e93;
   --dim: #8b877d;

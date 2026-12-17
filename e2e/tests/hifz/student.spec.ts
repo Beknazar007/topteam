@@ -802,11 +802,60 @@ test.describe(`hifz · ${ROLE} · переключатель темы`, () => {
   });
 });
 
+// Полноэкранный Telegram (lib/telegram.ts → html.tg-app и --tg-* переменные): как их ставит клиент на iPhone в fullscreen
+const TG_FULLSCREEN = { '--tg-safe-area-inset-top': '47px', '--tg-content-safe-area-inset-top': '46px', '--tg-safe-area-inset-bottom': '34px', '--tg-viewport-stable-height': '844px' };
+async function tgFullscreen(page: Page, on = true) {
+  await page.evaluate(([vars, on]) => {
+    const r = document.documentElement;
+    r.classList.toggle('tg-app', on as boolean);
+    r.classList.toggle('tg-fullscreen', on as boolean);
+    for (const [k, v] of Object.entries(vars as Record<string, string>)) {
+      if (on) r.style.setProperty(k, v);
+      else r.style.removeProperty(k);
+    }
+  }, [TG_FULLSCREEN, on] as const);
+}
+for (const theme of ['paper', 'night'] as const) {
+  test.describe(`hifz · ${ROLE} · Telegram на весь экран · ${theme}`, () => {
+    test.use({ theme });
+    test('fullscreen: заголовок ниже кнопок Telegram, меню над полосой жестов, 390px без скролла вбок; выход — как было', async ({ page }) => {
+      await loginAs(page, ROLE, '/');
+      await expect(plus(page)).toBeVisible();
+      const padTop = () => page.locator('main').evaluate((e) => parseFloat(getComputedStyle(e).paddingTop));
+      const navPad = () => page.getByRole('navigation').last().evaluate((e) => parseFloat(getComputedStyle(e).paddingBottom));
+      const before = await padTop();
+      await tgFullscreen(page);
+      expect(await padTop()).toBe(20 + 47 + 46);
+      expect(await navPad()).toBe(34);
+      expect(await page.locator('#root').evaluate((e) => parseFloat(getComputedStyle(e).minHeight))).toBe(844);
+      await expectNoHScroll(page);
+      for (const path of ['/mushaf', '/week', '/hifz']) {
+        await page.goto(path);
+        await tgFullscreen(page);
+        await page.waitForLoadState('networkidle');
+        await expectNoHScroll(page);
+      }
+      await page.goto('/mushaf');
+      await tgFullscreen(page);
+      await expect(page.locator('[data-p]').first()).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 500 }); // лист выше окна — есть что листать
+      await page.evaluate(() => window.scrollTo(0, 2000));
+      const bar = page.locator('.sticky').first();
+      await expect.poll(() => bar.evaluate((e) => Math.round(e.getBoundingClientRect().top))).toBe(47 + 46);
+      // Выход из полноэкранного режима — отступы как в обычном окне
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto('/');
+      await tgFullscreen(page, false);
+      expect(await padTop()).toBe(before);
+    });
+  });
+}
+
 test.describe(`hifz · ${ROLE} · тёмный телефон, тема не выбрана`, () => {
   test.use({ colorScheme: 'dark', theme: null });
   test('AC-64: при первом запуске на тёмном телефоне открывается «Ночь»', async ({ page }) => {
     await loginAs(page, ROLE, '/');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
-    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#070708');
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#101820'); // фон «Ночи» — решение человека 2026-12-17
   });
 });
