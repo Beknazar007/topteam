@@ -1,0 +1,67 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Segmented } from '../../components/ui/Segmented';
+import { Spinner } from '../../components/ui/Spinner';
+import { useFixMark, useMarks } from '../../lib/api/marks';
+import { useT } from '../../lib/i18n';
+import { filterMarks, sortMarks } from '../../lib/marks';
+import { useMe } from '../../lib/me';
+import { useMushaf } from '../../lib/mushaf';
+import { errorText } from '../../lib/supabase';
+import { haptic } from '../../lib/feedback';
+import { toast } from '../../lib/toast';
+import { ErrorList } from './ErrorList';
+
+/**
+ * «Ошибки» ученика (/errors, AC-33): «К уроку · n» / «Исправлено · m», сортировка по странице,
+ * пометка «Устаз», галочка переносит ошибку в «Исправлено», нажатие — мусхаф с подсвеченным словом.
+ * Пометка «Заучивание: <сура> <с>–<по>» появится с фрагментами (этап 4).
+ */
+export function ErrorsPage() {
+  const t = useT();
+  const nav = useNavigate();
+  const me = useMe();
+  const uid = me.data?.profile.id;
+  const marks = useMarks(uid);
+  const fix = useFixMark();
+  const { mushaf } = useMushaf();
+  const [tab, setTab] = useState<'open' | 'fixed'>('open');
+  const all = useMemo(() => sortMarks(marks.data ?? []), [marks.data]);
+  const list = filterMarks(all, tab);
+  const nOpen = all.length - filterMarks(all, 'fixed').length;
+
+  return (
+    <>
+      <h1 className="mb-3 text-[28px] font-black leading-tight tracking-tight">{t.errors.title}</h1>
+      <Segmented
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'open', label: `${t.errors.toLesson} · ${nOpen}` },
+          { value: 'fixed', label: `${t.errors.fixed} · ${all.length - nOpen}` },
+        ]}
+      />
+      <div className="h-4" />
+      {marks.isPending ? (
+        <Spinner />
+      ) : marks.isError ? (
+        <div className="card text-center">{t.errors.loadFail}</div>
+      ) : list.length ? (
+        <ErrorList
+          marks={list}
+          mushaf={mushaf}
+          onOpen={(m) => nav(`/mushaf?p=${m.page}&hl=${encodeURIComponent(m.word_key)}`)}
+          onToggle={(m) => {
+            haptic();
+            fix.mutate({ id: m.id, fixed: !m.fixed }, { onError: (e) => toast(errorText(e, t)) });
+          }}
+        />
+      ) : (
+        <EmptyState emoji="﷽" title={tab === 'open' ? t.errors.empty : t.errors.emptyFixed}>
+          {tab === 'open' ? t.errors.emptyHint : null}
+        </EmptyState>
+      )}
+    </>
+  );
+}

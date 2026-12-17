@@ -3,6 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
 import { ViewSheet } from '../../components/mushaf/ViewSheet';
+import { useWordSheet } from '../../components/mushaf/use-word-sheet';
+import { useMe } from '../../lib/me';
 import { PlusButton } from '../../components/ui/PlusButton';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
@@ -77,6 +79,9 @@ export function ReadingPage() {
   const now = useNow();
   const week = useMyWeek(now);
   const { mushaf, error: mError, retry } = useMushaf();
+  const me = useMe();
+  // AC-32: нажатие на слово — шторка ошибки; свои ошибки красным на листе
+  const words = useWordSheet({ mushaf, userId: me.data?.profile.id, staff: false });
   const loc = useLocation();
   // С «Недели» можно открыть конкретную часть (нажатие на карточку, как в reference)
   const [manual, setManual] = useState<Part | null>(() => (loc.state as { part?: Part } | null)?.part ?? null);
@@ -188,7 +193,11 @@ export function ReadingPage() {
       </div>
 
       <div className="mt-1 pb-[150px]">
-        {mushaf ? <MushafSheet mushaf={mushaf} page={page} juzLabel={t.mushaf.juz} /> : <MushafStatus error={mError} retry={retry} />}
+        {mushaf ? (
+          <MushafSheet mushaf={mushaf} page={page} juzLabel={t.mushaf.juz} marks={words.marks} onWordTap={words.onWordTap} />
+        ) : (
+          <MushafStatus error={mError} retry={retry} />
+        )}
       </div>
 
       {/* Док с +1 (#dock в reference): отмена слева, норма на сегодня справа */}
@@ -222,6 +231,7 @@ export function ReadingPage() {
         </div>
       </div>
       <ViewSheet open={view} onClose={() => setView(false)} />
+      {words.node}
     </>
   );
 }

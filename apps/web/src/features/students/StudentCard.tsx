@@ -4,7 +4,7 @@ import { Avatar } from '../../components/ui/Avatar';
 import { Spinner } from '../../components/ui/Spinner';
 import { logCardOpen, useGroupStudents, useWeekRows } from '../../lib/api/group';
 import { useStudentStats, useStudentWeek } from '../../lib/api/reading';
-import { useT } from '../../lib/i18n';
+import { fmt, useT } from '../../lib/i18n';
 import { weekRange, type Part } from '../../lib/hifz-week';
 import { useMe } from '../../lib/me';
 import { useNow } from '../../lib/use-now';
@@ -12,10 +12,11 @@ import { WeekView } from '../reading/WeekView';
 import { AssignSheet } from './AssignSheet';
 import { GoalSheet } from './GoalSheet';
 import { VerdictBlock } from './VerdictBlock';
+import { StudentErrors } from './StudentErrors';
 
 /**
  * Карточка ученика (/students/:id, AC-12): «Неделя» ученика только для чтения (без +1 — AC-19), «Изменить страницу»,
- * «Цель ученика», блок «Сдача» (над «Неделей»). «Ошибки (n)» — этап 3, «Заучивание» — этап 4.
+ * «Цель ученика», «Ошибки (n)» (AC-18), блок «Сдача» (над «Неделей»). «Заучивание» — этап 4.
  */
 export function StudentCard() {
   const { id = '' } = useParams();
@@ -28,6 +29,7 @@ export function StudentCard() {
   const rows = useWeekRows(id);
   const now = useNow();
   const [sheet, setSheet] = useState<'page' | 'goal' | null>(null);
+  const [errs, setErrs] = useState(false);
   const row = list.data?.find((r) => r.user_id === id);
   const uid = me.data?.profile.id;
 
@@ -73,8 +75,18 @@ export function StudentCard() {
           <button type="button" className={btn} onClick={() => setSheet('goal')}>
             {t.card.goal} · <span className="num">{row.reps}</span>
           </button>
+          <button
+            type="button"
+            aria-expanded={errs}
+            className={`${btn} ${(row.open_marks ?? 0) > 0 ? 'text-err' : ''}`}
+            onClick={() => setErrs((v) => !v)}
+            data-testid="card-errors"
+          >
+            {fmt(t.errors.count, { n: row.open_marks ?? 0 })}
+          </button>
         </div>
       )}
+      {row && errs && <StudentErrors userId={id} page={row.page_a} />}
 
       {/* «Сдача» — сразу под кнопками: устаз отмечает её на уроке, листать до конца «Недели» неудобно */}
       {w && gid && <VerdictBlock key={w.week_start} gymId={gid} userId={id} week={w.week_start} partNow={partNow} />}

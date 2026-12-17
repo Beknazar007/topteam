@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { GotoSheet } from '../../components/mushaf/GotoSheet';
 import { ViewSheet } from '../../components/mushaf/ViewSheet';
+import { useWordSheet } from '../../components/mushaf/use-word-sheet';
+import { isStaff, useMe } from '../../lib/me';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
 import { useT } from '../../lib/i18n';
 import { clampPage, juzOf, pageTitle, useMushaf, wrapPage } from '../../lib/mushaf';
@@ -17,7 +19,7 @@ const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
 
 /**
  * «Мусхаф» (AC-34): «Стр. p / 604», сура и джуз, стрелки и свайп ±1, переход к странице/джузу/суре,
- * последняя страница запоминается на устройстве. ?p=&hl= — открыть страницу с подсвеченным словом (из «Ошибок», этап 3).
+ * последняя страница запоминается на устройстве. ?p=&hl= — открыть страницу с подсвеченным словом (из «Ошибок», AC-33).
  * Стрелки как в reference: книга читается справа налево, поэтому левая стрелка — следующая страница.
  */
 export function MushafPage() {
@@ -33,6 +35,11 @@ export function MushafPage() {
   const [view, setView] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
   useWakeLock(true, prefs.awake);
+  const me = useMe();
+  // Ученик: свои ошибки на листе и шторка слова (AC-32, AC-34). У staff в общем мусхафе ученика нет — ошибки ставятся
+  // на листе ученика из карточки (/students/:id/page/:p).
+  const student = me.data && !isStaff(me.data.role) ? me.data.profile.id : undefined;
+  const words = useWordSheet({ mushaf, userId: student, staff: false });
 
   const setP = (n: number) => {
     const p = wrapPage(n);
@@ -84,11 +91,16 @@ export function MushafPage() {
           if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) setP(page + (dx > 0 ? 1 : -1));
         }}
       >
-        {mushaf ? <MushafSheet mushaf={mushaf} page={page} hl={hl} turn={turn} juzLabel={t.mushaf.juz} /> : <MushafStatus error={error} retry={retry} />}
+        {mushaf ? (
+          <MushafSheet mushaf={mushaf} page={page} hl={hl} turn={turn} juzLabel={t.mushaf.juz} marks={words.marks} onWordTap={words.onWordTap} />
+        ) : (
+          <MushafStatus error={error} retry={retry} />
+        )}
       </div>
 
       {mushaf && <GotoSheet open={goto} onClose={() => setGoto(false)} mushaf={mushaf} page={page} onGo={setP} />}
       <ViewSheet open={view} onClose={() => setView(false)} />
+      {words.node}
     </>
   );
 }

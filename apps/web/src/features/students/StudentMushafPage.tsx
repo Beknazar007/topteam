@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { GotoSheet } from '../../components/mushaf/GotoSheet';
+import { useWordSheet } from '../../components/mushaf/use-word-sheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
 import { useAssignPage, useGroupStudents } from '../../lib/api/group';
 import { fmt, useT } from '../../lib/i18n';
@@ -19,7 +20,7 @@ const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
 
 /**
  * Мусхаф из карточки ученика (/students/:id/page/:p, AC-14): листание как в «Мусхафе» и кнопка
- * «Сделать частью A этой недели для <имя>» — то же, что «Изменить страницу» (AC-13). Ошибки ученика на листе — этап 3.
+ * «Сделать частью A этой недели для <имя>» — то же, что «Изменить страницу» (AC-13). Ошибки ученика на листе и замечания на словах — AC-17, AC-18.
  */
 export function StudentMushafPage() {
   const { id = '', p = '1' } = useParams();
@@ -32,6 +33,11 @@ export function StudentMushafPage() {
   const assign = useAssignPage(gid);
   const { mushaf, error, retry } = useMushaf();
   const page = clampPage(p);
+  // ?hl= — слово из строки ошибки в карточке ученика (AC-17)
+  const [params] = useSearchParams();
+  const hl = params.get('hl') ?? undefined;
+  // Ошибки ученика на листе; нажатие на слово — «Замечание устаза» (AC-17, AC-18). Без ученика в группе — только просмотр.
+  const words = useWordSheet({ mushaf, userId: row ? id : undefined, staff: true });
   const [turn, setTurn] = useState(0);
   const [goto, setGoto] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -84,7 +90,11 @@ export function StudentMushafPage() {
           if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) setP(page + (dx > 0 ? 1 : -1));
         }}
       >
-        {mushaf ? <MushafSheet mushaf={mushaf} page={page} turn={turn} juzLabel={t.mushaf.juz} /> : <MushafStatus error={error} retry={retry} />}
+        {mushaf ? (
+          <MushafSheet mushaf={mushaf} page={page} hl={hl} turn={turn} juzLabel={t.mushaf.juz} marks={words.marks} onWordTap={words.onWordTap} />
+        ) : (
+          <MushafStatus error={error} retry={retry} />
+        )}
       </div>
 
       {row && (
@@ -108,6 +118,7 @@ export function StudentMushafPage() {
         </div>
       )}
       {mushaf && <GotoSheet open={goto} onClose={() => setGoto(false)} mushaf={mushaf} page={page} onGo={setP} />}
+      {words.node}
     </>
   );
 }
