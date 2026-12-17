@@ -12,11 +12,12 @@ export interface Prefs {
   studentsSort: 'behind' | 'name'; // сортировка «Учеников» у устаза (AC-10)
   guideSeen: number[]; // просмотренные главы «Как пользоваться» (gseen в reference)
   guideAuto: boolean; // «Как пользоваться» уже показан сам при первом входе ученика (один раз)
+  partsOpen: boolean; // «Чтение»: карточки частей A/B развёрнуты (по умолчанию — одна тонкая строка, reading-compact)
 }
 
 export const PREFS_KEY = 'kz.prefs';
 // Умолчания — как в старом приложении (def() в reference/hifz/app.js)
-export const DEFAULT_PREFS: Prefs = { view: 'frame', flowFs: 32, awake: true, haptic: true, sound: false, mushafPage: 1, studentsSort: 'behind', guideSeen: [], guideAuto: false };
+export const DEFAULT_PREFS: Prefs = { view: 'frame', flowFs: 32, awake: true, haptic: true, sound: false, mushafPage: 1, studentsSort: 'behind', guideSeen: [], guideAuto: false, partsOpen: false };
 export const FLOW_FS_MIN = 22;
 export const FLOW_FS_MAX = 56;
 
@@ -26,7 +27,7 @@ function sanitize(raw: Partial<Prefs>): Prefs {
   p.flowFs = Math.max(FLOW_FS_MIN, Math.min(FLOW_FS_MAX, Math.round(Number(p.flowFs) || 32)));
   p.mushafPage = Math.max(1, Math.min(604, Math.round(Number(p.mushafPage) || 1)));
   if (p.studentsSort !== 'name') p.studentsSort = 'behind';
-  for (const k of ['awake', 'haptic', 'sound', 'guideAuto'] as const) p[k] = Boolean(p[k]);
+  for (const k of ['awake', 'haptic', 'sound', 'guideAuto', 'partsOpen'] as const) p[k] = Boolean(p[k]);
   p.guideSeen = Array.isArray(p.guideSeen) ? [...new Set(p.guideSeen.filter((n) => Number.isInteger(n) && n >= 0 && n < 50))] : [];
   return p;
 }

@@ -104,16 +104,19 @@ export function GoalPage() {
 
   return (
     <>
-      <Link
-        to={staff ? `/students/${g.user_id}` : '/hifz'}
-        className="mb-3 inline-flex h-11 max-w-full items-center gap-1 truncate rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold"
-      >
-        ← {staff ? t.card.back : t.hifz.back}
-      </Link>
-
       <div className="card mb-3" data-testid="goal-head">
+        {/* «Назад» — круглой кнопкой в строке заголовка, а не отдельной строкой над карточкой: лист фрагмента ближе к верху (reading-compact) */}
         <div className="flex items-start gap-2">
-          <h1 className="num min-w-0 flex-1 text-[22px] font-black leading-tight tracking-tight">
+          <Link
+            to={staff ? `/students/${g.user_id}` : '/hifz'}
+            aria-label={staff ? t.card.back : t.hifz.back}
+            title={staff ? t.card.back : t.hifz.back}
+            className="-ml-1 -mt-1 flex h-11 w-11 flex-none items-center justify-center rounded-full border border-line bg-surface2 text-gold active:scale-95"
+            data-testid="goal-back"
+          >
+            <Arrow dir="l" />
+          </Link>
+          <h1 className="num min-w-0 flex-1 pt-0.5 text-[20px] font-black leading-tight tracking-tight">
             {g.surah_name} · <span className="whitespace-nowrap">{fmt(t.hifz.ayahs, { a: g.ayah_from, b: g.ayah_to })}</span>
           </h1>
           <GoalStatusChip status={g.status} />
@@ -226,7 +229,7 @@ export function GoalPage() {
       <div className={!staff && mine ? 'pb-[150px]' : 'pb-6'}>
         {mushaf && page ? (
           <>
-            <PageChip mushaf={mushaf} page={page} />
+            <PageChip mushaf={mushaf} page={page} action={t.mushaf.open} onClick={() => nav(`/mushaf?p=${page}`)} />
             <MushafSheet mushaf={mushaf} page={page} marks={words.marks} onWordTap={words.onWordTap} />
             {/* Диапазон фрагмента — одной строкой вне листа: на листе аяты не выделяются (AC-53) */}
             <p className="num mt-2 text-center text-[13px] font-semibold text-muted" data-testid="goal-range">
