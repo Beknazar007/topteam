@@ -5,6 +5,7 @@ import {
   botTexts,
   notificationPayload,
   parseJoin,
+  parseLinkCommand,
   parseLogin,
   pickLang,
 } from '../../../../supabase/functions/_shared/bot-texts.ts';
@@ -63,5 +64,30 @@ describe('bot-texts', () => {
     expect(parseLogin('/start login_abcdefghijklmnop')).toBe('abcdefghijklmnop');
     expect(parseLogin('/start login_short')).toBeNull();
     expect(parseLogin('/start join_AB12CD')).toBeNull();
+  });
+
+  it('parseLinkCommand: четыре формы команды привязки группы (chat-report, CR-3)', () => {
+    const bot = 'TopTeam07Bot';
+    expect(parseLinkCommand('/start@TopTeam07Bot link_AB2CD3EF', bot)).toBe('AB2CD3EF');
+    expect(parseLinkCommand('/start link_AB2CD3EF', bot)).toBe('AB2CD3EF');
+    expect(parseLinkCommand('/link@TopTeam07Bot AB2CD3EF', bot)).toBe('AB2CD3EF');
+    expect(parseLinkCommand('/link AB2CD3EF', bot)).toBe('AB2CD3EF');
+    // код и имя бота — без учёта регистра, пробелы по краям не мешают
+    expect(parseLinkCommand('  /link@topteam07bot ab2cd3ef ', bot)).toBe('AB2CD3EF');
+    expect(parseLinkCommand('/start@TOPTEAM07BOT link_ab2cd3ef', bot)).toBe('AB2CD3EF');
+  });
+
+  it('parseLinkCommand: чужой бот, неверная длина и прочее → null', () => {
+    const bot = 'TopTeam07Bot';
+    expect(parseLinkCommand('/link@OtherBot AB2CD3EF', bot)).toBeNull();
+    expect(parseLinkCommand('/start@OtherBot link_AB2CD3EF', bot)).toBeNull();
+    expect(parseLinkCommand('/link AB2CD3E', bot)).toBeNull();
+    expect(parseLinkCommand('/link AB2CD3EFG', bot)).toBeNull();
+    expect(parseLinkCommand('/start AB2CD3EF', bot)).toBeNull();
+    expect(parseLinkCommand('/link link_AB2CD3EF', bot)).toBeNull();
+    expect(parseLinkCommand('/link', bot)).toBeNull();
+    expect(parseLinkCommand('/start join_AB12CD', bot)).toBeNull();
+    expect(parseLinkCommand('/help@TopTeam07Bot', bot)).toBeNull();
+    expect(parseLinkCommand('привет', bot)).toBeNull();
   });
 });

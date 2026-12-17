@@ -87,3 +87,18 @@ export function parseLogin(text: string): string | null {
   const m = text.match(/^\/start\s+login_([A-Za-z0-9_-]{16,64})$/);
   return m ? m[1] : null;
 }
+
+/**
+ * Код привязки Telegram-группы (фича chat-report, CR-3) из команды в чате:
+ *   /start@<бот> link_<КОД>  — так команду подставляет сам Telegram по ссылке ?startgroup=link_<КОД>;
+ *   /start link_<КОД>, /link@<бот> <КОД>, /link <КОД> — запасной путь «Скопировать команду».
+ * Код — 8 символов, без учёта регистра. Суффикс другого бота (команда адресована не нам) → null.
+ */
+export function parseLinkCommand(text: string, botUsername: string): string | null {
+  const m = text.trim().match(/^\/(start|link)(?:@([A-Za-z0-9_]+))?\s+(link_)?([A-Za-z0-9]+)$/);
+  if (!m) return null;
+  const [, cmd, bot, prefix, code] = m;
+  if (bot && bot.toLowerCase() !== botUsername.toLowerCase()) return null;
+  if ((cmd === 'start') !== Boolean(prefix)) return null; // /start — только с link_, /link — только без
+  return code.length === 8 ? code.toUpperCase() : null;
+}
