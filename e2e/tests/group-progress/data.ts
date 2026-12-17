@@ -1,5 +1,5 @@
 // Данные и помощники e2e «Прогресс группы» (specs/group-progress.md). Сид стенда даёт только текущую часть
-// (3 прочтения Бакыта), поэтому прошлую часть — с днями и итогом к уроку — тест дописывает суперпользователем.
+// (3 прочтения Бакыта), поэтому прошлую часть — с днями и итогом части — тест дописывает суперпользователем.
 import type { Page } from '@playwright/test';
 import type { Backend } from '../../stand/backend';
 import { PEOPLE, type Role } from '../../stand/people';
@@ -61,7 +61,7 @@ export async function openCurrent(page: Page, backend: Backend, role: Role, gym:
   return cur;
 }
 
-/** Открыть прошлую (сданную) часть: она открывается на «Итог к уроку» (GP-14). */
+/** Открыть прошлую (сданную) часть: она открывается на «Итог части» (GP-14). */
 export async function openPrev(page: Page, backend: Backend, role: Role, gym: string) {
   const def = await progressOf(backend, role, gym);
   await expect(page.getByTestId('part-label')).toBeVisible();

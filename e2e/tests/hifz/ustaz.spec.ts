@@ -24,11 +24,11 @@ const studentReads = async (b: Backend) =>
   (await b.sql<{ n: number }>(`select count(*)::int n from readings where user_id = $1 and kind = 'page' and undone_at is null`, [ST.id]))[0].n;
 
 test.describe(`hifz · ${ROLE}`, () => {
-  test('AC-6: навигация устаза — Ученики, Мусхаф, Группа, Ещё; главный экран — «Ученики»', async ({ page }) => {
+  test('AC-6: навигация устаза — Ученики, Прогресс, Группа, Ещё; главный экран — «Ученики»', async ({ page }) => {
     await loginAs(page, ROLE, '/');
     await expect(page).toHaveURL(/\/students$/);
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Ученики', 'Мусхаф', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect(nav.getByRole('link', { name: /Чтение|Заучивание|Ошибки/ })).toHaveCount(0);
     // Экраны ученика уводят на «Ученики»
     for (const path of ['/week', '/hifz', '/errors']) {

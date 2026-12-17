@@ -40,12 +40,12 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(page.getByRole('spinbutton', { name: 'Повторений на страницу' })).toHaveValue('30');
   });
 
-  test('AC-6: навигация владельца — Ученики, Мусхаф, Группа, Ещё', async ({ page }) => {
+  test('AC-6: навигация владельца — Ученики, Прогресс, Группа, Ещё', async ({ page }) => {
     await loginAs(page, ROLE, '/');
     await expect(page).toHaveURL(/\/students$/);
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Ученики', 'Мусхаф', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
-    await expect(nav.getByRole('link', { name: /Чтение|Заучивание|Ошибки/ })).toHaveCount(0);
+    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    await expect(nav.getByRole('link', { name: /Чтение|Заучивание|Ошибки|Мусхаф/ })).toHaveCount(0);
   });
 
   test('AC-9: владелец — «Сделать устазом» / «Снять роль устаза» и «Убрать из группы» с подтверждением; себя — cannot_change_own_role', async ({ page, backend, seed }) => {

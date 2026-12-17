@@ -6,7 +6,7 @@ import { NP, ST, openCurrent, openPrev, progressOf, rowOf, seedPrevPart } from '
 const ROLE = 'ustaz' as const;
 
 test.describe(`group-progress · ${ROLE}`, () => {
-  test('GP-2: кнопка «Прогресс группы» под страницей группы на «Ученики» (≥ 48px) → /progress; «Назад» → /students', async ({ page }) => {
+  test('GP-2: кнопка «Прогресс группы» под страницей группы на «Ученики» (≥ 48px) → /progress; вкладка «Прогресс» в меню', async ({ page }) => {
     await loginAs(page, ROLE, '/students');
     const btn = page.getByTestId('progress-button');
     await expect(btn).toBeVisible();
@@ -21,11 +21,18 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(page.getByText(PEOPLE.ustaz.name)).toHaveCount(0);
     await expect(page.getByText(PEOPLE.owner.name)).toHaveCount(0);
     await expectNoHScroll(page);
-    await page.getByTestId('progress-back').click();
+    // «Назад» нет: у устаза «Прогресс» — вкладка меню вместо «Мусхафа»
+    await expect(page.getByTestId('progress-back')).toHaveCount(0);
+    const nav = page.getByRole('navigation').last();
+    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    await expect(nav.getByRole('link', { name: /Мусхаф/ })).toHaveCount(0);
+    await nav.getByRole('link', { name: /Ученики/ }).click();
     await expect(page).toHaveURL(/\/students$/);
+    await nav.getByRole('link', { name: /Прогресс/ }).click();
+    await expect(page).toHaveURL(/\/progress$/);
   });
 
-  test('GP-9, GP-12: итог к уроку — «✓ Дошёл» / «Не дошёл», без колонки дня; «Дошли до цели: 1 из 2»', async ({ page, backend, seed }) => {
+  test('GP-9, GP-12: итог части — «✓ Дошёл» / «Не дошёл», без колонки дня; «Дошли до цели: 1 из 2»', async ({ page, backend, seed }) => {
     await seedPrevPart(backend, seed.g1);
     await loginAs(page, ROLE, '/progress');
     const prev = await openPrev(page, backend, ROLE, seed.g1);
@@ -59,7 +66,7 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(page).toHaveURL(new RegExp(`/students/${PEOPLE.student.id}$`));
   });
 
-  test('GP-4, GP-13: текущая часть у устаза — те же цифры, что у ученика; «Итог к уроку» неактивен до урока', async ({ page, backend, seed }) => {
+  test('GP-4, GP-13: текущая часть у устаза — те же цифры, что у ученика; «Итог части» неактивен до урока', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/progress');
     const cur = await openCurrent(page, backend, ROLE, seed.g1);
     const st = await progressOf(backend, 'student', seed.g1, { week: cur.week_start, part: cur.part });

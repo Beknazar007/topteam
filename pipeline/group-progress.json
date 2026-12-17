@@ -32,7 +32,11 @@
       "apps/web/src/lib/group-progress.ts",
       "apps/web/src/lib/api/progress.ts",
       "apps/web/src/features/progress/ProgressPage.tsx",
-      "apps/web/src/features/progress/ProgressRow.tsx"
+      "apps/web/src/features/progress/ProgressRow.tsx",
+      "supabase/migrations/20261217000026_group_progress_totals.sql",
+      "apps/web/src/components/ui/nav.tsx",
+      "apps/web/src/components/ui/nav.test.tsx",
+      "apps/web/src/features/more/MorePage.tsx"
     ]
   },
   "history": [
@@ -52,6 +56,12 @@
       "agent": "developer",
       "at": "2026-12-17T22:05+06:00",
       "result": "миграция 25 (индекс, progress_views, hifz_progress_roster, hifz_group_progress, group_progress), этап 9 тестов БД (122 проверки), экран /progress с входом с «Недели» и «Ученики», vitest, e2e student/ustaz/outsider (20 тестов); отклонение: прошлые недели — состав без ensure_week (не создаёт строк вступившим позже)",
+      "next": "verifier"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T22:50+06:00",
+      "result": "поправка человека в ветке feature/group-progress-fix: «Итог части» (бывш. «Итог к уроку») считает все неотменённые прочтения части на момент открытия, как student_week (миграция 026; отчёт бота не менялся); вкладка «Прогресс» вместо «Мусхафа» у всех ролей, мусхаф — в «Ещё» и чипом страницы; кнопка «Назад» на /progress убрана; выбранный чип прокручивается в видимую часть; тесты БД/vitest/e2e, спека обновлены",
       "next": "verifier"
     }
   ]

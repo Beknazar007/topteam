@@ -39,11 +39,11 @@ const otherPart = (p: 'A' | 'B') => (p === 'A' ? 'B' : 'A');
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
 test.describe(`hifz · ${ROLE}`, () => {
-  test('AC-6: нижняя навигация ученика — Чтение, Заучивание, Мусхаф, Ошибки, Ещё', async ({ page }) => {
+  test('AC-6: нижняя навигация ученика — Чтение, Заучивание, Прогресс, Ошибки, Ещё', async ({ page }) => {
     await loginAs(page, ROLE, '/');
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Чтение', 'Заучивание', 'Мусхаф', 'Ошибки', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
-    await expect(nav.getByRole('link', { name: /Ученики|Группа/ })).toHaveCount(0);
+    for (const tab of ['Чтение', 'Заучивание', 'Прогресс', 'Ошибки', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    await expect(nav.getByRole('link', { name: /Ученики|Группа|Мусхаф/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Неделя' })).toBeVisible();
   });
 
@@ -430,11 +430,11 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expectNoHScroll(page);
   });
 
-  test('AC-37: «Кыргызча» — вкладки «Окуу, Жаттоо, Мусхаф, Каталар, Дагы», язык в профиле на сервере', async ({ page, backend }) => {
+  test('AC-37: «Кыргызча» — вкладки «Окуу, Жаттоо, Прогресс, Каталар, Дагы», язык в профиле на сервере', async ({ page, backend }) => {
     await loginAs(page, ROLE, '/more');
     await page.getByRole('button', { name: 'Кыргызча' }).click();
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Окуу', 'Жаттоо', 'Мусхаф', 'Каталар', 'Дагы']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Окуу', 'Жаттоо', 'Прогресс', 'Каталар', 'Дагы']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect.poll(async () => (await backend.sql<{ lang: string }>(`select lang from profiles where id = $1`, [ME]))[0].lang).toBe('ky');
     await page.evaluate(() => localStorage.clear()); // язык не из устройства, а с сервера
     await loginAs(page, ROLE, '/');
