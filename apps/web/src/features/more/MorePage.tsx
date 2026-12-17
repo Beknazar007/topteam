@@ -9,6 +9,7 @@ import { haptic, tick } from '../../lib/feedback';
 import { supabase } from '../../lib/supabase';
 import { useTheme, type ThemeMode } from '../../lib/theme';
 import { LanguagePicker } from './LanguagePicker';
+import { RemindersSwitch } from './RemindersSwitch';
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex min-h-[60px] items-center gap-3 border-b border-line px-4 py-2 last:border-0">
@@ -18,8 +19,9 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /**
- * «Ещё» (AC-36). Этап 1: «Язык», «Тема», «Вид и размер шрифта», у ученика — «Не гасить экран», «Вибрация», «Звук нажатия»; «Выйти».
- * «Напоминания» (этап 5), «Как пользоваться» и импорт (этап 6) добавляются позже.
+ * «Ещё» (AC-36). «Язык», «Тема», «Вид и размер шрифта», у ученика — «Напоминания» (бот, этап 5), «Не гасить экран»,
+ * «Вибрация», «Звук нажатия»; «Выйти». «Как пользоваться» и импорт (этап 6) добавляются позже.
+ * Напоминания AC-39–40 получают только ученики, поэтому переключатель — только у ученика (план, этап 5).
  */
 export function MorePage() {
   const me = useMe();
@@ -41,6 +43,15 @@ export function MorePage() {
 
       <h2 className="h-section">{t.more.language}</h2>
       <LanguagePicker profile={profile} />
+
+      {student && (
+        <>
+          <h2 className="h-section">{t.more.secNotify}</h2>
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            <RemindersSwitch profile={profile} />
+          </div>
+        </>
+      )}
 
       <h2 className="h-section">{t.more.theme}</h2>
       <Segmented<ThemeMode>
