@@ -52,7 +52,7 @@ export function MushafPage() {
   const btn = 'flex h-12 w-12 flex-none items-center justify-center rounded-2xl border border-line bg-surface text-text active:scale-95';
   return (
     <>
-      <div className="sticky top-0 z-[5] -mx-4 flex items-center gap-2 bg-bg/95 px-4 pb-2 pt-1 backdrop-blur md:static md:mx-0 md:px-0">
+      <div className="sticky top-[var(--sticky-top)] z-[5] -mx-4 flex items-center gap-2 bg-bg/95 px-4 pb-2 pt-1 backdrop-blur md:static md:mx-0 md:px-0">
         <button type="button" className={btn} aria-label={t.mushaf.next} onClick={() => setP(page + 1)}>
           <Arrow dir="l" />
         </button>
