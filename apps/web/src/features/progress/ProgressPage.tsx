@@ -14,7 +14,8 @@ import { ProgressRow } from './ProgressRow';
 type Sel = { week: string; part: 'A' | 'B' } | null;
 
 /**
- * «Прогресс группы» (/progress, GP-3): переключатель части, лента дней с «Итог к уроку», строка итога и список.
+ * «Прогресс группы» (/progress, GP-3): переключатель части, лента дней с «Итог части», строка итога и список.
+ * Это вкладка нижнего меню (вместо «Мусхафа»), поэтому кнопки «Назад» нет.
  * Один экран для ученика, устаза и владельца. Ученик только смотрит: строки не нажимаются, кнопок устаза нет (GP-18).
  */
 export function ProgressPage() {
@@ -51,14 +52,6 @@ export function ProgressPage() {
           <h1 className="text-[28px] font-black leading-tight tracking-tight">{t.progress.title}</h1>
           <div className="text-sm text-muted">{t.progress.subtitle}</div>
         </div>
-        <button
-          type="button"
-          onClick={() => nav(staff ? '/students' : '/week')}
-          className="h-11 rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold"
-          data-testid="progress-back"
-        >
-          {t.progress.back}
-        </button>
       </div>
 
       {!p ? (

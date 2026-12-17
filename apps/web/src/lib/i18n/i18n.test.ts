@@ -29,7 +29,7 @@ describe('i18n (AC-37)', () => {
   });
   it('ky переведён полностью: совпадает с ru только то, что одинаково на обоих языках', () => {
     // Имена собственные и общие слова: название приложения, «Мусхаф», «Устаз», «Тема», «Бот», названия языков, приветствие, «A — a · B — b»
-    const SAME = ['app.name', 'tabs.mushaf', 'onboarding.hello', 'roles.ustaz', 'errors.ustaz', 'more.theme', 'more.ru', 'more.ky',
+    const SAME = ['app.name', 'tabs.mushaf', 'tabs.progress', 'onboarding.hello', 'roles.ustaz', 'errors.ustaz', 'more.theme', 'more.ru', 'more.ky',
       'more.secNotify', 'students.groupPages'];
     const flat = (o: unknown, p = ''): [string, unknown][] =>
       o && typeof o === 'object' && !Array.isArray(o)
@@ -39,9 +39,9 @@ describe('i18n (AC-37)', () => {
     const same = flat(DICTS.ru).filter(([k, v]) => typeof v !== 'function' && ky[k] === JSON.stringify(v)).map(([k]) => k);
     expect(same.filter((k) => !SAME.includes(k))).toEqual([]);
   });
-  it('вкладки ученика на кыргызском — «Окуу, Жаттоо, Мусхаф, Каталар, Дагы»', () => {
+  it('вкладки ученика на кыргызском — «Окуу, Жаттоо, Прогресс, Каталар, Дагы»', () => {
     const t = DICTS.ky.tabs;
-    expect([t.reading, t.hifz, t.mushaf, t.errors, t.more]).toEqual(['Окуу', 'Жаттоо', 'Мусхаф', 'Каталар', 'Дагы']);
+    expect([t.reading, t.hifz, t.progress, t.errors, t.more]).toEqual(['Окуу', 'Жаттоо', 'Прогресс', 'Каталар', 'Дагы']);
   });
   it('без упоминаний CrossFit (AC-47)', () => {
     for (const d of [DICTS.ru, DICTS.ky]) expect(values(d).join(' ')).not.toMatch(/TopTeam|WOD|\bXP\b|лидерборд|зал\b/);

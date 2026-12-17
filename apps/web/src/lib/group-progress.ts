@@ -41,7 +41,7 @@ export interface GroupProgress {
   _fetchedAt: number;
 }
 
-/** Выбранный вид: дата дня части или «Итог к уроку». */
+/** Выбранный вид: дата дня части или «Итог части». */
 export type ProgressView = string | 'lesson';
 
 const byName = (a: ProgressStudent, b: ProgressStudent) => a.name.localeCompare(b.name);
@@ -56,7 +56,7 @@ export function sortRows(students: readonly ProgressStudent[], date: string): Pr
   });
 }
 
-/** Итог к уроку: по набранному к началу урока ↓, затем имя. */
+/** Итог части: по всему прочитанному за часть ↓, затем имя. */
 export function sortLesson(students: readonly ProgressStudent[]): ProgressStudent[] {
   return [...students].sort((a, b) => (b.lesson?.read ?? 0) - (a.lesson?.read ?? 0) || byName(a, b));
 }
@@ -93,7 +93,7 @@ export function barPct(n: number, reps: number): number {
 }
 
 /**
- * Вид при открытии части (GP-9, GP-14): после урока сдачи — «Итог к уроку» (в день урока это и есть focus 'lesson',
+ * Вид при открытии части (GP-9, GP-14): после урока сдачи — «Итог части» (в день урока это и есть focus 'lesson',
  * у прошлой части — её итог), иначе последний доступный день (сегодня).
  */
 export function initialView(p: Pick<GroupProgress, 'focus' | 'lesson_done' | 'days'>): ProgressView {

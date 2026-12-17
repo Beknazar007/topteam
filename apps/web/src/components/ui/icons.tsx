@@ -32,6 +32,13 @@ export const MushafIcon = () => (
     <path d="M10 8h5" />
   </svg>
 );
+/** «Прогресс»: столбики — кто сколько прочитал */
+export const ProgressIcon = () => (
+  <svg {...base}>
+    <path d="M4 20h16" />
+    <path d="M6.5 20v-6h3v6M10.5 20V8h3v12M14.5 20v-9h3v9" />
+  </svg>
+);
 /** «Ошибки»: карандаш */
 export const ErrorsIcon = () => (
   <svg {...base}>
