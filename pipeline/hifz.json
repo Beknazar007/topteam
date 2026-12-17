@@ -6,7 +6,7 @@
   "next": "verifier",
   "waiting_for": null,
   "review_iteration": 1,
-  "build_stage": 4,
+  "build_stage": 5,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -57,7 +57,12 @@
       "apps/web/src/features/hifz/{GoalsPage,GoalPage,GoalEditSheet,GoalRow}.tsx",
       "apps/web/src/features/hifz/goal-text.ts",
       "apps/web/src/features/students/StudentGoals.tsx",
-      "apps/web/src/components/mushaf/WordSheet.test.tsx"
+      "apps/web/src/components/mushaf/WordSheet.test.tsx",
+      "supabase/migrations/20261217000018_hifz_reminders.sql",
+      "supabase/functions/_shared/bot-texts.ts",
+      "supabase/functions/{tg-webhook,notify-send}/index.ts",
+      "apps/web/src/lib/bot-texts.test.ts",
+      "apps/web/src/features/more/{RemindersSwitch,RemindersSwitch.test}.tsx"
     ],
     "source": "reference/hifz/"
   },
@@ -132,6 +137,12 @@
       "at": "2026-12-17T08:45+06:00",
       "result": "этап 4 в feature/hifz: 12d4649 исправления ревью этапа 3 (№1 шторка слова — открытие только после загрузки отметок и автосохранение только при правке поля + vitest; м1 тост ошибки mark_word в хуке; м2 канонический ключ слова и номер слова ≤ 300 — в миграции 16 до выкатки и в 17); 683159d миграция 17 (hifz_goals + RLS, FK readings/word_marks, save_goal/delete_goal/set_goal_ready/set_goal_verdict/set_goal_note, student_goals/goal_detail, mark_word с p_goal, sync_reps kind=goal, student_stats learned_ayahs/learned_surahs/passed_goals, group_students ready_goals, уведомления hifz_verdict/hifz_remark ru/ky); 4fb2da7 и 6a00a82 фронтенд («Заучивание», фрагмент с подсветкой аятов и +1/отменой через офлайн-очередь, шторка цели, блок в карточке ученика, итоги, пометка «Заучивание: …» в «Ошибках»). db: 521 OK, 0 FAIL; lint ok; vitest 103 passed (12 файлов); build ok (check-dist); 390px без горизонтального скролла — 21 экран (Бумага/Ночь)",
       "next": "verifier (режим developer), затем reviewer — этап 4, итерация 1; этап 3 — итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T11:40+06:00",
+      "result": "этап 5 в feature/hifz: f054fdb миграция 18 (notifications_hifz_once, hifz_pace_target — норма как pace() (м5 ревью этапа 1), hifz_reminders: утро по morning_at группы, вечер 20:00–22:00 при невыполненной норме, за 2 ч до урока; ru/ky; claim_notifications с lang, notify_off и без напоминаний старше 2 ч; pg_cron hifz-reminders */5); 52d36ef тексты бота Kazyk · Хифз ru/ky в _shared/bot-texts.ts, tg-webhook (start/join/login/stop/notify, язык профиля, setup с командами ru и ky) и notify-send (кнопка по lang, без parse_mode — м5 ревью этапа 3); 662b33c переключатель «Напоминания» в «Ещё» у ученика. db: 568 OK, 0 FAIL; lint ok; vitest 112 passed (14 файлов); build ok (check-dist); 390px без горизонтального скролла — 5 экранов «Ещё» (Бумага/Ночь/ky/устаз/переключение). deno нет — функции проверены tsc с заглушками Deno",
+      "next": "verifier (режим developer), затем reviewer — этап 5, итерация 1"
     }
   ],
   "build_stage_status": {
@@ -140,7 +151,7 @@
     "2": "done (developer, проход 1); ждёт verifier",
     "3": "исправлено по ревью итерации 1 (12d4649: №1, м1, м2); ждёт verifier/reviewer, итерация 2",
     "4": "done (developer, проход 1); ждёт verifier/reviewer",
-    "5": "todo",
+    "5": "done (developer, проход 1); ждёт verifier/reviewer",
     "6": "todo"
   }
 }
