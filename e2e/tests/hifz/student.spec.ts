@@ -2,7 +2,7 @@
 // Спека specs/hifz.md. Данные стенда — e2e/stand/seed.ts.
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { test, expect, loginAs, rpc, expectRpcError, expectNoHScroll, PEOPLE } from '../../fixtures/app';
+import { test, expect, loginAs, switchUser, rpc, expectRpcError, expectNoHScroll, PEOPLE } from '../../fixtures/app';
 import { GROUP2 } from '../../stand/people';
 import { PAGE_A, READS_SEEDED, WORDS } from '../../stand/seed';
 import type { Backend } from '../../stand/backend';
@@ -340,6 +340,52 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect.poll(async () => (await backend.sql<{ notify: boolean }>(`select notify from profiles where id = $1`, [ME]))[0].notify).toBe(false);
     await page.reload();
     await expect(page.getByRole('switch', { name: 'Напоминания' })).toHaveAttribute('aria-checked', 'false');
+    await expectNoHScroll(page);
+  });
+
+  test('edit-name: ученик меняет своё имя в «Ещё» — сохраняется на сервере и сразу видно устазу в «Учениках» и «Группе»', async ({ page, backend }) => {
+    const OLD = PEOPLE[ROLE].name;
+    const NEW = 'Бакыт Жаңы';
+    await loginAs(page, ROLE, '/more');
+    await expect(page.getByTestId('my-name')).toHaveText(OLD);
+    await page.getByRole('button', { name: 'Изменить имя' }).click();
+    const input = page.getByRole('textbox', { name: 'Имя' });
+    await expect(input).toHaveValue(OLD);
+    const save = page.getByRole('dialog').getByRole('button', { name: 'Сохранить' });
+    await input.fill('   ');
+    await expect(save).toBeDisabled(); // пустое после trim не сохраняется
+    await input.fill('а'.repeat(65));
+    await expect(save).toBeDisabled(); // длиннее 64 символов
+    await input.fill(`  ${NEW}  `);
+    await expectNoHScroll(page);
+    await save.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('my-name')).toHaveText(NEW);
+    await expect(page.getByText('Имя сохранено')).toBeVisible();
+    await expect.poll(async () => (await backend.sql<{ n: string }>(`select display_name n from profiles where id = $1`, [ME]))[0].n).toBe(NEW);
+    await page.reload();
+    await expect(page.getByTestId('my-name')).toHaveText(NEW);
+    await expectNoHScroll(page);
+    // Чужое имя ученик не меняет: RLS «правлю себя» — 0 строк
+    const ustazName = PEOPLE.ustaz.name;
+    const hack = await page.evaluate(async (id) => {
+      const k = Object.keys(localStorage).find((x) => x.endsWith('-auth-token'))!;
+      const token = JSON.parse(localStorage.getItem(k)!).access_token as string;
+      const r = await fetch(`http://127.0.0.1:54321/rest/v1/profiles?id=eq.${id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', apikey: 'x', authorization: `Bearer ${token}`, prefer: 'return=representation' },
+        body: JSON.stringify({ display_name: 'взлом' }),
+      });
+      return { status: r.status, rows: ((await r.json()) as unknown[]).length };
+    }, PEOPLE.ustaz.id);
+    expect(hack).toEqual({ status: 200, rows: 0 });
+    expect((await backend.sql<{ n: string }>(`select display_name n from profiles where id = $1`, [PEOPLE.ustaz.id]))[0].n).toBe(ustazName);
+
+    await switchUser(page, 'ustaz', '/students');
+    await expect(page.getByRole('button', { name: NEW, exact: true })).toBeVisible();
+    await expect(page.getByText(OLD, { exact: true })).toHaveCount(0);
+    await page.getByRole('navigation').last().getByRole('link', { name: /Группа/ }).click();
+    await expect(page.getByText(NEW, { exact: true })).toBeVisible();
     await expectNoHScroll(page);
   });
 

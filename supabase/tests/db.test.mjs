@@ -179,6 +179,29 @@ await expectErr('lang только ru/ky', as(U.st1, `update profiles set lang =
 await as(U.st1, `update profiles set notify = true where id = auth.uid()`);
 const r2 = await as(U.st1, `update profiles set display_name = 'взлом' where id = $1`, [U.st2]);
 ok('нельзя править чужой профиль (0 строк)', r2.affectedRows === 0);
+
+// edit-name: каждый меняет только своё имя (грант update(display_name) + политика «правлю себя»); вход через Telegram его не трогает
+const nameOf = async (id) => (await one(`select display_name from profiles where id=$1`, [id])).display_name;
+for (const k of ['st1', 'ustaz', 'owner']) {
+  const r = await as(U[k], `update profiles set display_name = $1 where id = auth.uid()`, [`Новое ${k}`]);
+  ok(`edit-name: ${k} меняет своё имя`, r.affectedRows === 1 && (await nameOf(U[k])) === `Новое ${k}`);
+}
+ok('edit-name: устаз сразу видит новое имя ученика', (await as(U.ustaz, `select display_name from profiles where id=$1`, [U.st1])).rows[0]?.display_name === 'Новое st1');
+const rUst = await as(U.st1, `update profiles set display_name = 'взлом' where id = $1`, [U.ustaz]);
+ok('edit-name: ученик не меняет имя устаза (0 строк)', rUst.affectedRows === 0 && (await nameOf(U.ustaz)) === 'Новое ustaz');
+const rSt = await as(U.ustaz, `update profiles set display_name = 'взлом' where id = $1`, [U.st1]);
+ok('edit-name: устаз не меняет имя ученика (0 строк)', rSt.affectedRows === 0 && (await nameOf(U.st1)) === 'Новое st1');
+const rOut = await as(U.out, `update profiles set display_name = 'взлом' where id = $1`, [U.st1]);
+ok('edit-name: посторонний не меняет чужое имя (0 строк)', rOut.affectedRows === 0 && (await nameOf(U.st1)) === 'Новое st1');
+await expectDenied('edit-name: аноним не меняет имя', asAnon(`update profiles set display_name = 'взлом' where id = $1`, [U.st1]));
+await expectErr('edit-name: пустое имя запрещено', as(U.st1, `update profiles set display_name = '' where id = auth.uid()`));
+await expectErr('edit-name: имя длиннее 64 символов запрещено', as(U.st1, `update profiles set display_name = repeat('а', 65) where id = auth.uid()`));
+await db.query(`update profiles set tg_id = 701 where id = $1`, [newU]);
+await as(newU, `update profiles set display_name = 'Своё имя' where id = auth.uid()`);
+await db.query(`select upsert_tg_profile($1, 701, 'aibek2', 'Имя из Telegram')`, [newU]);
+const relog = await one(`select display_name, tg_username from profiles where id=$1`, [newU]);
+ok('edit-name: повторный вход через Telegram не перезаписывает имя', relog.display_name === 'Своё имя' && relog.tg_username === 'aibek2');
+for (const k of ['st1', 'ustaz', 'owner']) await db.query(`update profiles set display_name = $1 where id = $2`, [k, U[k]]);
 await expectErr('нельзя вставить себе членство в обход RPC', as(U.out, `insert into gym_members (gym_id, user_id, role) values ($1, auth.uid(), 'owner')`, [g1.id]));
 await expectErr('нельзя создать группу в обход RPC', as(U.out, `insert into gyms (name, invite_code) values ('xx', 'QQQQQQ')`));
 const upd = await as(U.st1, `update gym_members set role = 'owner' where user_id = auth.uid()`).catch(e => e);
@@ -592,6 +615,9 @@ console.log('\n===== Этап 2: устаз — настройки группы,
     && byId[U.st1].parts.A.count === sw1.parts.A.count && byId[U.st1].parts.B.count === sw1.parts.B.count
     && byId[U.st1].parts.A.today === sw1.parts.A.today && byId[U.st1].parts.A.to === sw1.parts.A.to && byId[U.st1].week_start === cur);
   ok('group_students: владелец группы видит список', (await gs(U.owner)).length === list.length);
+  await as(U.st1, `update profiles set display_name = 'Айбек' where id = auth.uid()`);
+  ok('edit-name: новое имя ученика сразу в group_students', (await gs(U.ustaz)).find((x) => x.user_id === U.st1)?.name === 'Айбек');
+  await db.query(`update profiles set display_name = 'st1' where id = $1`, [U.st1]);
   await expectCode('AC-42: group_students от ученика', 'forbidden', gs(U.st1));
   await expectCode('AC-44: group_students от постороннего', 'forbidden', gs(U.out));
   await expectCode('AC-20: group_students группы 1 от владельца группы 2', 'forbidden', gs(U.owner2));

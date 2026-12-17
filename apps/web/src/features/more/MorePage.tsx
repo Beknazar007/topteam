@@ -11,6 +11,7 @@ import { useTheme, type ThemeMode } from '../../lib/theme';
 import { openGuide } from '../guide/guide-store';
 import { ImportButton } from './ImportButton';
 import { LanguagePicker } from './LanguagePicker';
+import { NameEditor } from './NameEditor';
 import { RemindersSwitch } from './RemindersSwitch';
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -21,7 +22,7 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /**
- * «Ещё» (AC-36). «Как пользоваться», «Язык», «Тема», «Вид и размер шрифта», «Выйти»; у ученика ещё «Напоминания» (бот),
+ * «Ещё» (AC-36). Имя с кнопкой «Изменить» (edit-name, все роли), «Как пользоваться», «Язык», «Тема», «Вид и размер шрифта», «Выйти»; у ученика ещё «Напоминания» (бот),
  * «Не гасить экран», «Вибрация», «Звук нажатия» и «Загрузить данные из старого приложения».
  * Напоминания AC-39–40 получают только ученики, поэтому переключатель — только у ученика (план, этап 5).
  */
@@ -38,10 +39,7 @@ export function MorePage() {
   return (
     <>
       <h1 className="mb-1 text-[28px] font-black leading-tight tracking-tight">{t.more.title}</h1>
-      <div className="mb-2 truncate text-sm text-muted">
-        {profile.display_name}
-        {group ? ` · ${group.name}` : ''}
-      </div>
+      <NameEditor profile={profile} groupName={group?.name} />
 
       <button
         type="button"
