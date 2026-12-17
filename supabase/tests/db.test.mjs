@@ -332,22 +332,46 @@ console.log('\n===== Этап 1: мусхаф, страницы недели, н
   const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const prev = addDays(cur, -7);
 
-  // Ленивая неделя (ensure_week): +2 с переносом 604 → 1, пропуск недель, «Не сдал» — те же страницы
-  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 603, 604, 30)`, [g1.id, U.st3, addDays(cur, -21)]);
-  const ew = await one(`select (ensure_week($1, $2, $3::date)).*`, [g1.id, U.st3, cur]);
-  ok(`ensure_week: пропуск 3 недель → 603+6 → стр. ${ew.page_a}·${ew.page_b}`, ew.page_a === 5 && ew.page_b === 6);
-  const mid = await one(`select page_a, page_b from week_pages where user_id = $1 and week_start = $2`, [U.st3, addDays(cur, -14)]);
-  ok('ensure_week: +2 с переносом через 604 → 1 и 2; промежуточные недели записаны', mid?.page_a === 1 && mid?.page_b === 2);
-  ok('ensure_week: записано 4 недели', (await one(`select count(*)::int c from week_pages where user_id = $1`, [U.st3])).c === 4);
-  const fut = await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st3, addDays(cur, 7)]);
-  ok('ensure_week: будущая неделя считается (7), но не записывается',
-    fut.a === 7 && (await one(`select count(*)::int c from week_pages where user_id = $1`, [U.st3])).c === 4);
-  await db.query(`update week_pages set a_passed = false where user_id = $1 and week_start = $2`, [U.st3, addDays(cur, -7)]);
-  await db.query(`delete from week_pages where user_id = $1 and week_start = $2`, [U.st3, cur]);
-  const fail = await one(`select (ensure_week($1, $2, $3::date)).*`, [g1.id, U.st3, cur]);
-  ok('AC-16a: после «Не сдал» следующая неделя с теми же страницами (3·4)', fail.page_a === 3 && fail.page_b === 4 && fail.a_passed === null);
-  ok('ensure_week: без прошлых строк → null', (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st2, cur])).a === null);
+  // Ленивая неделя группы и ученика (миграция 23, group-page): страница — у группы, +2 за неделю с переносом 604 → 1,
+  // пропуск недель; «Не сдал» страницу не задерживает (AC-16a изменено 2026-12-17). Отдельная группа g3 — чтобы не задеть g1.
+  U.ow3 = 'aaaaaaaa-0000-4000-8000-000000000031'; U.st9 = 'aaaaaaaa-0000-4000-8000-000000000039'; U.st10 = 'aaaaaaaa-0000-4000-8000-000000000040';
+  for (const [k, id, tg] of [['ow3', U.ow3, 1031], ['st9', U.st9, 1039], ['st10', U.st10, 1040]]) {
+    await db.query(`insert into auth.users values ($1)`, [id]);
+    await db.query(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [id, tg, k]);
+  }
+  await db.query(`insert into app_owners (tg_id, note) values (1031, 'test3')`);
+  const g3 = (await as(U.ow3, `select * from create_group('Группа 3')`)).rows[0];
+  await as(U.st9, `select * from join_group($1)`, [g3.invite_code]);
+  await db.query(`insert into group_week_pages (gym_id, week_start, page_a, page_b, auto) values ($1, $2, 603, 604, false)`, [g3.id, addDays(cur, -21)]);
+  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 603, 604, 30)`, [g3.id, U.st9, addDays(cur, -21)]);
+  const ew = await one(`select (ensure_week($1, $2, $3::date)).*`, [g3.id, U.st9, cur]);
+  ok(`ensure_week: пропуск 3 недель → страница группы 603+6 → стр. ${ew.page_a}·${ew.page_b}`, ew.page_a === 5 && ew.page_b === 6 && ew.personal === false);
+  const gmid = await one(`select page_a, page_b, auto from group_week_pages where gym_id = $1 and week_start = $2`, [g3.id, addDays(cur, -14)]);
+  ok('ensure_group_week: +2 с переносом через 604 → 1 и 2; промежуточные недели группы записаны', gmid?.page_a === 1 && gmid?.page_b === 2 && gmid.auto === true);
+  const mid = await one(`select page_a, page_b from week_pages where user_id = $1 and week_start = $2`, [U.st9, addDays(cur, -14)]);
+  ok('ensure_week: промежуточные недели ученика — из страниц группы тех недель', mid?.page_a === 1 && mid?.page_b === 2);
+  ok('ensure_week: записано 4 недели ученика и 4 недели группы', (await one(`select count(*)::int c from week_pages where user_id = $1`, [U.st9])).c === 4
+    && (await one(`select count(*)::int c from group_week_pages where gym_id = $1`, [g3.id])).c === 4);
+  const fut = await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g3.id, U.st9, addDays(cur, 7)]);
+  ok('ensure_week: будущая неделя считается (7), но не записывается ни у ученика, ни у группы',
+    fut.a === 7 && (await one(`select count(*)::int c from week_pages where user_id = $1`, [U.st9])).c === 4
+    && (await one(`select count(*)::int c from group_week_pages where gym_id = $1`, [g3.id])).c === 4);
+  await db.query(`update week_pages set a_passed = false where user_id = $1 and week_start = $2`, [U.st9, addDays(cur, -7)]);
+  await db.query(`delete from week_pages where user_id = $1 and week_start = $2`, [U.st9, cur]);
+  const fail = await one(`select (ensure_week($1, $2, $3::date)).*`, [g3.id, U.st9, cur]);
+  ok('AC-16a (изменено): «Не сдал» не задерживает — неделя по странице группы (5·6)', fail.page_a === 5 && fail.page_b === 6 && fail.a_passed === null);
+  await as(U.st10, `select * from join_group($1)`, [g3.invite_code]);
+  const late = (await as(U.st10, `select student_week() r`)).rows[0].r;
+  ok('вступивший позже сразу на странице группы (5·6), прошлые недели не дописаны', late.assigned && late.page_a === 5 && late.group_page_a === 5
+    && late.personal === false && (await one(`select count(*)::int c from week_pages where user_id = $1`, [U.st10])).c === 1);
+  ok('ensure_week: у группы нет страницы → null', (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st2, cur])).a === null);
+  ok('ensure_group_week: у группы нет страницы → null', (await one(`select (ensure_group_week($1, $2::date)).page_a a`, [g1.id, cur])).a === null);
   await expectDenied('ensure_week недоступна ученику', as(U.st1, `select ensure_week($1, $2, $3::date)`, [g1.id, U.st1, cur]));
+  await expectDenied('ensure_group_week недоступна устазу', as(U.ow3, `select ensure_group_week($1, $2::date)`, [g3.id, cur]));
+  // st3 — история для итогов (4 недели, как раньше выводила ensure_week)
+  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values
+    ($1, $2, $3, 603, 604, 30), ($1, $2, $4, 1, 2, 30), ($1, $2, $5, 3, 4, 30), ($1, $2, $6, 5, 6, 30)`,
+    [g1.id, U.st3, addDays(cur, -21), addDays(cur, -14), addDays(cur, -7), cur]);
 
   // sync_reps (AC-23…27)
   await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 64, 65, 30), ($1, $2, $4, 62, 63, 30)`, [g1.id, U.st1, cur, prev]);
@@ -576,14 +600,18 @@ console.log('\n===== Этап 2: устаз — настройки группы,
   ok('owner2 видит только своих учеников', (await gs(U.owner2, g2.id)).map((x) => x.user_id).join() === U.st4);
 
   // ----- assign_page (AC-13, AC-14, AC-30) -----
+  // Страница группы (миграция 23): у всех сразу, у st1 (64) — совпадает с его прежней
+  const sg = (await as(U.ustaz, `select set_group_page($1, 64) r`, [g1.id])).rows[0].r;
+  ok('AC-13 (изменено): страница группы 64 · 65', sg.assigned === true && sg.page_a === 64 && sg.page_b === 65 && sg.week_start === cur);
+  ok('AC-11 (изменено): ученик без своей страницы сразу на странице группы', (await as(U.st2, `select student_week() r`)).rows[0].r.page_a === 64);
   const ap = (who, user, page, gym = g1.id) => as(who, `select * from assign_page($1, $2, $3)`, [gym, user, page]);
   const a604 = (await ap(U.ustaz, U.st2, 604)).rows[0];
-  ok('AC-13: стр. 604 → A = 604, B = 1, назначено вручную', a604.page_a === 604 && a604.page_b === 1 && a604.auto === false
-    && a604.set_by === U.ustaz && a604.reps === 30
+  ok('AC-13: личная стр. 604 → A = 604, B = 1, исключение недели', a604.page_a === 604 && a604.page_b === 1 && a604.auto === false
+    && a604.personal === true && a604.set_by === U.ustaz && a604.reps === 30
     && (await one(`select count(*)::int c from week_pages where user_id = $1 and week_start = $2 and page_a = 604`, [U.st2, cur])).c === 1);
-  ok('AC-13: ученик сразу видит страницу', (await as(U.st2, `select student_week() r`)).rows[0].r.page_a === 604);
-  ok('AC-13: следующая неделя считается от назначенной (604 → 2·3)',
-    (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st2, addDays(cur, 7)])).a === 2);
+  ok('AC-13: ученик сразу видит свою страницу', (await as(U.st2, `select student_week() r`)).rows[0].r.page_a === 604);
+  ok('AC-13 (изменено): следующая неделя — снова по группе (64 + 2 = 66)',
+    (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st2, addDays(cur, 7)])).a === 66);
   const st1Count = (await one(`select count(*)::int c from readings where user_id = $1 and week_start = $2 and undone_at is null`, [U.st1, cur])).c;
   const a100 = (await ap(U.owner, U.st1, 100)).rows[0];
   ok('AC-13: владелец группы тоже назначает; прочтения текущей недели на месте',
@@ -627,42 +655,41 @@ console.log('\n===== Этап 2: устаз — настройки группы,
   await expectErr('student_settings: запись в обход RPC запрещена', as(U.st1, `insert into student_settings (gym_id, user_id, reps) values ($1, $2, 1)`, [g1.id, U.st1]));
 
   // ----- set_part_verdict (AC-16, AC-16a) -----
-  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 10, 11, 30), ($1, $2, $4, 12, 13, 30)`,
-    [g1.id, U.st5, prev, cur]);
+  // У st5 строка текущей недели уже есть (страница группы, записана group_students / update_group_settings) — перезаписать
+  await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 10, 11, 30), ($1, $2, $4, 12, 13, 30)
+    on conflict (gym_id, user_id, week_start) do update set page_a = excluded.page_a, page_b = excluded.page_b`, [g1.id, U.st5, prev, cur]);
   const pv = (who, week, part, passed, comment = null, user = U.st5, gym = g1.id) =>
     as(who, `select * from set_part_verdict($1, $2, $3::date, $4, $5, $6)`, [gym, user, week, part, passed, comment]);
   const pages = async (w = cur) => { const x = await one(`select page_a, page_b from week_pages where user_id = $1 and week_start = $2`, [U.st5, w]); return `${x.page_a}·${x.page_b}`; };
   const v1 = (await pv(U.ustaz, prev, 'A', false, '  Повтори аят 5  ')).rows[0];
   ok('AC-16: «Не сдал» у A с комментарием (обрезан)', v1.a_passed === false && v1.a_comment === 'Повтори аят 5' && v1.verdict_by === U.ustaz);
-  ok(`AC-16a: после «Не сдал» следующая неделя — те же страницы (${await pages()})`, await pages() === '10·11');
+  ok(`AC-16a (изменено): после «Не сдал» страница следующей недели не меняется (${await pages()})`, await pages() === '12·13');
   await pv(U.ustaz, prev, 'A', true);
-  ok(`AC-16a: смена на «Сдал» — снова +2 (${await pages()}), комментарий снят`, await pages() === '12·13'
+  ok(`AC-16a (изменено): смена на «Сдал» — страницы те же (${await pages()}), комментарий снят`, await pages() === '12·13'
     && (await one(`select a_comment from week_pages where user_id = $1 and week_start = $2`, [U.st5, prev])).a_comment === null);
   await pv(U.owner, prev, 'B', false, 'Таджвид');
-  ok('AC-16a: «Не сдал» у B (владелец группы) — те же страницы', await pages() === '10·11');
+  ok('AC-16a (изменено): «Не сдал» у B (владелец группы) — страницы те же', await pages() === '12·13');
   await pv(U.ustaz, prev, 'B', null);
-  ok('AC-16a: отметка снята — без отметки = сдвиг +2', await pages() === '12·13');
   const wk5 = (await as(U.st5, `select a_passed, b_passed, a_comment from week_pages where week_start = $1`, [prev])).rows[0];
   ok('AC-16: ученик видит свою отметку', wk5.a_passed === true && wk5.b_passed === null);
   await pv(U.ustaz, cur, 'A', true, 'Мааша Аллах');
   const sw5 = (await as(U.st5, `select student_week() r`)).rows[0].r;
   ok('AC-16: отметка текущей недели — в неделе ученика (чип и комментарий)', sw5.verdicts.a_passed === true && sw5.verdicts.a_comment === 'Мааша Аллах');
-  await ap(U.ustaz, U.st5, 200);
-  await pv(U.ustaz, prev, 'A', false);
-  ok('AC-16a: ручное назначение следующей недели не перезаписывается', await pages() === '200·201');
-  ok('AC-16a: будущая неделя после «Не сдал» текущей — те же страницы',
-    await (async () => { await pv(U.ustaz, cur, 'B', false); return (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st5, addDays(cur, 7)])).a === 200; })());
+  await pv(U.ustaz, cur, 'B', false);
+  ok('AC-16a (изменено): «Не сдал» текущей недели — следующая неделя по группе (64 + 2 = 66)',
+    (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st5, addDays(cur, 7)])).a === 66);
   await pv(U.ustaz, cur, 'B', true);
-  ok('AC-16a: …и +2 после «Сдал»', (await one(`select (ensure_week($1, $2, $3::date)).page_a a`, [g1.id, U.st5, addDays(cur, 7)])).a === 202);
   await db.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 8, 9, 30)`, [g1.id, U.st5, addDays(cur, -14)]);
   await expectCode('AC-16: неделя W−2 — отметка закрыта', 'verdict_closed', pv(U.ustaz, addDays(cur, -14), 'A', true));
   await expectCode('сдача будущей недели', 'no_page', pv(U.ustaz, addDays(cur, 7), 'A', true));
-  // st6 — ученик без единой строки недели
+  // st6 — вступил позже: строк нет, но у группы страница есть — отметка ставится сразу
   U.st6 = 'bbbbbbbb-0000-4000-8000-000000000006';
   await db.query(`insert into auth.users values ($1)`, [U.st6]);
   await db.query(`insert into profiles (id, tg_id, display_name) values ($1, 1012, 'st6')`, [U.st6]);
   await as(U.st6, `select * from join_group($1)`, [g1.invite_code]);
-  await expectCode('сдача без назначенной страницы', 'no_page', pv(U.ustaz, cur, 'A', true, null, U.st6));
+  const v6 = (await pv(U.ustaz, cur, 'A', true, null, U.st6)).rows[0];
+  ok('сдача у вступившего позже — по странице группы', v6.a_passed === true && v6.page_a === 64);
+  await expectCode('сдача без назначенной страницы (у группы 2 страницы нет)', 'no_page', pv(U.owner2, cur, 'A', true, null, U.st4, g2.id));
   await expectCode('сдача: часть C', 'invalid_part', pv(U.ustaz, prev, 'C', true));
   await expectCode('сдача: комментарий 301 символ', 'comment_too_long', pv(U.ustaz, prev, 'A', true, 'я'.repeat(301)));
   ok('сдача: комментарий 300 символов принят', (await pv(U.ustaz, prev, 'A', true, 'я'.repeat(300))).rows[0].a_comment.length === 300);
@@ -1378,7 +1405,14 @@ console.log('\n===== Этап 6: импорт старого приложени�
     && (await row(`select count(*)::int c from week_pages where user_id = $1 and week_start = $2`, [V.st3, addD(cur, -21)])).c === 1);
   const w9 = await row(`select page_a, imported from week_pages where user_id = $1 and week_start = $2`, [V.st3, addD(cur, -7)]);
   ok('м9: неделя cur−7 (500/501) из файла не импортирована', !w9 || (w9.page_a !== 500 && w9.imported === false));
-  ok('м9: текущая неделя — продолжение цепочки устаза (50 + 4 = 54)', (await asU(V.st3, `select student_week() r`)).rows[0].r.page_a === 54);
+  // Миграция 23: своя цепочка ученика больше не продолжается — у группы нет страницы, значит и у ученика нет;
+  // после «Изменить для всех» — страница группы, прошлые недели из файла не трогаются
+  ok('group-page: без страницы группы своя цепочка не продолжается', (await asU(V.st3, `select student_week() r`)).rows[0].r.assigned === false);
+  await asU(V.ust, `select set_group_page($1, 70)`, [gid]);
+  ok('group-page: после страницы группы — 70; личные исключения st (64) и st2 (300) не тронуты',
+    (await asU(V.st3, `select student_week() r`)).rows[0].r.page_a === 70
+    && (await asU(V.st, `select student_week() r`)).rows[0].r.page_a === 64 && (await asU(V.st2, `select student_week() r`)).rows[0].r.page_a === 300
+    && (await row(`select count(*)::int c from week_pages where user_id = $1 and imported`, [V.st3])).c === 1);
 
   // ----- Права: только ученик и только себе -----
   for (const n of ['ust', 'own', 'out', 'own2']) await expectCode(`AC-42–44: import_legacy от ${n}`, 'forbidden', imp(V[n], file));
@@ -1395,9 +1429,11 @@ console.log('\n===== Этап 6: импорт старого приложени�
   // Группа 1: уроки Вс 18:00 и Чт 21:00, утро 08:00. Группа 2: урок в Чт 19:00, утро 16:00 (прямо в таблице — в обход м4).
   await q(`update gyms set lesson_thu = '19:00', morning_at = '16:00' where id = $1`, [gid2]);
   const W1 = '2026-03-01';
+  // Обе недели окна (до и после урока 08.03) — своими строками: страницы группы в марте нет (миграция 23 не выводит
+  // неделю от своей прошлой строки ученика)
   for (const n of ['ev1', 'ev2', 'ev3', 'ev4']) {
-    await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 64, 65, 30)`,
-      [['ev2', 'ev3'].includes(n) ? gid2 : gid, V[n], W1]);
+    await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 64, 65, 30), ($1, $2, $4, 66, 67, 30)`,
+      [['ev2', 'ev3'].includes(n) ? gid2 : gid, V[n], W1, '2026-03-08']);
   }
   let rid6 = 0;
   const read6 = async (n, cnt, w, part, at) => {
@@ -1465,6 +1501,188 @@ console.log('\n===== Этап 6: импорт старого приложени�
   ok('м4: утро 06:00 — сохраняется', (await ugs(V.ust, '06:00')).rows[0].morning_at === '06:00:00');
   await expectCode('update_group_settings от ученика — forbidden', 'forbidden', ugs(V.st, '06:00'));
   await d6.close();
+}
+
+// ===== Этап 7 (group-page) =====
+console.log('\n===== Этап 7: страница группы (group-page) =====');
+{
+  // Отдельная БД: права на новые RPC, страница группы и исключения, напоминания и перенос данных прода (миграция 23).
+  const d7 = await freshDb();
+  await applyMigrations(d7);
+  const q = (sql, params = []) => d7.query(sql, params);
+  const row = async (sql, params = []) => (await q(sql, params)).rows[0];
+  const asU = async (uid, sql, params = []) => {
+    await d7.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid ?? ''}', false); set role ${uid ? 'authenticated' : 'anon'};`);
+    try { return await d7.query(sql, params); } finally { await d7.exec('reset role'); }
+  };
+  const err = async (label, code, p) => { try { await p; ok(`${label} — ожидалась ошибка ${code}`, false); } catch (e) { ok(`${label} → ${e.message}`, code === 'denied' ? /permission denied/.test(e.message) : e.message === code); } };
+  const names = ['own', 'ust', 'a', 'b', 'c', 'out', 'own2', 'ust2', 'z', 'late'];
+  const V = Object.fromEntries(names.map((n, i) => [n, `7${String(i).padStart(7, '0')}-0000-4000-8000-000000000007`]));
+  for (const [i, n] of names.entries()) {
+    await q(`insert into auth.users values ($1)`, [V[n]]);
+    await q(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [V[n], 7000 + i, n]);
+  }
+  const gid = (await row(`insert into gyms (name, invite_code) values ('Медресе 7', 'RMD777') returning id`)).id;
+  const gid2 = (await row(`insert into gyms (name, invite_code) values ('Группа 7б', 'RMD778') returning id`)).id;
+  for (const [n, role, g] of [['own', 'owner', gid], ['ust', 'ustaz', gid], ['a', 'student', gid], ['b', 'student', gid], ['c', 'student', gid],
+    ['own2', 'owner', gid2], ['ust2', 'ustaz', gid2], ['z', 'student', gid2]]) {
+    await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, $3)`, [g, V[n], role]);
+  }
+  const cur = (await row(`select hifz_week_at($1, now())::text w`, [gid])).w;
+  const addD = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const sw = async (n) => (await asU(V[n], `select student_week() r`)).rows[0].r;
+  const gp = (who, g = gid) => asU(who, `select group_page($1) r`, [g]);
+  const sgp = (who, page, g = gid) => asU(who, `select set_group_page($1, $2) r`, [g, page]);
+  const csp = (who, user, g = gid) => asU(who, `select * from clear_student_page($1, $2)`, [g, user]);
+
+  for (const f of ['group_page', 'set_group_page', 'clear_student_page', 'ensure_group_week', 'hifz_group_page_json']) {
+    const sd = await row(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd?.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+  ok('RLS включена на group_week_pages', (await row(`select relrowsecurity r from pg_class where oid = 'public.group_week_pages'::regclass`)).r === true);
+
+  // ----- Пока у группы нет страницы -----
+  const g0 = (await gp(V.ust)).rows[0].r;
+  ok('group_page: у новой группы страницы нет', g0.assigned === false && g0.page_a === null && g0.week_start === cur);
+  ok('ученик без страницы группы — «Страница не назначена»', (await sw('a')).assigned === false && (await sw('a')).group_page_a === null);
+  await err('clear_student_page без страницы группы', 'no_group_page', csp(V.ust, V.a));
+
+  // ----- Права: set_group_page -----
+  await err('ученик ставит страницу группы', 'forbidden', sgp(V.a, 10));
+  await err('устаз чужой группы ставит странице группы 1', 'forbidden', sgp(V.ust2, 10));
+  await err('владелец чужой группы ставит странице группы 1', 'forbidden', sgp(V.own2, 10));
+  await err('посторонний ставит страницу группы', 'forbidden', sgp(V.out, 10));
+  await err('аноним ставит страницу группы', 'denied', sgp(null, 10));
+  await err('устаз группы 1 — странице группы 2', 'forbidden', sgp(V.ust, 10, gid2));
+  await err('страница 0', 'invalid_page', sgp(V.ust, 0));
+  await err('страница 605', 'invalid_page', sgp(V.ust, 605));
+  await err('страница null', 'invalid_page', sgp(V.ust, null));
+  ok('после отказов у группы страницы нет', (await row(`select count(*)::int c from group_week_pages`)).c === 0);
+  // ----- Права: group_page, clear_student_page -----
+  await err('group_page от ученика', 'forbidden', gp(V.a));
+  await err('group_page от устаза чужой группы', 'forbidden', gp(V.ust2));
+  await err('group_page от постороннего', 'forbidden', gp(V.out));
+  await err('group_page от анонима', 'denied', gp(null));
+  await err('clear_student_page от ученика (себе)', 'forbidden', csp(V.a, V.a));
+  await err('clear_student_page от устаза чужой группы', 'forbidden', csp(V.ust2, V.a));
+  await err('clear_student_page: устаз группы 1 — ученику группы 2', 'forbidden', csp(V.ust, V.z));
+  await err('clear_student_page от постороннего', 'forbidden', csp(V.out, V.a));
+  await err('clear_student_page от анонима', 'denied', csp(null, V.a));
+  await err('clear_student_page: устазу (у staff нет страниц)', 'not_a_student', csp(V.own, V.ust));
+
+  // ----- Устаз ставит страницу группы: сразу у всех -----
+  const s1 = (await sgp(V.ust, 64)).rows[0].r;
+  ok('set_group_page: A 64 · B 65, неделя текущая', s1.assigned && s1.page_a === 64 && s1.page_b === 65 && s1.week_start === cur && s1.auto === false);
+  const ga = await sw('a');
+  ok('ученик сразу видит страницу группы (Чтение/Неделя)', ga.assigned && ga.page_a === 64 && ga.page_b === 65 && ga.personal === false && ga.group_page_a === 64);
+  const part = (await row(`select hifz_current_part($1, now()) p`, [gid])).p;
+  const op = (n, k) => ({ id: `0000000${k}-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`, op: 'add', kind: 'page', week: cur, part, at: Date.now() - 60_000 + n * 1000 });
+  const r1 = (await asU(V.a, `select sync_reps($1::jsonb) r`, [JSON.stringify([op(1, 7), op(2, 7)])])).rows[0].r;
+  ok('ученик читает по странице группы (sync_reps → ok)', r1.results.every((x) => x.status === 'ok'));
+  const list = (await asU(V.ust, `select group_students($1) r`, [gid])).rows[0].r;
+  ok('group_students: у всех учеников страница группы, без исключений', list.length === 3 && list.every((x) => x.assigned && x.page_a === 64 && x.personal === false));
+  ok('владелец тоже ставит странице группы и читает её', (await sgp(V.own, 64)).rows[0].r.page_a === 64 && (await gp(V.own)).rows[0].r.page_a === 64);
+
+  // ----- Исключение: личная страница ученику на эту неделю -----
+  const ex = (await asU(V.ust, `select * from assign_page($1, $2, 300)`, [gid, V.b])).rows[0];
+  ok('assign_page: личная страница 300 — исключение недели', ex.page_a === 300 && ex.page_b === 301 && ex.personal === true);
+  ok('ученик с исключением видит свою страницу и страницу группы', (await sw('b')).page_a === 300 && (await sw('b')).personal === true && (await sw('b')).group_page_a === 64);
+  ok('group_page: исключений 1', (await gp(V.ust)).rows[0].r.personal === 1);
+  const same = (await asU(V.ust, `select * from assign_page($1, $2, 64)`, [gid, V.c])).rows[0];
+  ok('assign_page: страница, равная странице группы, — не исключение', same.page_a === 64 && same.personal === false);
+  // ----- «Изменить для всех»: исключение остаётся, остальные — на новой странице, прочтения на месте -----
+  const s2 = (await sgp(V.ust, 604)).rows[0].r;
+  ok('set_group_page 604 → B = 1', s2.page_a === 604 && s2.page_b === 1);
+  const a2 = await sw('a');
+  ok('после смены — у ученика 604·1, прочтения недели на месте', a2.page_a === 604 && a2.page_b === 1 && a2.parts[part].count === 2);
+  ok('исключение (300) не тронуто сменой страницы группы', (await sw('b')).page_a === 300 && (await sw('b')).personal === true);
+  ok('следующая неделя группы — +2 с переносом 604 → 2·3', (await row(`select (ensure_group_week($1, $2::date)).page_a a`, [gid, addD(cur, 7)])).a === 2
+    && (await row(`select (ensure_week($1, $2, $3::date)).page_b b`, [gid, V.a, addD(cur, 7)])).b === 3);
+  ok('следующая неделя ученика с исключением — снова по группе (2)', (await row(`select (ensure_week($1, $2, $3::date)).page_a a`, [gid, V.b, addD(cur, 7)])).a === 2);
+  ok('будущие недели не записаны', (await row(`select count(*)::int c from group_week_pages where week_start > $1`, [cur])).c === 0
+    && (await row(`select count(*)::int c from week_pages where week_start > $1`, [cur])).c === 0);
+  // ----- «Как у группы» -----
+  const cl = (await csp(V.ust, V.b)).rows[0];
+  ok('clear_student_page: снова страница группы 604·1', cl.page_a === 604 && cl.page_b === 1 && cl.personal === false);
+  ok('group_page: исключений 0', (await gp(V.ust)).rows[0].r.personal === 0);
+  ok('владелец снимает исключение', (await asU(V.ust, `select * from assign_page($1, $2, 5)`, [gid, V.b])).rows[0].personal === true
+    && (await csp(V.own, V.b)).rows[0].page_a === 604);
+  // ----- «Сдал / Не сдал» не меняют страницу группы -----
+  await asU(V.ust, `select * from set_part_verdict($1, $2, $3::date, 'A', false, 'повтори')`, [gid, V.a, cur]);
+  ok('«Не сдал» — страница ученика и группы прежние, следующая неделя +2',
+    (await sw('a')).page_a === 604 && (await gp(V.ust)).rows[0].r.page_a === 604
+    && (await row(`select (ensure_week($1, $2, $3::date)).page_a a`, [gid, V.a, addD(cur, 7)])).a === 2);
+  // ----- Вступивший позже -----
+  await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, 'student')`, [gid, V.late]);
+  ok('вступивший позже сразу на странице группы', (await sw('late')).page_a === 604);
+  // ----- RLS group_week_pages -----
+  const seenG = async (who) => (await asU(who, `select count(*)::int c from group_week_pages where gym_id = $1`, [gid])).rows[0].c;
+  ok('RLS group_week_pages: ученик и устаз своей группы видят', await seenG(V.a) === 1 && await seenG(V.ust) === 1);
+  ok('RLS group_week_pages: чужая группа и посторонний — пусто', await seenG(V.ust2) === 0 && await seenG(V.z) === 0 && await seenG(V.out) === 0);
+  await err('RLS group_week_pages: аноним не читает', 'denied', asU(null, `select count(*) from group_week_pages`));
+  const upd = await asU(V.ust, `update group_week_pages set page_a = 1 where gym_id = $1`, [gid]).catch((e) => e);
+  ok('group_week_pages: устаз не правит в обход RPC', upd instanceof Error || upd.affectedRows === 0);
+  await err('group_week_pages: ученик не вставляет в обход RPC', 'denied', asU(V.a, `insert into group_week_pages (gym_id, week_start, page_a, page_b) values ($1, $2, 1, 2)`, [gid2, cur]));
+  const upw = await asU(V.a, `update week_pages set personal = true, page_a = 1 where user_id = auth.uid()`).catch((e) => e);
+  ok('week_pages: ученик не ставит себе исключение в обход RPC', upw instanceof Error || upw.affectedRows === 0);
+
+  // ----- Импорт: прошлые недели — история, текущая — страница группы -----
+  const pw = { [addD(cur, -7)]: { a: 10, b: 11 } };
+  const imp = (await asU(V.c, `select import_legacy($1::jsonb) r`, [JSON.stringify({ events: [], marks: {}, pw })])).rows[0].r;
+  ok(`импорт: прошлая неделя — история (${JSON.stringify(imp)}), текущая — страница группы`, imp.weeks === 1 && (await sw('c')).page_a === 604
+    && (await row(`select imported from week_pages where user_id = $1 and week_start = $2`, [V.c, addD(cur, -7)])).imported === true);
+
+  // ----- Напоминания: ученик без своих строк, но в группе со страницей (март 2026, Вс 01.03) -----
+  const gidR = (await row(`insert into gyms (name, invite_code) values ('Медресе 7р', 'RMD779') returning id`)).id;
+  const rU = '70000099-0000-4000-8000-000000000007';
+  await q(`insert into auth.users values ($1)`, [rU]);
+  await q(`insert into profiles (id, tg_id, display_name) values ($1, 7099, 'rem')`, [rU]);
+  await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, 'student')`, [gidR, rU]);
+  await q(`insert into group_week_pages (gym_id, week_start, page_a, page_b, auto) values ($1, '2026-02-22', 62, 63, false)`, [gidR]);
+  await row(`select hifz_reminders('2026-03-02T02:05:00Z'::timestamptz) n`);   // Пн 08:05
+  const mt = await row(`select text from notifications where user_id = $1 and kind = 'hifz_morning'`, [rU]);
+  ok(`напоминание по странице группы (+2 от прошлой недели группы): ${mt?.text}`, Boolean(mt?.text?.includes('стр. 64')));
+
+  // ----- Перенос данных прода (миграция 23 поверх данных миграций 13–22) -----
+  const before23 = (f) => f < '20261217000023';
+  const lg = await freshDb();
+  await applyMigrations(lg, before23);
+  const L = Object.fromEntries(['o', 'p1', 'p2', 'p3', 'p4', 'q1', 'e1'].map((n, i) => [n, `9${String(i).padStart(7, '0')}-0000-4000-8000-000000000023`]));
+  for (const [n, id] of Object.entries(L)) {
+    await lg.query(`insert into auth.users values ($1)`, [id]);
+    await lg.query(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [id, 9300 + Object.keys(L).indexOf(n), n]);
+  }
+  const lgA = (await lg.query(`insert into gyms (name, invite_code) values ('Прод А', 'PRODAA') returning id`)).rows[0].id;
+  const lgB = (await lg.query(`insert into gyms (name, invite_code) values ('Прод Б', 'PRODBB') returning id`)).rows[0].id;
+  const lgE = (await lg.query(`insert into gyms (name, invite_code) values ('Пустая', 'PRODEE') returning id`)).rows[0].id;
+  for (const [n, g, role] of [['o', lgA, 'owner'], ['p1', lgA, 'student'], ['p2', lgA, 'student'], ['p3', lgA, 'student'], ['p4', lgA, 'student'],
+    ['q1', lgB, 'student'], ['e1', lgE, 'student']]) {
+    await lg.query(`insert into gym_members (gym_id, user_id, role) values ($1, $2, $3)`, [g, L[n], role]);
+  }
+  const lcur = (await lg.query(`select hifz_week_at($1, now())::text w`, [lgA])).rows[0].w;
+  // Группа А: p1, p2 — 100 на текущей неделе; p3 — 200; p4 — 98 две недели назад (старая цепочка: 98 → 100 → 102)
+  await lg.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps, auto) values
+    ($1, $2, $6, 100, 101, 30, false), ($1, $3, $6, 100, 101, 30, false), ($1, $4, $6, 200, 201, 30, false), ($1, $5, $7, 98, 99, 30, false)`,
+    [lgA, L.p1, L.p2, L.p3, L.p4, lcur, addD(lcur, -14)]);
+  // Группа Б: только прошлая неделя у единственного ученика → по старым правилам текущая = 52
+  await lg.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 50, 51, 30)`, [lgB, L.q1, addD(lcur, -7)]);
+  try { await applyMigrations(lg, (f) => !before23(f)); ok('миграция 23 применяется поверх данных прода', true); }
+  catch (e) { ok('миграция 23 применяется поверх данных прода: ' + e.message, false); }
+  const gA = (await lg.query(`select page_a, page_b, auto from group_week_pages where gym_id = $1 and week_start = $2`, [lgA, lcur])).rows[0];
+  ok(`перенос: страница группы А — самая частая (${gA?.page_a})`, gA?.page_a === 100 && gA.page_b === 101 && gA.auto === false);
+  const pers = Object.fromEntries((await lg.query(`select user_id, page_a, personal from week_pages where gym_id = $1 and week_start = $2`, [lgA, lcur])).rows.map(r => [r.user_id, r]));
+  ok('перенос: p1, p2 (100) и p4 (98 → 102 по старой цепочке) — p1, p2 на группе, p3 (200) и p4 (102) — исключения',
+    pers[L.p1].personal === false && pers[L.p2].personal === false && pers[L.p3].personal === true && pers[L.p3].page_a === 200
+    && pers[L.p4].page_a === 102 && pers[L.p4].personal === true);
+  ok('перенос: группа Б — страница группы 52 (от старой цепочки ученика)',
+    (await lg.query(`select page_a from group_week_pages where gym_id = $1 and week_start = $2`, [lgB, lcur])).rows[0]?.page_a === 52);
+  ok('перенос: группа без страниц у учеников — без страницы группы', (await lg.query(`select count(*)::int c from group_week_pages where gym_id = $1`, [lgE])).rows[0].c === 0);
+  ok('перенос: строки недель не потеряны', (await lg.query(`select count(*)::int c from week_pages`)).rows[0].c >= 6);
+  ok('перенос: следующая неделя — +2 от группы у всех, включая исключения',
+    (await lg.query(`select (ensure_week($1, $2, $3::date)).page_a a`, [lgA, L.p1, addD(lcur, 7)])).rows[0].a === 102
+    && (await lg.query(`select (ensure_week($1, $2, $3::date)).page_a a`, [lgA, L.p3, addD(lcur, 7)])).rows[0].a === 102);
+  await lg.close();
+  await d7.close();
 }
 
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
