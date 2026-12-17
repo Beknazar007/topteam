@@ -1,7 +1,9 @@
 // Ошибки на словах (этап 3): чтение word_marks через RLS и RPC mark_word / set_mark_fixed / delete_mark.
 // Права проверяет БД: ученик — только себе, staff — ученикам своей группы; скрытие кнопок — не защита.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../supabase';
+import { errorText, supabase } from '../supabase';
+import { useT } from '../i18n';
+import { toast } from '../toast';
 import { openCount, type Mark } from '../marks';
 import { useMe } from '../me';
 import { STUDENTS_KEY } from './group';
@@ -43,6 +45,7 @@ export interface MarkWordInput {
 
 export function useMarkWord() {
   const inv = useInvalidateMarks();
+  const t = useT();
   return useMutation({
     mutationFn: async (v: MarkWordInput): Promise<Mark> => {
       const { data, error } = await supabase.rpc('mark_word', {
@@ -56,6 +59,8 @@ export function useMarkWord() {
       return data as Mark;
     },
     onSuccess: () => inv(),
+    // Тост — здесь, а не в mutate(): автосохранение при закрытии шторки идёт после размонтирования (ревью этапа 3, м1)
+    onError: (e) => toast(errorText(e, t)),
   });
 }
 

@@ -5,7 +5,7 @@ import { Chip } from '../ui/Chip';
 import { useDeleteMark, useFixMark, useMarkWord } from '../../lib/api/marks';
 import { useT } from '../../lib/i18n';
 import { findWord, surahName, type Mushaf } from '../../lib/mushaf';
-import { keyParts, markRights, type Mark } from '../../lib/marks';
+import { keyParts, markRights, wordSheetChanged, type Mark } from '../../lib/marks';
 import { errorText } from '../../lib/supabase';
 import { haptic } from '../../lib/feedback';
 import { toast } from '../../lib/toast';
@@ -39,7 +39,9 @@ export function WordSheet({
 }) {
   const t = useT();
   const mark = marks?.find((m) => m.word_key === target.key);
-  const [note, setNote] = useState(mark?.note ?? '');
+  // Пока поле не трогали, оно показывает заметку с сервера (отметки могли догрузиться после открытия — ревью этапа 3, №1)
+  const [draft, setDraft] = useState<string | null>(null);
+  const note = draft ?? mark?.note ?? '';
   const markWord = useMarkWord();
   const fix = useFixMark();
   const del = useDeleteMark();
@@ -48,12 +50,13 @@ export function WordSheet({
   const word = findWord(mushaf, target.key, target.page) || mark?.word || '';
   const busy = markWord.isPending || fix.isPending || del.isPending;
   const fail = (e: unknown) => toast(errorText(e, t));
-  const changed = Boolean(mark) && rights.edit && note.trim() !== (mark?.note ?? '');
+  const changed = wordSheetChanged(mark, rights.edit, draft);
 
   const save = (after?: () => void) =>
     markWord.mutate(
       { userId, wordKey: target.key, page: target.page, word, note: note.trim() },
-      { onSuccess: () => after?.(), onError: fail },
+      // Ошибку сохранения показывает сам useMarkWord: при закрытии шторки компонент уже размонтирован (ревью этапа 3, м1)
+      { onSuccess: () => after?.() },
     );
 
   const close = () => {
@@ -78,7 +81,7 @@ export function WordSheet({
         maxLength={1000}
         value={note}
         readOnly={!rights.edit}
-        onChange={(e) => setNote(e.target.value)}
+        onChange={(e) => setDraft(e.target.value)}
         placeholder={staff ? t.errors.noteStaff : t.errors.noteStudent}
         aria-label={staff ? t.errors.noteStaff : t.errors.noteStudent}
         className="w-full resize-none rounded-2xl border border-line bg-surface2 px-4 py-3 text-base text-text placeholder:text-dim read-only:opacity-80"

@@ -726,6 +726,8 @@ console.log('\n===== Этап 3: ошибки и замечания на сло�
   await expectCode('неверный word_key (сура 115)', 'invalid_word', mw(U.st1, U.st1, '115:1:1', 562, W, ''));
   await expectCode('неверный word_key (аят 31 в Аль-Мульк)', 'invalid_word', mw(U.st1, U.st1, '67:31:1', 562, W, ''));
   await expectCode('неверный word_key (слово 0 — номер аята)', 'invalid_word', mw(U.st1, U.st1, '67:5:0', 562, W, ''));
+  await expectCode('ключ с ведущими нулями (ревью этапа 3, м2)', 'invalid_word', mw(U.st1, U.st1, '067:05:2', 562, W, ''));
+  await expectCode('номер слова больше 300', 'invalid_word', mw(U.st1, U.st1, '67:5:301', 562, W, ''));
   await expectCode('пустое слово', 'invalid_word', mw(U.st1, U.st1, '67:5:3', 562, '  ', ''));
   await expectCode('страница не той суры', 'invalid_page', mw(U.st1, U.st1, '67:5:3', 100, W, ''));
   await expectCode('страница 605', 'invalid_page', mw(U.st1, U.st1, '114:1:1', 605, W, ''));

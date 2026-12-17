@@ -45,3 +45,12 @@ export function markRights(mark: Pick<Mark, 'author'> | undefined, staff: boolea
   const own = !mark || staff || mark.author === 'student';
   return { edit: own, del: Boolean(mark) && own, fix: Boolean(mark) };
 }
+
+/**
+ * Есть ли несохранённая правка заметки: только у существующей отметки, только если поле трогали (draft ≠ null)
+ * и текст отличается от сервера. Не тронутое поле не сохраняется при закрытии — иначе пустое поле, открытое до загрузки
+ * отметок, стирало бы заметку (ревью этапа 3, №1).
+ */
+export function wordSheetChanged(mark: Pick<Mark, 'note'> | undefined, canEdit: boolean, draft: string | null): boolean {
+  return Boolean(mark) && canEdit && draft !== null && draft.trim() !== mark!.note;
+}

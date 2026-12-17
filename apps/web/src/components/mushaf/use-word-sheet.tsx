@@ -12,7 +12,9 @@ export function useWordSheet({ mushaf, userId, staff }: { mushaf: Mushaf | null;
   const marks = useMarks(userId);
   const [target, setTarget] = useState<WordTarget | null>(null);
   const map = useMemo(() => marksMap(marks.data), [marks.data]);
-  const onWordTap = userId ? (key: string, page: number) => setTarget({ key, page }) : undefined;
+  // Шторка открывается только когда отметки загружены: иначе на уже отмеченном слове она открылась бы как новая
+  // (пустая заметка, «Отметить ошибку» стёрла бы заметку — ревью этапа 3, №1)
+  const onWordTap = userId && marks.isSuccess ? (key: string, page: number) => setTarget({ key, page }) : undefined;
   const node =
     target && mushaf && userId ? (
       <WordSheet key={target.key} target={target} onClose={() => setTarget(null)} mushaf={mushaf} marks={marks.data} userId={userId} staff={staff} />

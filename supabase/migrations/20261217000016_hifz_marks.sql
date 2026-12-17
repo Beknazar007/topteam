@@ -85,6 +85,9 @@ begin
   select * into sr from surahs where n = s;
   -- Слово 0 — номер аята (знак ۝), его не отмечают
   if sr.n is null or a < 1 or a > sr.ayahs or wi < 1 then raise exception 'invalid_word'; end if;
+  -- Только канонический ключ без ведущих нулей («067:05:2» был бы дублем той же отметки), слов в аяте — не больше 300
+  -- (ревью этапа 3, м2; самый длинный аят 2:282 — около 130 слов)
+  if p_word_key <> s || ':' || a || ':' || wi or wi > 300 then raise exception 'invalid_word'; end if;
   if length(v_word) = 0 or length(v_word) > 100 then raise exception 'invalid_word'; end if;
   -- Страница — в пределах суры (сура может начинаться на странице, где кончается предыдущая)
   select coalesce(min(start_page), 604) into next_start from surahs where n = s + 1;
