@@ -1,5 +1,8 @@
 // Рассылка уведомлений из очереди в Telegram. Вызывается pg_cron каждую минуту (заголовок x-cron-secret).
+// Очередь наполняют hifz_reminders (утро, вечер, за 2 ч до урока) и RPC устаза (замечание, вердикт по фрагменту).
+// Текст уже на языке получателя; кнопка «Открыть Kazyk · Хифз» — по profiles.lang (claim_notifications.lang).
 import { admin, env, json, tg } from '../_shared/util.ts';
+import { notificationPayload } from '../_shared/bot-texts.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -13,13 +16,9 @@ Deno.serve(async (req) => {
   const site = env('SITE_URL');
   let sent = 0;
   let failed = 0;
-  for (const n of (data ?? []) as { id: number; tg_id: number; text: string }[]) {
-    const res = await tg('sendMessage', {
-      chat_id: n.tg_id,
-      text: n.text,
-      disable_web_page_preview: true,
-      reply_markup: { inline_keyboard: [[{ text: 'Открыть TopTeam', web_app: { url: site } }]] },
-    }).catch((e) => ({ ok: false, description: String(e) }));
+  for (const n of (data ?? []) as { id: number; tg_id: number; text: string; lang: string | null }[]) {
+    // Без parse_mode: заметка устаза уходит простым текстом, экранировать нечего
+    const res = await tg('sendMessage', notificationPayload(n, site)).catch((e) => ({ ok: false, description: String(e) }));
     if (res.ok) {
       sent++;
     } else {

@@ -1,17 +1,37 @@
+import { lazy, type ComponentType } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
-import { RequireAuth, RequireOnboarded } from './guards';
+import { RequireAuth, RequireMember, RequireStaff, RequireStudent } from './guards';
 import { LoginPage } from '../features/auth/LoginPage';
 import { JoinPage } from '../features/onboarding/JoinPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
-import { TodayPage } from '../features/today/TodayPage';
-import { FeedPage } from '../features/feed/FeedPage';
-import { LeaderboardPage } from '../features/leaderboard/LeaderboardPage';
-import { ProfilePage } from '../features/profile/ProfilePage';
-import { NewWodPage } from '../features/wod/NewWodPage';
-import { AthletePage } from '../features/profile/AthletePage';
-import { StatsPage } from '../features/profile/StatsPage';
-import { WeekPage } from '../features/week/WeekPage';
+import { MorePage } from '../features/more/MorePage';
+import { ReadingPage } from '../features/reading/ReadingPage';
+import { ErrorsPage } from '../features/errors/ErrorsPage';
+import { isStaff, useMe } from '../lib/me';
+
+// Экраны устаза, заучивания, мусхафа и недели — отдельными чанками (ревью: бандл был ~590 КБ).
+// «Чтение», «Ошибки», «Ещё», вход и онбординг остаются в основном чанке: с них начинается работа ученика.
+const named = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })));
+const WeekPage = named(() => import('../features/reading/WeekPage'), 'WeekPage');
+const MushafPage = named(() => import('../features/mushaf/MushafPage'), 'MushafPage');
+const StudentsPage = named(() => import('../features/students/StudentsPage'), 'StudentsPage');
+const StudentCard = named(() => import('../features/students/StudentCard'), 'StudentCard');
+const StudentMushafPage = named(() => import('../features/students/StudentMushafPage'), 'StudentMushafPage');
+const GoalsPage = named(() => import('../features/hifz/GoalsPage'), 'GoalsPage');
+const GoalPage = named(() => import('../features/hifz/GoalPage'), 'GoalPage');
+const GroupPage = named(() => import('../features/group/GroupPage'), 'GroupPage'); // QR-код — только здесь
+
+/** «/»: ученику — «Чтение», устазу и владельцу — «Ученики» (AC-6). «Неделя» открывается кнопкой с «Чтения». */
+function RoleHome() {
+  const me = useMe();
+  if (isStaff(me.data?.role)) return <Navigate to="/students" replace />;
+  return <ReadingPage />;
+}
+
+// Старые экраны TopTeam — на главный экран роли (AC-47)
+const LEGACY = ['feed', 'leaderboard', 'profile', 'athlete/:id', 'stats', 'wod/new'];
 
 export function App() {
   return (
@@ -20,19 +40,29 @@ export function App() {
       <Route path="/join/:code" element={<JoinPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/onboarding" element={<OnboardingPage />} />
-        <Route element={<RequireOnboarded />}>
-          <Route path="/wod/new" element={<NewWodPage />} />
+        <Route element={<RequireMember />}>
           <Route element={<AppLayout />}>
-            <Route index element={<TodayPage />} />
-            <Route path="feed" element={<FeedPage />} />
-            <Route path="leaderboard" element={<LeaderboardPage />} />
-            <Route path="profile" element={<ProfilePage />} />
-            <Route path="athlete/:id" element={<AthletePage />} />
-            <Route path="week" element={<WeekPage />} />
-            <Route path="stats" element={<StatsPage />} />
+            <Route index element={<RoleHome />} />
+            <Route path="mushaf" element={<MushafPage />} />
+            <Route path="hifz/:id" element={<GoalPage />} />
+            <Route path="more" element={<MorePage />} />
+            <Route element={<RequireStudent />}>
+              <Route path="week" element={<WeekPage />} />
+              <Route path="hifz" element={<GoalsPage />} />
+              <Route path="errors" element={<ErrorsPage />} />
+            </Route>
+            <Route element={<RequireStaff />}>
+              <Route path="students" element={<StudentsPage />} />
+              <Route path="students/:id" element={<StudentCard />} />
+              <Route path="students/:id/page/:p" element={<StudentMushafPage />} />
+              <Route path="group" element={<GroupPage />} />
+            </Route>
           </Route>
         </Route>
       </Route>
+      {LEGACY.map((p) => (
+        <Route key={p} path={`/${p}`} element={<Navigate to="/" replace />} />
+      ))}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

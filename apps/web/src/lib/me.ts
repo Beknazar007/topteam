@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 
-export type Role = 'athlete' | 'coach' | 'owner';
-export type Scale = 'RX' | 'Scaled' | 'Beginner';
+/** Роли в группе (gym_members.role). Владелец платформы без группы — отдельный признак isAppOwner. */
+export type Role = 'owner' | 'ustaz' | 'student';
 
 export interface Profile {
   id: string;
@@ -11,78 +11,97 @@ export interface Profile {
   tg_username: string | null;
   display_name: string;
   avatar_url: string | null;
-  sex: 'm' | 'f' | null;
-  default_scale: Scale;
-  week_goal: number;
   notify: boolean;
+  lang: 'ru' | 'ky';
 }
-export interface Gym {
+/** Группа — таблица gyms (в интерфейсе — «группа»). */
+export interface Group {
   id: string;
   name: string;
-  city: string | null;
   invite_code: string;
-}
-export interface Stats {
-  xp: number;
-  level: number;
-  workouts: number;
-  pr_count: number;
-  streak_weeks: number;
-  best_streak: number;
-  freezes: number;
-  week_start: string | null;
-  week_workouts: number;
-  fires_given: number;
-  fires_received: number;
-  podiums: number;
-  wins: number;
+  lesson_sun: string; // 'HH:MM:SS', урок в воскресенье по Бишкеку
+  lesson_thu: string;
+  morning_at: string; // утреннее напоминание
+  reps_default: number;
 }
 export interface Me {
   profile: Profile;
-  gym: Gym | null;
+  group: Group | null;
   role: Role | null;
-  stats: Stats | null;
+  isAppOwner: boolean;
 }
 
 export const ME_KEY = ['me'];
 
-/** Текущий пользователь: профиль, зал (первый), роль и статистика. */
+/** Устаз и владелец группы — «staff»: экраны «Ученики» и «Группа». */
+export function isStaff(role: Role | null | undefined): boolean {
+  return role === 'ustaz' || role === 'owner';
+}
+
+/** Главный экран роли: ученик — «Чтение» (/), staff — «Ученики» (AC-6, AC-42). */
+export function homePath(role: Role | null | undefined): string {
+  return isStaff(role) ? '/students' : '/';
+}
+
+type MeClient = Pick<typeof supabase, 'from' | 'rpc'>;
+
+/**
+ * Профиль, группа, роль и признак владельца платформы.
+ * Ошибка любого из трёх запросов — это ошибка загрузки (экран «Повторить»), а не «нет группы» / «не владелец»:
+ * иначе сбой сети отправил бы участника на онбординг (замечание ревью этапа 0, №1).
+ */
+export async function fetchMe(client: MeClient, uid: string): Promise<Me | null> {
+  const [p, m, o] = await Promise.all([
+    client.from('profiles').select('*').eq('id', uid).maybeSingle(),
+    client.from('gym_members').select('role, gyms(*)').eq('user_id', uid).maybeSingle(),
+    client.rpc('is_app_owner'),
+  ]);
+  if (p.error) throw p.error;
+  if (m.error) throw m.error;
+  if (o.error) throw o.error;
+  if (!p.data) return null;
+  const group = (m.data?.gyms as unknown as Group | null) ?? null;
+  return {
+    profile: p.data as Profile,
+    group,
+    role: group ? ((m.data?.role as Role) ?? null) : null,
+    isAppOwner: o.data === true,
+  };
+}
+
+const meCacheKey = (uid: string) => `kz.me.${uid}`;
+function readCachedMe(uid: string): Me | undefined {
+  try {
+    const v = localStorage.getItem(meCacheKey(uid));
+    return v ? (JSON.parse(v) as Me) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function writeCachedMe(uid: string, me: Me | null) {
+  try {
+    if (me) localStorage.setItem(meCacheKey(uid), JSON.stringify(me));
+    else localStorage.removeItem(meCacheKey(uid));
+  } catch {
+    /* приватный режим */
+  }
+}
+
+/** Текущий пользователь: профиль, группа (одна, AC-5), роль и признак владельца платформы. */
 export function useMe() {
   const { session } = useAuth();
   const uid = session?.user.id;
   return useQuery({
     queryKey: [...ME_KEY, uid],
     enabled: Boolean(uid),
-    queryFn: async (): Promise<Me | null> => {
-      const [p, m, s] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', uid!).maybeSingle(),
-        supabase
-          .from('gym_members')
-          .select('role, joined_at, gyms(*)')
-          .eq('user_id', uid!)
-          .order('joined_at')
-          .limit(1)
-          .maybeSingle(),
-        supabase.from('user_stats').select('*').eq('user_id', uid!).maybeSingle(),
-      ]);
-      if (p.error) throw p.error;
-      if (!p.data) return null;
-      const gym = (m.data?.gyms as unknown as Gym | null) ?? null;
-      return { profile: p.data as Profile, gym, role: (m.data?.role as Role) ?? null, stats: (s.data as Stats) ?? null };
+    // Последний профиль — на устройстве: без сети приложение открывается с ним (мусхаф и «Чтение» офлайн, AC-25, AC-35),
+    // а сервер всё равно перезапрашивается сразу (initialDataUpdatedAt: 0)
+    initialData: () => (uid ? readCachedMe(uid) : undefined),
+    initialDataUpdatedAt: 0,
+    queryFn: async () => {
+      const me = await fetchMe(supabase, uid!);
+      writeCachedMe(uid!, me);
+      return me;
     },
   });
-}
-
-/** Начало текущей недели (Пн) по Бишкеку — как bishkek_week_start() в БД. */
-export function bishkekWeekStart(now = new Date()): string {
-  const local = new Date(now.getTime() + 6 * 3600_000); // UTC+6
-  const dow = (local.getUTCDay() + 6) % 7; // 0 = Пн
-  local.setUTCDate(local.getUTCDate() - dow);
-  return local.toISOString().slice(0, 10);
-}
-
-/** Тренировок на этой неделе с учётом того, что week_start в БД мог остаться от прошлой недели. */
-export function weekDone(stats: Stats | null): number {
-  if (!stats) return 0;
-  return stats.week_start === bishkekWeekStart() ? stats.week_workouts : 0;
 }

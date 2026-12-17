@@ -3,15 +3,15 @@
   "title": "Парные результаты",
   "branch": "feature/team-results",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/12",
-  "next": "release",
-  "waiting_for": "pr_merge",
+  "next": "publisher",
+  "waiting_for": "tag_confirm",
   "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
     "video-producer": 0
   },
-  "version": null,
+  "version": "1.0.0",
   "artifacts": {
     "spec": "specs/team-results.md",
     "plan": "specs/team-results.plan.md",
@@ -48,7 +48,8 @@
       "apps/web/src/features/feed/FeedPage.tsx",
       "apps/web/src/features/profile/ProfileView.tsx",
       "apps/web/src/features/profile/StatsPage.tsx"
-    ]
+    ],
+    "changelog": "CHANGELOG.md"
   },
   "history": [
     {
@@ -132,6 +133,18 @@
       "at": "2026-11-27T22:45+06:00",
       "result": "подтверждено (повторный прогон): весь набор 39 passed / 0 failed, tests/team-results 30 passed / 0 failed; прежние 4 падения зелёные; AC-1…AC-23 в названиях тестов; e2e не менялись с 026e1e8; стенд чистый; поправок к отчёту нет",
       "next": "ворота pr_merge (мерж = деплой в прод) → release"
+    },
+    {
+      "agent": "human",
+      "at": "2026-11-30T21:56+06:00",
+      "result": "pr_merge открыты: PR #2 смержен, Deploy supabase и Deploy web зелёные",
+      "next": "release"
+    },
+    {
+      "agent": "release",
+      "at": "2026-11-30T22:10+06:00",
+      "result": "v1.0.0 (первый тег, MINOR-фича «Парные результаты» в первом релизе): CHANGELOG.md создан, apps/web/package.json и package-lock.json → 1.0.0, локальный коммит «Release v1.0.0»; деплой мержа fcbd67f: web ✓, supabase ✓; push и тег ждут подтверждения",
+      "next": "ворота tag_confirm → publisher (режим 2)"
     }
   ]
 }

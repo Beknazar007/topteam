@@ -1,4 +1,6 @@
 node_modules/
 playwright-report/
 test-results/
-.stand-today
+# Снимок базы стенда и сборка фронтенда — пересобираются при каждом прогоне
+.stand/
+.web-dist/

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Хифз">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preload" href="fonts/UthmanicHafs.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=22">
+<title>Хифз · трекер чтения</title>
+</head>
+<body>
+<div id="app">
+  <main id="main"></main>
+  <nav id="tabs"></nav>
+</div>
+<div id="toast"></div>
+<div id="sheet" hidden><div class="backdrop"></div><div class="panel"><div class="grab"></div><button class="x" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="body"></div></div></div>
+<div id="boot"><div class="spin"></div></div>
+<script src="mushaf-data.js?v=22"></script>
+<script src="app.js?v=22"></script>
+</body>
+</html>

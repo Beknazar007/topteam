@@ -11,7 +11,7 @@ export function Avatar({ name, url, size = 40 }: { name: string; url?: string | 
   return (
     <div
       style={style}
-      className="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#3a3f4b] to-surface2 font-extrabold text-text"
+      className="flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-line to-surface2 font-extrabold text-text"
     >
       {initials || '🙂'}
     </div>

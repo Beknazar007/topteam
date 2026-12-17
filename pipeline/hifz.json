@@ -1,0 +1,203 @@
+{
+  "feature": "hifz",
+  "title": "Kazyk · Хифз — трекер чтения и заучивания Корана (переделка TopTeam)",
+  "branch": "feature/hifz",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/13",
+  "next": "verifier",
+  "waiting_for": null,
+  "review_iteration": 1,
+  "build_stage": 6,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/hifz.md",
+    "plan": "specs/hifz.plan.md",
+    "review": "reviews/hifz.md",
+    "e2e": [
+      "e2e/tests/hifz/outsider.spec.ts",
+      "e2e/tests/hifz/owner.spec.ts",
+      "e2e/tests/hifz/student.spec.ts",
+      "e2e/tests/hifz/ustaz.spec.ts",
+      "e2e/stand/{backend,seed,people,env,global-setup}.ts",
+      "e2e/fixtures/{app,colors}.ts",
+      "e2e/reports/hifz.md",
+      "e2e/playwright-report/"
+    ],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": null,
+    "code": [
+      "supabase/migrations/20261217000013_hifz_reset.sql",
+      "supabase/tests/db.test.mjs",
+      "supabase/scripts/wipe-legacy.mjs",
+      "supabase/scripts/set-owner.mjs",
+      "apps/web/scripts/check-dist.mjs",
+      "apps/web/src/lib/{theme.tsx,theme-mode.ts,prefs.ts,me.ts,supabase.ts,telegram.ts}",
+      "apps/web/src/lib/i18n/{index.ts,fmt.ts,ru.ts,ky.ts}",
+      "apps/web/src/app/{App.tsx,AppLayout.tsx,guards.tsx}",
+      "apps/web/src/components/ui/{BottomNav,SideNav,nav,icons,ComingSoon}.tsx",
+      "apps/web/src/features/{auth/LoginPage,onboarding/OnboardingPage,onboarding/JoinPage,group/GroupPage,group/InviteCard,more/MorePage,more/LanguagePicker}.tsx",
+      "supabase/migrations/20261217000014_hifz_reading.sql",
+      "supabase/scripts/gen-surahs.mjs",
+      "apps/web/public/{mushaf/mushaf-data.js,fonts/UthmanicHafs.woff2,_headers}",
+      "apps/web/src/lib/{mushaf.ts,mushaf-sha.ts,hifz-week.ts,offline-queue.ts,feedback.ts,toast.ts,api/reading.ts}",
+      "apps/web/src/components/mushaf/{MushafSheet,GotoSheet,ViewSheet,MushafStatus}.tsx",
+      "apps/web/src/components/ui/{PlusButton,ProgressRing,Chip,Toast,Switch}.tsx",
+      "apps/web/src/features/{reading/ReadingPage,reading/WeekView,reading/WeekPage,mushaf/MushafPage}.tsx",
+      "supabase/migrations/20261217000015_hifz_ustaz.sql",
+      "apps/web/src/lib/{api/group.ts,students-sort.ts,students-sort.test.ts,use-now.ts}",
+      "apps/web/src/components/ui/Stepper.tsx",
+      "apps/web/src/features/students/{StudentsPage,StudentCard,StudentMushafPage,AssignSheet,GoalSheet,VerdictBlock}.tsx",
+      "apps/web/src/features/students/assigned-toast.ts",
+      "apps/web/src/features/group/GroupSettings.tsx",
+      "supabase/migrations/20261217000016_hifz_marks.sql",
+      "apps/web/src/lib/{marks.ts,marks.test.ts,api/marks.ts}",
+      "apps/web/src/components/mushaf/{WordSheet.tsx,use-word-sheet.tsx}",
+      "apps/web/src/components/ui/Badge.tsx",
+      "apps/web/src/features/errors/{ErrorsPage,ErrorList}.tsx",
+      "apps/web/src/features/students/StudentErrors.tsx",
+      "supabase/migrations/20261217000017_hifz_goals.sql",
+      "apps/web/src/lib/{goals.ts,goals.test.ts,api/goals.ts,api/goals.test.ts}",
+      "apps/web/src/features/hifz/{GoalsPage,GoalPage,GoalEditSheet,GoalRow}.tsx",
+      "apps/web/src/features/hifz/goal-text.ts",
+      "apps/web/src/features/students/StudentGoals.tsx",
+      "apps/web/src/components/mushaf/WordSheet.test.tsx",
+      "supabase/migrations/20261217000018_hifz_reminders.sql",
+      "supabase/functions/_shared/bot-texts.ts",
+      "supabase/functions/{tg-webhook,notify-send}/index.ts",
+      "apps/web/src/lib/bot-texts.test.ts",
+      "apps/web/src/features/more/{RemindersSwitch,RemindersSwitch.test}.tsx",
+      "supabase/migrations/20261217000019_hifz_import.sql",
+      "supabase/migrations/20261217000020_hifz_reminders_window.sql",
+      "apps/web/src/lib/{import.ts,import.test.ts,theme.contrast.test.ts}",
+      "apps/web/src/features/more/{ImportButton,ImportButton.test}.tsx",
+      "apps/web/src/features/guide/{Stories,Stories.test,GuideHost}.tsx",
+      "apps/web/src/features/guide/{story-texts,story-texts.test,guide-store}.ts",
+      "apps/web/{vite.config.ts,tailwind.config.js}",
+      "apps/web/src/styles/index.css",
+      "docs/04-architecture.md",
+      "supabase/migrations/20261217000021_hifz_import_history.sql",
+      "apps/web/src/lib/{chunk-reload.ts,chunk-reload.test.ts}",
+      "apps/web/src/main.tsx",
+      "supabase/migrations/20261217000022_hifz_import_before_ustaz.sql"
+    ],
+    "source": "reference/hifz/"
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-12-17",
+      "result": "спека-черновик: 48 AC (устаз, ученик, посторонний, удаление TopTeam), 12 открытых вопросов; требование удалить все данные прода противоречит правилу CLAUDE.md — нужно отдельное исключение и «да» человека",
+      "next": "architect"
+    },
+    {
+      "agent": "pm",
+      "at": "2026-12-17",
+      "result": "правка по ответам человека: 12 вопросов закрыты как решения (название «Kazyk · Хифз», группы и устазов назначает только владелец, страницы — только устаз, импорт в v1, «Не сдал» — страница прежняя, ky пишет разработчик, разовое исключение на удаление данных); ежедневные напоминания по умолчанию вкл. (утро 08:00 с нормой дня, 20:00 при невыполнении, за 2 ч до урока, о замечании устаза) — AC-39, AC-39a, AC-40, AC-40a, AC-41; новая фича «Заучивание» (сура + аяты с–по) — AC-49…AC-61; правлены AC-2, 3, 6, 7, 9, 10, 12, 16a, 21, 29, 31, 33, 35–37, 42, 45; 3 новых открытых вопроса; статус — черновик",
+      "next": "architect"
+    },
+    {
+      "agent": "pm",
+      "at": "2026-12-17",
+      "result": "дизайн: раздел «Дизайн» (палитра reference/style.css), тема «Бумага» по умолчанию — тёплый лист вместо белого, полноценная тема «Ночь» без чисто белого, «Как в системе», контраст WCAG — AC-62…AC-65; правлены AC-21, AC-36 («Фон страницы» → «Тема»), AC-53; статус — черновик",
+      "next": "architect"
+    },
+    {
+      "at": "2026-12-16T20:08:59.320Z",
+      "agent": "main",
+      "note": "Спека утверждена человеком («утверждаю», «приступить к разработке»). Открытые вопросы 1–3 закрыты решениями по умолчанию: навигация как предложено; вердикт по фрагменту сообщать в боте; фрагмент только в пределах одной суры."
+    },
+    {
+      "agent": "architect",
+      "at": "2026-12-17T+06:00",
+      "result": "план specs/hifz.plan.md: 7 этапов (0 снос CrossFit + роли owner/ustaz/student + каркас/темы/i18n; 1 мусхаф и чтение ученика с офлайн-очередью sync_reps; 2 устаз: ученики, назначения, сдача; 3 ошибки и замечания; 4 заучивание; 5 напоминания hifz_reminders + бот; 6 импорт, сторис, контраст, ky), миграции 20261217000013…19, этапы — PR в интеграционную feature/hifz, в main — один релиз; удаление данных прода — скрипт wipe-legacy.mjs после отдельного «да», владелец — app_owners через set-owner.mjs; 5 вопросов человеку (исключение TopTeam07Bot в AC-47, anon=42501, кто снимает дамп, tg_id владельца, снос nominations) — не блокируют этап 0; объём XL",
+      "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T02:56+06:00",
+      "result": "этап 0 в feature/hifz: миграция 13 (снос CrossFit, роли student/ustaz/owner, app_owners, create_group/join_group/set_member_role/remove_member), db.test.mjs переписан (121 OK: 13 миграций + 108 проверок, включая прогон «до 012 → данные → 013» и предполётную проверку); wipe-legacy.mjs и set-owner.mjs (не запускались); publish-day.mjs и coach-assistant.md удалены; фронтенд: снос CrossFit, темы Бумага/Ночь/Как в системе, ru/ky, навигация по ролям, онбординг по коду, группа и участники, «Ещё», заглушки этапов 1–6, редиректы AC-47, check-dist; lint ok, vitest 19 passed, build ok; 390px без горизонтального скролла (13 скриншотов); правка CLAUDE.md — отдельным коммитом, ждёт одобрения человека (AC-48)",
+      "next": "verifier (режим developer), затем reviewer, итерация 1"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-17T02:58+06:00",
+      "result": "этап 0, итерация 1: НУЖНЫ ИСПРАВЛЕНИЯ — 1 важно (useMe глотает ошибки gym_members/is_app_owner), 5 мелочей; БД/RLS/миграция 013/скрипты — без замечаний; db 121 OK, lint ok, vitest 19, build ok",
+      "next": "developer — исправить №1, итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T07:52+06:00",
+      "result": "этап 1 в feature/hifz (коммиты 8e00621, b4c0f4c, 1802f05) + исправления ревью этапа 0 (6d733fb: useMe бросает ошибки gym_members/is_app_owner, set-owner ≤ bigint; гонка join_group → already_in_group — в миграции 14). Миграция 14: surahs (114, 6236 аятов), student_settings, week_pages, readings + RLS, hifz_week_at/part_*/norm, ensure_week, student_week, student_stats, sync_reps. Фронтенд: мусхаф (SHA-256, Workbox CacheFirst), «Чтение» с +1/отменой и офлайн-очередью, «Неделя», «Мусхаф» (стрелки, свайп, переход, вид), «Ещё» (вид, экран, вибрация, звук). db 212 OK (14 миграций + 198), lint ok, vitest 60 passed, build ok (check-dist: SHA и запрещённые строки); 390px без горизонтального скролла (13 экранов, Бумага/Ночь); офлайн-очередь и офлайн-перезагрузка мусхафа проверены в vite preview",
+      "next": "verifier (режим developer), затем reviewer"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-17T+06:00",
+      "result": "этап 1, итерация 1: НУЖНЫ ИСПРАВЛЕНИЯ — 2 важно (нажатия без сети после воскресного урока теряются: invalid_week на старой неделе из кеша; тест invalid_week падает в окне Вс 18:00–18:05), 8 мелочей; исправления ревью этапа 0 приняты; права/RLS/идемпотентность/неделя-норма/мусхаф без замечаний; db ok, lint ok, vitest 60, build ok",
+      "next": "developer — исправить №1–2 этапа 1, итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T08:10+06:00",
+      "result": "этап 2 в feature/hifz (21cc366 миграция 15: update_group_settings, group_students, assign_page, set_student_reps, set_part_verdict + hifz_require_student; a6fd642 экраны «Ученики», карточка ученика со «Сдачей», мусхаф ученика, настройки группы, отметки прошлых недель у ученика) + исправления ревью этапа 1 отдельным коммитом bd02a4b (№1 rollWeek — неделя на устройстве после Вс-урока без сети + vitest; №2 детерминированный тест invalid_week на cur−14 и фиксированной границе ±5 мин; м2 гонки sync_reps (dup, undone_at is null) и повтор status error в очереди до 5 раз; м7 шрифт без immutable; м5 — отложено до этапа 5). db: 307 OK (15 миграций + 292 проверки), lint ok, vitest 74 passed (8 файлов), build ok (check-dist); 390px без горизонтального скролла — 20 экранов (Бумага/Ночь), ученик с /students и /group уводится на «Чтение»",
+      "next": "verifier (режим developer), затем reviewer — этап 2, итерация 1; этап 1 — итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T08:30+06:00",
+      "result": "этап 3 в feature/hifz (57eadf8 миграция 16: word_marks + RLS, mark_word/set_mark_fixed/delete_mark, notify_student, group_students.open_marks, уведомление hifz_remark ru/ky; afc269b по просьбе после ревью этапов 1–2: sync_reps — итог отмены через v_done (5 проигранных попыток → error), set_part_verdict — не-воскресенье → bad_week, с тестами; 3e33090 фронтенд: шторка слова, «Ошибки» с «К уроку/Исправлено», бейдж вкладки, ошибки на листе в «Чтении»/«Мусхафе»/листе ученика, «Ошибки (n)» в карточке). db: 386 OK, 0 FAIL; lint ok; vitest 82 passed (9 файлов); build ok (check-dist); 390px без горизонтального скролла — 22 экрана (Бумага/Ночь)",
+      "next": "verifier (режим developer), затем reviewer — этап 3, итерация 1"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T08:45+06:00",
+      "result": "этап 4 в feature/hifz: 12d4649 исправления ревью этапа 3 (№1 шторка слова — открытие только после загрузки отметок и автосохранение только при правке поля + vitest; м1 тост ошибки mark_word в хуке; м2 канонический ключ слова и номер слова ≤ 300 — в миграции 16 до выкатки и в 17); 683159d миграция 17 (hifz_goals + RLS, FK readings/word_marks, save_goal/delete_goal/set_goal_ready/set_goal_verdict/set_goal_note, student_goals/goal_detail, mark_word с p_goal, sync_reps kind=goal, student_stats learned_ayahs/learned_surahs/passed_goals, group_students ready_goals, уведомления hifz_verdict/hifz_remark ru/ky); 4fb2da7 и 6a00a82 фронтенд («Заучивание», фрагмент с подсветкой аятов и +1/отменой через офлайн-очередь, шторка цели, блок в карточке ученика, итоги, пометка «Заучивание: …» в «Ошибках»). db: 521 OK, 0 FAIL; lint ok; vitest 103 passed (12 файлов); build ok (check-dist); 390px без горизонтального скролла — 21 экран (Бумага/Ночь)",
+      "next": "verifier (режим developer), затем reviewer — этап 4, итерация 1; этап 3 — итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T11:40+06:00",
+      "result": "этап 5 в feature/hifz: f054fdb миграция 18 (notifications_hifz_once, hifz_pace_target — норма как pace() (м5 ревью этапа 1), hifz_reminders: утро по morning_at группы, вечер 20:00–22:00 при невыполненной норме, за 2 ч до урока; ru/ky; claim_notifications с lang, notify_off и без напоминаний старше 2 ч; pg_cron hifz-reminders */5); 52d36ef тексты бота Kazyk · Хифз ru/ky в _shared/bot-texts.ts, tg-webhook (start/join/login/stop/notify, язык профиля, setup с командами ru и ky) и notify-send (кнопка по lang, без parse_mode — м5 ревью этапа 3); 662b33c переключатель «Напоминания» в «Ещё» у ученика. db: 568 OK, 0 FAIL; lint ok; vitest 112 passed (14 файлов); build ok (check-dist); 390px без горизонтального скролла — 5 экранов «Ещё» (Бумага/Ночь/ky/устаз/переключение). deno нет — функции проверены tsc с заглушками Deno",
+      "next": "verifier (режим developer), затем reviewer — этап 5, итерация 1"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T11:53+06:00",
+      "result": "этап 6 в feature/hifz: b2c7231 миграции 19 (import_legacy: events→readings c md5-id, marks→word_marks, pw прошлых недель; invalid_file/file_too_large/forbidden) и 20 (исправление ревью этапа 5: №1 утро только пока идёт часть момента morning_at и ≤ 3 ч, вечер не в день начала части — Вс/Чт после урока; м2 notifications.expires_at; м3; м4 invalid_morning 05:00–12:00; м5 not_member в claim; м1; м7); 7debeda импорт в «Ещё» и сторис «Как пользоваться» (ru/ky, по ролям, один раз при первом входе ученика); a6d2da1 lazy-экраны и vendor-чанки (основной 588 → 94 КБ, все < 500 КБ); c05c763 палитры и theme.contrast.test (AC-62–65), полнота ky; 8f9230e docs/04-architecture §0; 52c9fa5 FileReader + тест ImportButton. db: 622 OK, 0 FAIL; lint ok; vitest 149 passed (19 файлов); build ok (check-dist); 390px без горизонтального скролла — 16 экранов (Бумага/Ночь/ky/устаз/владелец). CLAUDE.md не правлен — предложение для человека (AC-48)",
+      "next": "verifier (режим developer), затем reviewer — этап 6, итерация 1; этап 5 — итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T12:02+06:00",
+      "result": "этап 6, исправления ревью итерации 1: 897eee3 миграция 21 — №1 (вариант А): week_pages.imported, ensure_week не выводит неделю от импортированных строк, ученик без страницы устаза остаётся «не назначен» (тест), м1 прочтения только прошлых недель, м3 слово — строка, м4 битые недели пропускаются; acb8c37 м6 vite:preloadError → перезагрузка не чаще раза в минуту. м7 — в CLAUDE.md остатков про тренера уже нет. db: 629 OK, 0 FAIL; lint ok; vitest 151 passed (20 файлов); build ok (check-dist)",
+      "next": "verifier (режим developer), затем reviewer — этап 6, итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T12:06+06:00",
+      "result": "м9 ревью этапа 6 (ит. 2): миграция 22 — import_legacy берёт недели pw только раньше первой не-импортированной недели ученика; тест (цепочка устаза с cur−14 50/51, файл cur−7 500/501 → не импортирована, текущая 54). db: 633 OK, 0 FAIL; lint ok; vitest 151 passed; build ok",
+      "next": "verifier / человек — выкат по плану"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-12-17T12:30+06:00",
+      "result": "новый стенд e2e без Docker: PGlite со всеми миграциями (1…22) + подмена Supabase через context.route, vite build + preview, фейковая сессия; старые CrossFit-тесты и Docker-стенд удалены. 94 теста (outsider 16, owner 9, student 41, ustaz 28) в Pixel 7 / 390px: 93 passed, 1 failed — баг 1: приглашение /join/<КОД> во вторую группу молча уводит на «Чтение» без текста «Вы уже состоите в группе «…»» (AC-5; RPC already_in_group верный). Не покрыто e2e: AC-27 (зависит от дня/часа), AC-39/39a/40/41 (pg_cron и бот — тесты БД). Отчёт e2e/reports/hifz.md",
+      "next": "verifier (режим qa)"
+    }
+  ],
+  "build_stage_status": {
+    "0": "done (developer, проход 1); ждёт verifier",
+    "1": "исправлено по ревью итерации 1 (bd02a4b); ждёт verifier/reviewer, итерация 2",
+    "2": "done (developer, проход 1); ждёт verifier",
+    "3": "исправлено по ревью итерации 1 (12d4649: №1, м1, м2); ждёт verifier/reviewer, итерация 2",
+    "4": "done (developer, проход 1); ждёт verifier/reviewer",
+    "5": "исправлено по ревью итерации 1 (b2c7231, миграция 20: №1, м1–м5, м7); ждёт verifier/reviewer, итерация 2",
+    "6": "одобрено ревью ит. 2; м9 исправлено миграцией 22"
+  }
+}

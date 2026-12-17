@@ -3,9 +3,9 @@ import type { ButtonHTMLAttributes } from 'react';
 type Variant = 'primary' | 'ghost' | 'telegram';
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-accent text-white',
+  primary: 'bg-accent text-onaccent',
   ghost: 'bg-surface2 text-text',
-  telegram: 'bg-tg text-white',
+  telegram: 'bg-tg text-ontg',
 };
 
 export function Button({

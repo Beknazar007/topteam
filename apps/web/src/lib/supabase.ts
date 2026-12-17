@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import { fmt } from './i18n/fmt';
+import { ru, type Dict } from './i18n/ru';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -6,7 +8,7 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const isSupabaseConfigured = Boolean(url && anonKey);
 
 if (!isSupabaseConfigured) {
-  console.warn('[TopTeam] VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY не заданы — см. apps/web/.env.example');
+  console.warn('VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY не заданы — см. apps/web/.env.example');
 }
 
 export const supabase = createClient(url ?? 'http://localhost:54321', anonKey ?? 'missing-anon-key', {
@@ -24,34 +26,50 @@ export async function callFunction<T>(name: string, body: unknown): Promise<{ st
   return { status: res.status, data };
 }
 
-/** Понятный текст ошибки RPC для пользователя. */
-export function errorText(e: unknown): string {
-  const msg = (e as { message?: string })?.message ?? String(e);
-  const map: Record<string, string> = {
-    invalid_invite_code: 'Неверный код зала',
-    not_authenticated: 'Нужно войти заново',
-    forbidden: 'Недостаточно прав',
-    // раньше already_logged: поиск идёт по вхождению подстроки
-    partner_already_logged: 'Напарник уже записан в этом блоке — выберите другого напарника',
-    invalid_partner: 'Этого напарника выбрать нельзя',
-    paired_locked: 'В блоке уже есть результаты — режим «В парах» менять нельзя',
-    invalid_paired: 'Разминку и заминку нельзя сделать парной',
-    invalid_date: 'Неверная дата',
-    already_logged: 'Ты уже записал результат этого WOD',
-    wod_closed: 'Запись закрыта: WOD старше 3 дней',
-    wod_not_found: 'WOD не найден',
-    invalid_score: 'Проверь результат — значение выглядит неверно',
-    wod_has_results: 'Нельзя удалить: уже есть результаты',
-    invalid_benchmark: 'Бенчмарк не найден',
-    invalid_comment: 'Комментарий: от 1 до 500 символов',
-    rate_limited: 'Слишком часто — подожди минутку',
-    own_item: 'Себе 🔥 поставить нельзя',
-    cannot_change_own_role: 'Свою роль менять нельзя',
-    not_loggable: 'В этот блок результат не записывается',
-    invalid_kind: 'Неверный тип блока',
-    // после wod_not_found: поиск идёт по вхождению подстроки
-    not_found: 'Не найдено',
-  };
-  for (const [k, v] of Object.entries(map)) if (msg.includes(k)) return v;
-  return 'Что-то пошло не так. Попробуй ещё раз.';
+/** Понятный текст ошибки RPC для пользователя на языке интерфейса (t = useT()). */
+export function errorText(e: unknown, t: Dict = ru): string {
+  const err = e as { message?: string; details?: string; detail?: string } | null;
+  const msg = err?.message ?? String(e);
+  // already_in_group: название текущей группы приходит в detail (AC-5)
+  if (msg.includes('already_in_group')) {
+    const name = err?.details ?? err?.detail;
+    return name ? fmt(t.err.already_in_group, { name }) : t.err.already_in_group_plain;
+  }
+  const codes = [
+    'invalid_invite_code',
+    'invalid_name',
+    'not_authenticated',
+    'forbidden',
+    'cannot_change_own_role',
+    'invalid_role',
+    'not_a_member',
+    'not_a_student',
+    'invalid_time',
+    'invalid_week',
+    'no_page',
+    'forbidden_past_week',
+    'invalid_op',
+    'invalid_reps',
+    'invalid_page',
+    'verdict_closed',
+    'invalid_part',
+    'comment_too_long',
+    'bad_week',
+    'invalid_word',
+    'note_too_long',
+    'invalid_goal',
+    'invalid_surah',
+    'invalid_ayah',
+    'invalid_range',
+    'invalid_due',
+    'too_many_goals',
+    'goal_closed',
+    'invalid_verdict',
+    'invalid_morning',
+    'file_too_large',
+    'invalid_file',
+  ] as const;
+  // Длинные коды раньше коротких: forbidden_past_week содержит forbidden
+  for (const k of [...codes].sort((a, b) => b.length - a.length)) if (msg.includes(k)) return t.err[k];
+  return t.err.generic;
 }

@@ -1,16 +1,31 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="paper">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0B0C0F" />
+    <meta name="theme-color" content="#efe6cf" />
+    <meta name="description" content="Трекер чтения и заучивания Корана" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <meta name="apple-mobile-web-app-title" content="Хифз" />
+    <link rel="icon" type="image/png" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-    <title>TopTeam</title>
+    <title>Kazyk · Хифз</title>
+    <script>
+      // Тема до React, чтобы не было вспышки светлого экрана ночью (AC-64). Логика — как resolveTheme() в src/lib/theme.tsx;
+      // цвета строки состояния — фон темы (--bg в src/styles/index.css).
+      (function () {
+        var m = 'system';
+        try { m = localStorage.getItem('kz.theme') || 'system'; } catch (e) {}
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var t = m === 'night' || (m !== 'paper' && dark) ? 'night' : 'paper';
+        document.documentElement.setAttribute('data-theme', t);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', t === 'night' ? '#070708' : '#efe6cf');
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
