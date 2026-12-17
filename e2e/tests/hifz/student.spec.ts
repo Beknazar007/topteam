@@ -29,6 +29,12 @@ async function swipe(page: Page, dir: 'left' | 'right') {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await cdp.detach();
 }
+/** Сменить часть на «Чтении»: карточки A/B свёрнуты в одну строку (reading-compact) — раскрыть её, если закрыта. */
+async function pickPart(page: Page, part: 'A' | 'B') {
+  const bar = page.getByTestId('parts-toggle');
+  if ((await bar.getAttribute('aria-expanded')) !== 'true') await bar.click();
+  await page.getByRole('button', { name: new RegExp(`^${part}\\s*Стр\\.`) }).click();
+}
 const otherPart = (p: 'A' | 'B') => (p === 'A' ? 'B' : 'A');
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
@@ -41,16 +47,22 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(page.getByRole('link', { name: 'Неделя' })).toBeVisible();
   });
 
-  test('AC-21: «Чтение» — карточки A/B, темп, «До урока», лист, +1 ≥ 96px, отмена ≥ 48px, «Сегодня» и «Осталось»', async ({ page, seed }) => {
+  test('AC-21: «Чтение» — строка части (раскрывается в карточки A/B), темп, «До урока», лист, +1 ≥ 96px, отмена ≥ 48px, «Сегодня» и «Осталось»', async ({ page, seed }) => {
     await loginAs(page, ROLE, '/');
+    // reading-compact: по умолчанию — одна тонкая строка «A · Стр. 64 · n/30 ▾», карточек нет
+    const bar = page.getByTestId('parts-toggle');
+    const cur = seed.part === 'A' ? PAGE_A : PAGE_A + 1;
+    await expect(bar).toHaveAttribute('aria-expanded', 'false');
+    await expect(bar).toContainText(`${seed.part}Стр. ${cur}`);
+    await expect(bar).toContainText('/30');
+    const h = (await page.getByTestId('parts-bar').boundingBox())!.height;
+    expect(h).toBeLessThanOrEqual(48);
+    await expect(page.getByRole('link', { name: 'Неделя' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Вид и размер шрифта' })).toBeVisible();
     const cardA = page.getByRole('button', { name: new RegExp(`^A\\s*Стр\\. ${PAGE_A}`) });
     const cardB = page.getByRole('button', { name: new RegExp(`^B\\s*Стр\\. ${PAGE_A + 1}`) });
-    await expect(cardA).toContainText('/30');
-    await expect(cardB).toContainText('/30');
-    await expect(seed.part === 'A' ? cardA : cardB).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByText(/по плану|последний день|срок прошёл|Готово/).first()).toBeVisible();
-    await expect(page.getByText(/До урока:/)).toBeVisible();
-    await expect(page.locator(`[data-p="${seed.part === 'A' ? PAGE_A : PAGE_A + 1}"]`)).toBeVisible(); // лист текущей страницы
+    await expect(cardA).toHaveCount(0);
+    await expect(page.locator(`[data-p="${cur}"]`)).toBeVisible(); // лист текущей страницы
     const p = await plus(page).boundingBox();
     expect(Math.min(p!.width, p!.height)).toBeGreaterThanOrEqual(96);
     const u = await undo(page).boundingBox();
@@ -58,11 +70,40 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(plus(page)).toHaveAccessibleName(new RegExp(`${seed.part === 'A' ? READS_SEEDED : 0} / 30$`));
     await expect(page.getByText('Сегодня', { exact: true })).toBeVisible();
     await expect(page.getByText(/Осталось \d+|✓ Готово/)).toBeVisible();
+    await expectNoHScroll(page);
+    // Нажатие на строку раскрывает карточки A/B, темп и «До урока»
+    await bar.click();
+    await expect(bar).toHaveAttribute('aria-expanded', 'true');
+    await expect(cardA).toContainText('/30');
+    await expect(cardB).toContainText('/30');
+    await expect(seed.part === 'A' ? cardA : cardB).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText(/по плану|последний день|срок прошёл|Готово/).first()).toBeVisible();
+    await expect(page.getByText(/До урока:/)).toBeVisible();
+    await expectNoHScroll(page);
     // Нажатие на карточку переключает часть
     await (seed.part === 'A' ? cardB : cardA).click();
     await expect(seed.part === 'A' ? cardB : cardA).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(`[data-p="${seed.part === 'A' ? PAGE_A + 1 : PAGE_A}"]`)).toBeVisible();
-    await expectNoHScroll(page);
+    await expect(bar).toContainText(`Стр. ${seed.part === 'A' ? PAGE_A + 1 : PAGE_A}`);
+    // Раскрытое состояние запоминается на устройстве; повторное нажатие сворачивает
+    await page.reload();
+    await expect(page.getByTestId('parts-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(cardA).toBeVisible();
+    await page.getByTestId('parts-toggle').click();
+    await expect(cardA).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kz.prefs') ?? '{}').partsOpen)).toBe(false);
+  });
+
+  test('reading-compact: чип листа на «Чтении» и фрагменте открывает «Мусхаф» на этой странице', async ({ page, seed }) => {
+    await loginAs(page, ROLE, '/');
+    const cur = seed.part === 'A' ? PAGE_A : PAGE_A + 1;
+    await page.getByRole('button', { name: /Открыть в мусхафе$/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/mushaf\\?p=${cur}$`));
+    await expect(page.getByText(`Стр. ${cur} / 604`)).toBeVisible();
+    await page.goto(`/hifz/${seed.goalOwn}`);
+    await page.getByTestId('page-chip').getByRole('button').click();
+    await expect(page).toHaveURL(/\/mushaf\?p=582$/);
+    await expect(page.getByText('Стр. 582 / 604')).toBeVisible();
   });
 
   test('AC-22: страница не назначена (у группы нет страницы) — текст, кнопки +1 нет, «Заучивание» работает', async ({ page }) => {
@@ -79,7 +120,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     // Цель 4 (устаз), чтобы дойти до неё за одно нажатие
     await rpc(backend, 'ustaz', 'set_student_reps', { p_gym: seed.g1, p_user: ME, p_reps: 4 });
     await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await page.getByRole('button', { name: /^A\s*Стр\./ }).click(); // A: там 3 прочтения
+    if (seed.part !== 'A') await pickPart(page, 'A'); // A: там 3 прочтения
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 4$/);
     await plus(page).evaluate((b: HTMLElement) => {
       b.click();
@@ -97,12 +138,12 @@ test.describe(`hifz · ${ROLE}`, () => {
 
   test('AC-24: «Отмена» убирает последнее прочтение; при 0 кнопка неактивна; прошлую неделю — forbidden_past_week', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await page.getByRole('button', { name: /^A\s*Стр\./ }).click();
+    if (seed.part !== 'A') await pickPart(page, 'A');
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 30$/);
     await undo(page).click();
     await expect(plus(page)).toHaveAccessibleName(/2 \/ 30$/);
     await expect.poll(() => pageReads(backend)).toBe(READS_SEEDED - 1);
-    await page.getByRole('button', { name: /^B\s*Стр\./ }).click();
+    await pickPart(page, 'B');
     await expect(plus(page)).toHaveAccessibleName(/0 \/ 30$/);
     await expect(undo(page)).toBeDisabled();
     const r = await rpc(backend, ROLE, 'sync_reps', {
@@ -113,7 +154,7 @@ test.describe(`hifz · ${ROLE}`, () => {
 
   test('AC-25: без сети нажатия копятся («Не отправлено: n») и уходят после сети без дублей', async ({ page, backend, context, seed }) => {
     await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await page.getByRole('button', { name: /^A\s*Стр\./ }).click();
+    if (seed.part !== 'A') await pickPart(page, 'A');
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 30$/);
     backend.offline = true;
     await context.setOffline(true);
@@ -143,7 +184,7 @@ test.describe(`hifz · ${ROLE}`, () => {
 
   test('AC-25: офлайн-очередь переживает перезагрузку страницы', async ({ page, backend, context, seed }) => {
     await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await page.getByRole('button', { name: /^A\s*Стр\./ }).click();
+    if (seed.part !== 'A') await pickPart(page, 'A');
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 30$/);
     backend.offline = true;
     await context.setOffline(true);
@@ -237,7 +278,7 @@ test.describe(`hifz · ${ROLE}`, () => {
 
   test('AC-32: шторка слова — своя ошибка (правка, «Удалить»), замечание устаза (без «Удалить»), новая отметка', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await page.getByRole('button', { name: /^A\s*Стр\./ }).click();
+    if (seed.part !== 'A') await pickPart(page, 'A');
     // Своя отметка
     await word(page, WORDS.own.key).click();
     const note = page.getByRole('textbox', { name: 'Заметка или замечание устаза' });
@@ -915,10 +956,22 @@ for (const theme of ['paper', 'night'] as const) {
         await expect(page.locator('[data-p]').first()).toBeVisible();
         await expectChipInTgStrip(page);
         expect(await page.locator('[data-p]').first().evaluate((e) => e.getBoundingClientRect().top)).toBeGreaterThanOrEqual(47 + 46);
+        // reading-compact: чип — кнопка, и в центре чипа сверху лежит именно она (не заливка и не шапка экрана)
+        const hit = await page.getByTestId('page-chip').evaluate((e) => {
+          const b = e.getBoundingClientRect();
+          const el = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return Boolean(el && e.contains(el) && el.closest('button'));
+        });
+        expect(hit, `чип на ${path} нажимается`).toBe(true);
         await page.evaluate(() => window.scrollTo(0, 2000));
         expect(await page.evaluate(() => document.elementFromPoint(20, 70)?.className)).toBe('page-chip-mask');
         await expectNoHScroll(page);
       }
+      // Нажатие на чип в полосе кнопок Telegram открывает «Мусхаф» на этой странице
+      await page.goto('/');
+      await tgFullscreen(page);
+      await page.getByTestId('page-chip').getByRole('button').click();
+      await expect(page).toHaveURL(/\/mushaf\?p=\d+$/);
       // Выход из полноэкранного режима — отступы как в обычном окне
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/');

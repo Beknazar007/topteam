@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
 import { PageChip } from '../../components/mushaf/PageChip';
@@ -13,7 +13,7 @@ import { enqueueRep, useMyWeek, type StudentWeek } from '../../lib/api/reading';
 import { fmt, useT } from '../../lib/i18n';
 import { fmtLeft, pace, paceChip, weekdayTime, type Part } from '../../lib/hifz-week';
 import { useMushaf } from '../../lib/mushaf';
-import { usePrefs } from '../../lib/prefs';
+import { savePrefs, usePrefs } from '../../lib/prefs';
 import { haptic, tick, useWakeLock } from '../../lib/feedback';
 import { toast } from '../../lib/toast';
 import { useNow } from '../../lib/use-now';
@@ -22,6 +22,17 @@ const ClockIcon = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4 flex-none" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
     <circle cx="12" cy="12" r="8.5" />
     <path d="M12 7.5V12l3 2" />
+  </svg>
+);
+const WeekIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="3.5" y="5" width="17" height="15" rx="3" />
+    <path d="M3.5 10h17M8 3v4M16 3v4" />
+  </svg>
+);
+const Chevron = ({ up }: { up: boolean }) => (
+  <svg viewBox="0 0 24 24" className={`h-4 w-4 flex-none transition-transform ${up ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M6 9l6 6 6-6" />
   </svg>
 );
 const UndoIcon = () => (
@@ -76,6 +87,7 @@ function PartCard({ w, part, active, onClick }: { w: StudentWeek; part: Part; ac
  */
 export function ReadingPage() {
   const t = useT();
+  const nav = useNavigate();
   const prefs = usePrefs();
   const now = useNow();
   const week = useMyWeek(now);
@@ -165,38 +177,74 @@ export function ReadingPage() {
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-2">
-        {(['A', 'B'] as const).map((g) => (
-          <PartCard key={g} w={w} part={g} active={g === part} onClick={() => setManual(g)} />
-        ))}
-      </div>
-      <div className="flex min-h-[48px] flex-wrap items-center gap-2 pt-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[13.5px] text-muted">
-          {chip && <Chip kind={chip.kind}>{chip.text}</Chip>}
-          {p.rem > 0 && p.left > 0 && (
-            <span className="num inline-flex items-center gap-1.5">
-              <ClockIcon />
-              {t.reading.toLesson}: {fmtLeft(p.left, t.time)}
+      {/* Верх экрана — одна тонкая строка «A · Стр. 64 · 12/30 ▾» + «Неделя» и «Aa» иконками (reading-compact): карточки
+          A/B и темп занимали треть экрана над листом. Нажатие на строку раскрывает карточки для смены части, повторное —
+          сворачивает; состояние запоминается на устройстве (prefs.partsOpen). */}
+      <div className="flex items-center gap-2" data-testid="parts-bar">
+        <button
+          type="button"
+          onClick={() => savePrefs({ partsOpen: !prefs.partsOpen })}
+          aria-expanded={prefs.partsOpen}
+          aria-controls="parts"
+          aria-label={`${fmt(t.reading.part, { p: part })} · ${t.reading.page} ${page} · ${pt.count}/${w.reps}. ${prefs.partsOpen ? t.reading.partsHide : t.reading.partsShow}`}
+          className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-surface pl-1.5 pr-3 text-left active:scale-[0.98]"
+          data-testid="parts-toggle"
+        >
+          <span
+            className={`flex h-8 w-8 flex-none items-center justify-center rounded-full text-[13px] font-extrabold text-bg ${part === 'A' ? 'bg-gold' : 'bg-teal'}`}
+            aria-hidden
+          >
+            {part}
+          </span>
+          <span className="num flex min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap text-[14px]">
+            <b className="flex-none">
+              {t.reading.page} {page}
+            </b>
+            <span className={`flex-none font-semibold ${pt.count >= w.reps ? 'text-ok' : 'text-muted'}`}>
+              {pt.count}/{w.reps}
+              {pt.count >= w.reps && ' ✓'}
             </span>
-          )}
-          {week.pending > 0 && (
-            <span data-testid="pending">
-              <Chip kind="warn">{fmt(t.reading.pending, { n: week.pending })}</Chip>
-            </span>
-          )}
-        </div>
-        <Link to="/week" className="flex h-11 flex-none items-center rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold">
-          {t.common.week}
+            {chip && pt.count < w.reps && <span title={chip.text} className={`min-w-0 truncate text-[12.5px] font-semibold ${chip.kind === 'bad' ? 'text-err' : chip.kind === 'ok' ? 'text-ok' : chip.kind === 'warn' ? 'text-gold' : 'text-muted'}`}>{chip.text}</span>}
+          </span>
+          <span className="text-muted">
+            <Chevron up={prefs.partsOpen} />
+          </span>
+        </button>
+        <Link to="/week" aria-label={t.common.week} title={t.common.week} className="flex h-11 w-11 flex-none items-center justify-center rounded-full border border-line bg-surface text-gold">
+          <WeekIcon />
         </Link>
-        <button type="button" onClick={() => setView(true)} aria-label={t.view.title} className="h-11 min-w-[52px] flex-none rounded-2xl border border-line bg-surface2 font-bold text-gold">
+        <button type="button" onClick={() => setView(true)} aria-label={t.view.title} className="h-11 w-11 flex-none rounded-full border border-line bg-surface2 text-[15px] font-bold text-gold">
           Aa
         </button>
       </div>
+      {week.pending > 0 && (
+        <div className="pt-2" data-testid="pending">
+          <Chip kind="warn">{fmt(t.reading.pending, { n: week.pending })}</Chip>
+        </div>
+      )}
+      {prefs.partsOpen && (
+        <div id="parts" className="pt-2">
+          <div className="grid grid-cols-2 gap-2">
+            {(['A', 'B'] as const).map((g) => (
+              <PartCard key={g} w={w} part={g} active={g === part} onClick={() => setManual(g)} />
+            ))}
+          </div>
+          <div className="flex min-h-[40px] flex-wrap items-center gap-2 pt-2 text-[13.5px] text-muted">
+            {chip && <Chip kind={chip.kind}>{chip.text}</Chip>}
+            {p.rem > 0 && p.left > 0 && (
+              <span className="num inline-flex items-center gap-1.5">
+                <ClockIcon />
+                {t.reading.toLesson}: {fmtLeft(p.left, t.time)}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
-      <div className="mt-1 pb-[150px]">
+      <div className="mt-2 pb-[150px]">
         {mushaf ? (
           <>
-            <PageChip mushaf={mushaf} page={page} />
+            <PageChip mushaf={mushaf} page={page} action={t.mushaf.open} onClick={() => nav(`/mushaf?p=${page}`)} />
             <MushafSheet mushaf={mushaf} page={page} marks={words.marks} onWordTap={words.onWordTap} />
           </>
         ) : (
