@@ -5,8 +5,8 @@
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/13",
   "next": "verifier",
   "waiting_for": null,
-  "review_iteration": 0,
-  "build_stage": 0,
+  "review_iteration": 1,
+  "build_stage": 1,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -16,7 +16,7 @@
   "artifacts": {
     "spec": "specs/hifz.md",
     "plan": "specs/hifz.plan.md",
-    "review": null,
+    "review": "reviews/hifz.md",
     "e2e": [],
     "user_guide": [],
     "scenario": null,
@@ -32,7 +32,14 @@
       "apps/web/src/lib/i18n/{index.ts,fmt.ts,ru.ts,ky.ts}",
       "apps/web/src/app/{App.tsx,AppLayout.tsx,guards.tsx}",
       "apps/web/src/components/ui/{BottomNav,SideNav,nav,icons,ComingSoon}.tsx",
-      "apps/web/src/features/{auth/LoginPage,onboarding/OnboardingPage,onboarding/JoinPage,group/GroupPage,group/InviteCard,more/MorePage,more/LanguagePicker}.tsx"
+      "apps/web/src/features/{auth/LoginPage,onboarding/OnboardingPage,onboarding/JoinPage,group/GroupPage,group/InviteCard,more/MorePage,more/LanguagePicker}.tsx",
+      "supabase/migrations/20261217000014_hifz_reading.sql",
+      "supabase/scripts/gen-surahs.mjs",
+      "apps/web/public/{mushaf/mushaf-data.js,fonts/UthmanicHafs.woff2,_headers}",
+      "apps/web/src/lib/{mushaf.ts,mushaf-sha.ts,hifz-week.ts,offline-queue.ts,feedback.ts,toast.ts,api/reading.ts}",
+      "apps/web/src/components/mushaf/{MushafSheet,GotoSheet,ViewSheet,MushafStatus}.tsx",
+      "apps/web/src/components/ui/{PlusButton,ProgressRing,Chip,Toast,Switch}.tsx",
+      "apps/web/src/features/{reading/ReadingPage,reading/WeekView,reading/WeekPage,mushaf/MushafPage}.tsx"
     ],
     "source": "reference/hifz/"
   },
@@ -71,11 +78,23 @@
       "at": "2026-12-17T02:56+06:00",
       "result": "этап 0 в feature/hifz: миграция 13 (снос CrossFit, роли student/ustaz/owner, app_owners, create_group/join_group/set_member_role/remove_member), db.test.mjs переписан (121 OK: 13 миграций + 108 проверок, включая прогон «до 012 → данные → 013» и предполётную проверку); wipe-legacy.mjs и set-owner.mjs (не запускались); publish-day.mjs и coach-assistant.md удалены; фронтенд: снос CrossFit, темы Бумага/Ночь/Как в системе, ru/ky, навигация по ролям, онбординг по коду, группа и участники, «Ещё», заглушки этапов 1–6, редиректы AC-47, check-dist; lint ok, vitest 19 passed, build ok; 390px без горизонтального скролла (13 скриншотов); правка CLAUDE.md — отдельным коммитом, ждёт одобрения человека (AC-48)",
       "next": "verifier (режим developer), затем reviewer, итерация 1"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-17T02:58+06:00",
+      "result": "этап 0, итерация 1: НУЖНЫ ИСПРАВЛЕНИЯ — 1 важно (useMe глотает ошибки gym_members/is_app_owner), 5 мелочей; БД/RLS/миграция 013/скрипты — без замечаний; db 121 OK, lint ok, vitest 19, build ok",
+      "next": "developer — исправить №1, итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T07:52+06:00",
+      "result": "этап 1 в feature/hifz (коммиты 8e00621, b4c0f4c, 1802f05) + исправления ревью этапа 0 (6d733fb: useMe бросает ошибки gym_members/is_app_owner, set-owner ≤ bigint; гонка join_group → already_in_group — в миграции 14). Миграция 14: surahs (114, 6236 аятов), student_settings, week_pages, readings + RLS, hifz_week_at/part_*/norm, ensure_week, student_week, student_stats, sync_reps. Фронтенд: мусхаф (SHA-256, Workbox CacheFirst), «Чтение» с +1/отменой и офлайн-очередью, «Неделя», «Мусхаф» (стрелки, свайп, переход, вид), «Ещё» (вид, экран, вибрация, звук). db 212 OK (14 миграций + 198), lint ok, vitest 60 passed, build ok (check-dist: SHA и запрещённые строки); 390px без горизонтального скролла (13 экранов, Бумага/Ночь); офлайн-очередь и офлайн-перезагрузка мусхафа проверены в vite preview",
+      "next": "verifier (режим developer), затем reviewer"
     }
   ],
   "build_stage_status": {
     "0": "done (developer, проход 1); ждёт verifier",
-    "1": "todo",
+    "1": "done (developer, проход 1); ждёт verifier",
     "2": "todo",
     "3": "todo",
     "4": "todo",
