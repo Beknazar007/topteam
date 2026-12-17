@@ -74,7 +74,8 @@
       "docs/04-architecture.md",
       "supabase/migrations/20261217000021_hifz_import_history.sql",
       "apps/web/src/lib/{chunk-reload.ts,chunk-reload.test.ts}",
-      "apps/web/src/main.tsx"
+      "apps/web/src/main.tsx",
+      "supabase/migrations/20261217000022_hifz_import_before_ustaz.sql"
     ],
     "source": "reference/hifz/"
   },
@@ -167,6 +168,12 @@
       "at": "2026-12-17T12:02+06:00",
       "result": "этап 6, исправления ревью итерации 1: 897eee3 миграция 21 — №1 (вариант А): week_pages.imported, ensure_week не выводит неделю от импортированных строк, ученик без страницы устаза остаётся «не назначен» (тест), м1 прочтения только прошлых недель, м3 слово — строка, м4 битые недели пропускаются; acb8c37 м6 vite:preloadError → перезагрузка не чаще раза в минуту. м7 — в CLAUDE.md остатков про тренера уже нет. db: 629 OK, 0 FAIL; lint ok; vitest 151 passed (20 файлов); build ok (check-dist)",
       "next": "verifier (режим developer), затем reviewer — этап 6, итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T12:06+06:00",
+      "result": "м9 ревью этапа 6 (ит. 2): миграция 22 — import_legacy берёт недели pw только раньше первой не-импортированной недели ученика; тест (цепочка устаза с cur−14 50/51, файл cur−7 500/501 → не импортирована, текущая 54). db: 633 OK, 0 FAIL; lint ok; vitest 151 passed; build ok",
+      "next": "verifier / человек — выкат по плану"
     }
   ],
   "build_stage_status": {
@@ -176,6 +183,6 @@
     "3": "исправлено по ревью итерации 1 (12d4649: №1, м1, м2); ждёт verifier/reviewer, итерация 2",
     "4": "done (developer, проход 1); ждёт verifier/reviewer",
     "5": "исправлено по ревью итерации 1 (b2c7231, миграция 20: №1, м1–м5, м7); ждёт verifier/reviewer, итерация 2",
-    "6": "исправлено по ревью итерации 1 (897eee3, acb8c37); ждёт verifier/reviewer, итерация 2"
+    "6": "одобрено ревью ит. 2; м9 исправлено миграцией 22"
   }
 }
