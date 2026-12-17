@@ -1,0 +1,68 @@
+import { barPct, dayOf, type ProgressStudent, type ProgressView } from '../../lib/group-progress';
+import { useT } from '../../lib/i18n';
+
+/**
+ * Строка ученика (GP-4, GP-5, GP-12): имя, «за часть» n/цель с полосой и справа «за день» x/норма — обе цифры сразу.
+ * В режиме «Итог к уроку» — итог/цель и «✓ Дошёл» / «Не дошёл», без колонки дня.
+ * У ученика строка — не ссылка и не кнопка (GP-18): открыть чужую карточку он не может. У устаза — кнопка в карточку.
+ */
+export function ProgressRow({ s, view, dayText, onOpen }: { s: ProgressStudent; view: ProgressView; dayText: string; onOpen?: () => void }) {
+  const t = useT();
+  const lesson = view === 'lesson';
+  const d = lesson ? undefined : dayOf(s, view);
+  const n = lesson ? (s.lesson?.read ?? 0) : (d?.total ?? 0);
+  const reached = n >= s.reps;
+
+  const body = (
+    <>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <b className="min-w-0 truncate">{s.name}</b>
+          {s.me && (
+            <span className="flex-none rounded-full bg-accent px-2 py-0.5 text-[12px] font-extrabold text-onaccent" data-testid="me-badge">
+              {t.progress.you}
+            </span>
+          )}
+        </div>
+        <div className="mt-1.5 flex items-center gap-2">
+          <span className={`num flex-none text-[14px] font-bold ${reached ? 'text-ok' : 'text-gold'}`} data-testid="part-count">
+            {n}/{s.reps}
+            {reached && !lesson ? ' ✓' : ''}
+          </span>
+          <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-line/60">
+            <i className={`block h-full rounded-full ${reached ? 'bg-ok' : 'bg-gold'}`} style={{ width: `${barPct(n, s.reps)}%` }} />
+          </span>
+        </div>
+      </div>
+      <div className="flex w-[92px] flex-none flex-col items-end text-right" data-testid="day-cell">
+        {lesson ? (
+          <span className={`text-[14px] font-extrabold ${s.lesson?.reached ? 'text-ok' : 'text-muted'}`} data-testid="lesson-mark">
+            {s.lesson?.reached ? `✓ ${t.progress.reached}` : t.progress.notReached}
+          </span>
+        ) : d ? (
+          <>
+            <span className="max-w-full truncate text-[12px] text-muted">{dayText}</span>
+            <span className={`num text-[15px] font-extrabold ${d.done ? 'text-ok' : 'text-text'}`} data-testid="day-count">
+              {d.read}/{d.norm}
+              {d.goal ? '' : d.done ? ' ✓' : ''}
+            </span>
+            {d.goal && <span className="text-[12px] font-bold text-ok">{t.progress.goalDone}</span>}
+          </>
+        ) : null}
+      </div>
+    </>
+  );
+
+  const cls = `card flex min-h-[64px] w-full items-center gap-3 p-3 text-left ${s.me ? 'bg-accent/10 border-accent/50' : ''}`;
+  return (
+    <li data-testid="progress-row" data-me={s.me ? '1' : undefined}>
+      {onOpen ? (
+        <button type="button" onClick={onOpen} className={cls}>
+          {body}
+        </button>
+      ) : (
+        <div className={cls}>{body}</div>
+      )}
+    </li>
+  );
+}

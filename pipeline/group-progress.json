@@ -1,0 +1,58 @@
+{
+  "feature": "group-progress",
+  "title": "Прогресс группы: кто сколько прочитал (за часть и за день, итог к уроку)",
+  "branch": "feature/group-progress",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/17",
+  "next": "verifier",
+  "waiting_for": null,
+  "review_iteration": 0,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/group-progress.md",
+    "plan": "specs/group-progress.plan.md",
+    "review": null,
+    "e2e": [
+      "e2e/tests/group-progress/student.spec.ts",
+      "e2e/tests/group-progress/ustaz.spec.ts",
+      "e2e/tests/group-progress/outsider.spec.ts",
+      "e2e/tests/group-progress/data.ts"
+    ],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": null,
+    "code": [
+      "supabase/migrations/20261217000025_group_progress.sql",
+      "supabase/tests/db.test.mjs",
+      "apps/web/src/lib/group-progress.ts",
+      "apps/web/src/lib/api/progress.ts",
+      "apps/web/src/features/progress/ProgressPage.tsx",
+      "apps/web/src/features/progress/ProgressRow.tsx"
+    ]
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-12-17T+06:00",
+      "result": "спека-черновик specs/group-progress.md: новый экран /progress для ученика/устаза/владельца — в строке ученика сразу за часть n/цель и за день x/норма ✓; лента дней части, «Итог к уроку» (как CR-14), части на 4 недели назад, в день урока после начала по умолчанию итог сданной части; вход — карточка на «Неделе» и кнопка на «Ученики»; ученик только смотрит (без страниц других, tg, ошибок, заучивания, карточек); security-definer RPC, RLS не ослабляется; GP-1…GP-25; 4 открытых вопроса",
+      "next": "architect"
+    },
+    {
+      "agent": "architect",
+      "at": "2026-12-17T+06:00",
+      "result": "план specs/group-progress.plan.md: миграция 20261217000025_group_progress.sql (индекс readings (gym_id, week_start, part), таблица progress_views для метрики охвата, внутренняя hifz_group_progress(p_now) на hifz_chat_roster + hifz_pace_target, публичная group_progress(p_gym, p_week, p_part) — член группы, иначе forbidden; ученику без user_id); фронтенд: lib/group-progress.ts, lib/api/progress.ts, features/progress/*, маршрут /progress, карточка на «Неделе», кнопка на «Ученики»; тесты БД/vitest/e2e по GP-1…GP-25; объём M",
+      "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T22:05+06:00",
+      "result": "миграция 25 (индекс, progress_views, hifz_progress_roster, hifz_group_progress, group_progress), этап 9 тестов БД (122 проверки), экран /progress с входом с «Недели» и «Ученики», vitest, e2e student/ustaz/outsider (20 тестов); отклонение: прошлые недели — состав без ensure_week (не создаёт строк вступившим позже)",
+      "next": "verifier"
+    }
+  ]
+}
