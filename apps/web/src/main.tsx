@@ -5,10 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './app/App';
 import { AuthProvider } from './lib/auth';
 import { initMiniApp } from './lib/telegram';
+import { installChunkReload } from './lib/chunk-reload';
 import { ThemeProvider } from './lib/theme';
 import './styles/index.css';
 
 initMiniApp();
+installChunkReload();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 2 } },
