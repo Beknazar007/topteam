@@ -7,6 +7,7 @@ import { pendingInvite } from '../../lib/auth';
 import { fmt, useT } from '../../lib/i18n';
 import { homePath, ME_KEY, useMe } from '../../lib/me';
 import { errorText, supabase } from '../../lib/supabase';
+import { toast } from '../../lib/toast';
 import { LanguagePicker } from '../more/LanguagePicker';
 
 /**
@@ -33,8 +34,13 @@ export function OnboardingPage() {
     }
     autoJoined.current = true;
     if (me.data.group) {
-      pendingInvite.clear(); // уже в группе: одна группа на человека (AC-5)
-      setJoining(false);
+      // Уже в группе: одна группа на человека (AC-5). Сервер отвечает already_in_group с названием текущей группы —
+      // показываем это тостом (он переживает переход) и ведём на главный экран роли. Код своей же группы — без сообщения.
+      supabase.rpc('join_group', { p_code: code }).then(({ error }) => {
+        pendingInvite.clear();
+        if (error) toast(errorText(error, t), 6000);
+        setJoining(false);
+      });
       return;
     }
     supabase.rpc('join_group', { p_code: code }).then(async ({ error }) => {
