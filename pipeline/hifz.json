@@ -71,7 +71,10 @@
       "apps/web/src/features/guide/{story-texts,story-texts.test,guide-store}.ts",
       "apps/web/{vite.config.ts,tailwind.config.js}",
       "apps/web/src/styles/index.css",
-      "docs/04-architecture.md"
+      "docs/04-architecture.md",
+      "supabase/migrations/20261217000021_hifz_import_history.sql",
+      "apps/web/src/lib/{chunk-reload.ts,chunk-reload.test.ts}",
+      "apps/web/src/main.tsx"
     ],
     "source": "reference/hifz/"
   },
@@ -158,6 +161,12 @@
       "at": "2026-12-17T11:53+06:00",
       "result": "этап 6 в feature/hifz: b2c7231 миграции 19 (import_legacy: events→readings c md5-id, marks→word_marks, pw прошлых недель; invalid_file/file_too_large/forbidden) и 20 (исправление ревью этапа 5: №1 утро только пока идёт часть момента morning_at и ≤ 3 ч, вечер не в день начала части — Вс/Чт после урока; м2 notifications.expires_at; м3; м4 invalid_morning 05:00–12:00; м5 not_member в claim; м1; м7); 7debeda импорт в «Ещё» и сторис «Как пользоваться» (ru/ky, по ролям, один раз при первом входе ученика); a6d2da1 lazy-экраны и vendor-чанки (основной 588 → 94 КБ, все < 500 КБ); c05c763 палитры и theme.contrast.test (AC-62–65), полнота ky; 8f9230e docs/04-architecture §0; 52c9fa5 FileReader + тест ImportButton. db: 622 OK, 0 FAIL; lint ok; vitest 149 passed (19 файлов); build ok (check-dist); 390px без горизонтального скролла — 16 экранов (Бумага/Ночь/ky/устаз/владелец). CLAUDE.md не правлен — предложение для человека (AC-48)",
       "next": "verifier (режим developer), затем reviewer — этап 6, итерация 1; этап 5 — итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T12:02+06:00",
+      "result": "этап 6, исправления ревью итерации 1: 897eee3 миграция 21 — №1 (вариант А): week_pages.imported, ensure_week не выводит неделю от импортированных строк, ученик без страницы устаза остаётся «не назначен» (тест), м1 прочтения только прошлых недель, м3 слово — строка, м4 битые недели пропускаются; acb8c37 м6 vite:preloadError → перезагрузка не чаще раза в минуту. м7 — в CLAUDE.md остатков про тренера уже нет. db: 629 OK, 0 FAIL; lint ok; vitest 151 passed (20 файлов); build ok (check-dist)",
+      "next": "verifier (режим developer), затем reviewer — этап 6, итерация 2"
     }
   ],
   "build_stage_status": {
@@ -167,6 +176,6 @@
     "3": "исправлено по ревью итерации 1 (12d4649: №1, м1, м2); ждёт verifier/reviewer, итерация 2",
     "4": "done (developer, проход 1); ждёт verifier/reviewer",
     "5": "исправлено по ревью итерации 1 (b2c7231, миграция 20: №1, м1–м5, м7); ждёт verifier/reviewer, итерация 2",
-    "6": "done (developer, проход 1); ждёт verifier/reviewer"
+    "6": "исправлено по ревью итерации 1 (897eee3, acb8c37); ждёт verifier/reviewer, итерация 2"
   }
 }
