@@ -25,7 +25,7 @@ export default {
         frame: v('frame'),
         hl: v('hl'),
         overlay: v('overlay'),
-        tg: '#2AABEE', // фирменный цвет кнопки Telegram — одинаков в обеих темах
+        tg: '#1876AE', // синий Telegram, чуть темнее фирменного #2AABEE: подпись на кнопке ≥ 4.5:1 (AC-65); одинаков в обеих темах
         ontg: '#F4FAFF', // текст на кнопке Telegram: почти белый, чисто белого нет нигде (AC-63)
       },
       fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },

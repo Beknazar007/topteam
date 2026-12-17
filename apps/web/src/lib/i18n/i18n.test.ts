@@ -27,6 +27,18 @@ describe('i18n (AC-37)', () => {
       if (typeof a === 'string') expect(ph(get(DICTS.ky, p) as string)).toBe(ph(a));
     }
   });
+  it('ky переведён полностью: совпадает с ru только то, что одинаково на обоих языках', () => {
+    // Имена собственные и общие слова: название приложения, «Мусхаф», «Устаз», «Тема», «Бот», названия языков, приветствие
+    const SAME = ['app.name', 'tabs.mushaf', 'onboarding.hello', 'roles.ustaz', 'errors.ustaz', 'more.theme', 'more.ru', 'more.ky',
+      'more.secNotify'];
+    const flat = (o: unknown, p = ''): [string, unknown][] =>
+      o && typeof o === 'object' && !Array.isArray(o)
+        ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k))
+        : [[Array.isArray(o) ? `${p}[${o.length}]` : p, o]];
+    const ky = Object.fromEntries(flat(DICTS.ky).map(([k, v]) => [k, JSON.stringify(v)]));
+    const same = flat(DICTS.ru).filter(([k, v]) => typeof v !== 'function' && ky[k] === JSON.stringify(v)).map(([k]) => k);
+    expect(same.filter((k) => !SAME.includes(k))).toEqual([]);
+  });
   it('вкладки ученика на кыргызском — «Окуу, Жаттоо, Мусхаф, Каталар, Дагы»', () => {
     const t = DICTS.ky.tabs;
     expect([t.reading, t.hifz, t.mushaf, t.errors, t.more]).toEqual(['Окуу', 'Жаттоо', 'Мусхаф', 'Каталар', 'Дагы']);

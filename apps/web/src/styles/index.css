@@ -21,16 +21,16 @@
   --line: #d6c69c;
   --text: #2a2418;
   --muted: #5f5440;
-  --dim: #7d7158;
-  --gold: #8a6a2a; /* часть A, акцент текста */
-  --teal: #2a6f7d; /* часть B */
-  --ok: #2e7d55;
-  --err: #a8402f;
+  --dim: #675c46;
+  --gold: #765819; /* часть A, акцент текста */
+  --teal: #22606c; /* часть B */
+  --ok: #236846;
+  --err: #9a3727;
   --accent: #c9a355; /* фон главных кнопок */
   --on-accent: #1a1405; /* текст на главной кнопке */
   --sheet: #eddfb6; /* лист мусхафа */
   --ink: #201c14; /* арабский текст листа */
-  --sheet-accent: #8a6a2a;
+  --sheet-accent: #765819;
   --frame: #bda566;
   --hl: #e2bf6a; /* подсветка слов фрагмента */
   --overlay: #2a2418;
@@ -55,7 +55,7 @@
   --line: #26262c;
   --text: #ece8dc;
   --muted: #a29e93;
-  --dim: #74716a;
+  --dim: #8b877d;
   --gold: #d9b66a;
   --teal: #62b6c6;
   --ok: #65c99c;
@@ -276,14 +276,15 @@ input[type='time']::-webkit-date-and-time-value {
 .mp.frag .ae:not(.fa) {
   opacity: 0.42;
 }
-/* ошибки (этап 3) и подсветка слова */
+/* ошибки (этап 3) и подсветка слова. Мягкий фон оставляет арабский текст ≥ 7:1, а рамка полного цвета
+   отличает слово от листа ≥ 3:1 (AC-65; проверка — lib/theme.contrast.test.ts) */
 .mp .wd.mk {
   background: color-mix(in srgb, var(--err) 24%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--err) 45%, transparent) inset;
+  box-shadow: 0 0 0 1.5px var(--err) inset;
 }
 .mp .wd.mk.ok {
   background: color-mix(in srgb, var(--ok) 20%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent) inset;
+  box-shadow: 0 0 0 1.5px var(--ok) inset;
 }
 .mp .wd.hl {
   background: var(--hl);
