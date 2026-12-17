@@ -566,14 +566,18 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(page.getByText('Не больше 10 целей заучивания одновременно')).toBeVisible();
   });
 
-  test('AC-53: экран фрагмента — шапка, подсветка аятов, кольцо, +1 и отмена, «Готов к сдаче»', async ({ page, backend, seed }) => {
+  test('AC-53: экран фрагмента — шапка, лист без выделения фрагмента, диапазон под листом, кольцо, +1 и отмена, «Готов к сдаче»', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, `/hifz/${seed.goalOwn}`);
     const head = page.getByTestId('goal-head');
     await expect(head).toContainText('Ан-Наба · аяты 1–5');
     await expect(head).toContainText('В работе');
     await expect(head).toContainText(/до (Вс|Пн|Вт|Ср|Чт|Пт|Сб) \d\d\.\d\d/);
-    await expect(page.locator('[data-k^="78:3:"]').first()).toHaveClass(/\bfg\b/); // аят фрагмента подсвечен
-    await expect(page.locator('[data-k^="78:6:"]').first()).not.toHaveClass(/\bfg\b/);
+    // Лист — как обычный мусхаф (изменено 2026-12-17): аяты фрагмента не выделены, остальное не приглушено
+    await expect(page.locator('[data-k^="78:3:"]').first()).toBeVisible();
+    await expect(page.locator('[data-p] .fg, [data-p].frag, [data-p] .fa')).toHaveCount(0);
+    await expect(page.locator('[data-p] .rh')).toHaveCount(0);
+    await expect(page.getByTestId('goal-range')).toHaveText('Ан-Наба · аяты 1–5');
+    await expect(page.getByTestId('page-chip')).toHaveText('Стр. 582 · Джуз 30 · Ан-Наба'); // AC-34a
     const gplus = page.getByRole('button', { name: /^Повторил фрагмент: \+1/ });
     await expect(gplus).toHaveAccessibleName(/0 \/ 10$/);
     await gplus.click();
@@ -731,7 +735,7 @@ test.describe(`hifz · ${ROLE} · офлайн-мусхаф`, () => {
 const SHEET = '[data-p]';
 const SHEET_WORD = '[data-p] [data-k$=":1"]';
 
-/** AC-65 на вычисленных цветах: «Мусхаф» (лист и слово-ошибка), «Фрагмент» (подсветка), «Чтение», «Ошибки» (интерфейс). */
+/** AC-65 на вычисленных цветах: «Мусхаф» (лист, слово-ошибка, подсвеченное слово из «Ошибок»), «Чтение», «Ошибки» (интерфейс). */
 async function checkContrast(page: Page, goalId: string) {
   await loginAs(page, ROLE, `/mushaf?p=${PAGE_A}`);
   await expect(page.locator(SHEET).first()).toBeVisible();
@@ -745,9 +749,11 @@ async function checkContrast(page: Page, goalId: string) {
   expect(contrast((await colorsOf(page, mk)).fg, over(await cssColor(page, mk, 'background-color'), sheet)), 'текст на ошибке').toBeGreaterThanOrEqual(7);
   const ui = await colorsOf(page, 'nav a');
   expect(contrast(ui.fg, ui.bg), 'подписи вкладок').toBeGreaterThanOrEqual(4.5);
-  await page.goto(`/hifz/${goalId}`);
-  const hl = rgb(await cssColor(page, '[data-k].fg', 'background-color'));
-  const hlInk = (await colorsOf(page, '[data-k].fg')).fg;
+  // Подсветка — слово, открытое из «Ошибок» (?hl=); фрагмент на листе больше не подсвечивается (AC-53, 2026-12-17)
+  const plain = await page.locator('[data-p] [data-k]:not(.mk)').first().getAttribute('data-k');
+  await page.goto(`/mushaf?p=${PAGE_A}&hl=${plain}`);
+  const hl = rgb(await cssColor(page, '[data-k].hl', 'background-color'));
+  const hlInk = (await colorsOf(page, '[data-k].hl')).fg;
   expect(contrast(hlInk, hl), 'арабский текст на подсветке').toBeGreaterThanOrEqual(7);
   expect(Math.max(contrast(hl, hlInk), contrast(hl, sheet)), 'подсветка к тексту или листу').toBeGreaterThanOrEqual(3);
   for (const path of ['/', '/errors']) {
@@ -861,10 +867,21 @@ async function tgFullscreen(page: Page, on = true) {
     }
   }, [TG_FULLSCREEN, on] as const);
 }
+/** AC-34a: чип листа — в полосе кнопок Telegram (47…93 px), по центру и не шире промежутка между «Закрыть» и «⋯». */
+async function expectChipInTgStrip(page: Page) {
+  const r = await page.getByTestId('page-chip').evaluate((e) => {
+    const b = e.getBoundingClientRect();
+    return { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
+  });
+  expect(r.top).toBeGreaterThanOrEqual(47);
+  expect(r.bottom).toBeLessThanOrEqual(47 + 46);
+  expect(r.left).toBeGreaterThanOrEqual(96);
+  expect(r.right).toBeLessThanOrEqual(390 - 96);
+}
 for (const theme of ['paper', 'night'] as const) {
   test.describe(`hifz · ${ROLE} · Telegram на весь экран · ${theme}`, () => {
     test.use({ theme });
-    test('fullscreen: заголовок ниже кнопок Telegram, меню над полосой жестов, 390px без скролла вбок; выход — как было', async ({ page }) => {
+    test('fullscreen: заголовок ниже кнопок Telegram, чип листа между кнопками (AC-34a), меню над полосой жестов, 390px без скролла вбок; выход — как было', async ({ page, seed }) => {
       await loginAs(page, ROLE, '/');
       await expect(plus(page)).toBeVisible();
       const padTop = () => page.locator('main').evaluate((e) => parseFloat(getComputedStyle(e).paddingTop));
@@ -888,11 +905,28 @@ for (const theme of ['paper', 'night'] as const) {
       await page.evaluate(() => window.scrollTo(0, 2000));
       const bar = page.locator('.sticky').first();
       await expect.poll(() => bar.evaluate((e) => Math.round(e.getBoundingClientRect().top))).toBe(47 + 46);
+      // Над прокрученным листом — фон темы, а не лист (м4 ревью group-page); чип — в полосе кнопок Telegram
+      expect(await page.evaluate(() => document.elementFromPoint(20, 70)?.className)).toBe('page-chip-mask');
+      await expectChipInTgStrip(page);
+      // «Чтение» и фрагмент: чип в полосе кнопок, лист и шапка экрана ниже неё
+      for (const path of ['/', `/hifz/${seed.goalOwn}`]) {
+        await page.goto(path);
+        await tgFullscreen(page);
+        await expect(page.locator('[data-p]').first()).toBeVisible();
+        await expectChipInTgStrip(page);
+        expect(await page.locator('[data-p]').first().evaluate((e) => e.getBoundingClientRect().top)).toBeGreaterThanOrEqual(47 + 46);
+        await page.evaluate(() => window.scrollTo(0, 2000));
+        expect(await page.evaluate(() => document.elementFromPoint(20, 70)?.className)).toBe('page-chip-mask');
+        await expectNoHScroll(page);
+      }
       // Выход из полноэкранного режима — отступы как в обычном окне
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/');
       await tgFullscreen(page, false);
       expect(await padTop()).toBe(before);
+      // Вне fullscreen чип — строка над листом, заливки нет
+      await expect(page.getByTestId('page-chip')).toHaveCSS('position', 'static');
+      await expect(page.locator('.page-chip-mask')).toBeHidden();
     });
   });
 }
