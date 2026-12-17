@@ -216,3 +216,154 @@ begin
 end $$;
 revoke execute on function public.link_group_chat(text, bigint, bigint, text, text) from public, anon, authenticated;
 grant execute on function public.link_group_chat(text, bigint, bigint, text, text) to service_role;
+
+-- ===== Ростер отчёта (внутренняя) =====
+-- Ученики отчёта: текущие участники с ролью student (удалённые — нет, CR-26), без фильтра notify (решение 5, CR-25),
+-- у кого на неделю w есть страница — группы или своя (ensure_week даёт page_a). Устаз и владелец не входят.
+-- Прочтения — снимок на t_cut: страница этой части, не отменённые к t_cut, с read_at и created_at ≤ t_cut
+-- (офлайн-нажатия, пришедшие позже, отчёт не меняют, CR-12). Повторения фрагментов (kind = 'goal') не считаются.
+-- p_day — день отчёта 23:59 (before_cnt — до него, day_cnt — в него); для урочного null.
+create or replace function public.hifz_chat_roster(g uuid, w date, pt text, t_cut timestamptz, p_day date)
+returns table (user_id uuid, name text, tg_id bigint, reps int, cnt int, before_cnt int, day_cnt int)
+language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
+declare
+  m record;
+  wp week_pages;
+begin
+  for m in
+    select gm.user_id uid, p.display_name dn, p.tg_id tg
+    from gym_members gm join profiles p on p.id = gm.user_id
+    where gm.gym_id = g and gm.role = 'student'
+    order by p.display_name
+  loop
+    wp := ensure_week(g, m.uid, w);
+    continue when wp.page_a is null;
+    user_id := m.uid; name := m.dn; tg_id := m.tg;
+    select coalesce(wp.reps, ss.reps, gy.reps_default) into reps
+    from gyms gy left join student_settings ss on ss.gym_id = gy.id and ss.user_id = m.uid where gy.id = g;
+    select count(*)::int,
+           count(*) filter (where bishkek_date(r.read_at) < p_day)::int,
+           count(*) filter (where bishkek_date(r.read_at) = p_day)::int
+    into cnt, before_cnt, day_cnt
+    from readings r
+    where r.user_id = m.uid and r.gym_id = g and r.kind = 'page' and r.week_start = w and r.part = pt
+      and (r.undone_at is null or r.undone_at > t_cut) and r.read_at <= t_cut and r.created_at <= t_cut;
+    return next;
+  end loop;
+end $$;
+revoke execute on function public.hifz_chat_roster(uuid, date, text, timestamptz, date) from public, anon, authenticated;
+
+-- ===== Отчёты по расписанию (только pg_cron, раз в минуту) =====
+-- Для каждой привязанной группы с включённым отчётом:
+--   daily  — отсечка D 23:59 по Бишкеку; создаётся с 23:59 до 00:30 (страховка, если cron пропустил минуту; позже
+--            день пропускается, CR-12). В Вс и Чт (дни уроков) отчёта нет — было урочное (решение 2).
+--            Норма — hifz_pace_target на 23:59 по части, идущей в 23:59 (CR-8); выполнил — прочитал за день ≥ норма.
+--   lesson — в начале урока (поправка человека): сдаваемая часть — та, что закончилась последней; окно 10 минут
+--            от начала урока, срок годности 30 минут (CR-14). Дошёл — прочтений части к началу урока ≥ цель ученика.
+-- Нет ни одного ученика отчёта — строка skipped / no_students: день виден метрике и ростер не считается каждую минуту.
+-- Сначала дешёвые проверки окна и «уже в журнале», ростер — только когда нужен (1–2 раза в день на группу).
+-- Возвращает число новых строк pending.
+create or replace function public.hifz_chat_reports(p_now timestamptz default now()) returns int
+language plpgsql security definer set search_path = public as $$
+declare
+  r record; x record;
+  v_local timestamp := p_now at time zone 'Asia/Bishkek';
+  v_day date; t_cut timestamptz;
+  w date; pt text; v_from timestamptz; v_to timestamptz;
+  lw date; lp text; v_end timestamptz; v_ref text;
+  v_target int; v_done jsonb; v_missed jsonb; v_total int;
+  v_n int := 0; k int;
+begin
+  if v_local::time >= time '23:59' then v_day := v_local::date;
+  elsif v_local::time < time '00:30' then v_day := v_local::date - 1;
+  end if;
+  if v_day is not null then
+    t_cut := (v_day + time '23:59') at time zone 'Asia/Bishkek';
+    if p_now < t_cut or p_now >= t_cut + interval '31 minutes' or extract(dow from v_day) in (0, 4) then
+      v_day := null;
+    end if;
+  end if;
+
+  for r in
+    select gc.gym_id, gy.reps_default
+    from group_chats gc join gyms gy on gy.id = gc.gym_id
+    where gc.enabled
+  loop
+    -- ----- Отчёт 23:59 -----
+    if v_day is not null and not exists (
+      select 1 from chat_reports c where c.gym_id = r.gym_id and c.kind = 'daily' and c.ref = to_char(v_day, 'YYYY-MM-DD')
+    ) then
+      w := hifz_week_at(r.gym_id, t_cut);
+      pt := hifz_current_part(r.gym_id, t_cut);
+      v_from := hifz_part_start(r.gym_id, w, pt);
+      v_to := hifz_part_end(r.gym_id, w, pt);
+      v_done := '[]'; v_missed := '[]'; v_total := 0;
+      for x in select * from hifz_chat_roster(r.gym_id, w, pt, t_cut, v_day) loop
+        v_total := v_total + 1;
+        v_target := hifz_pace_target(x.reps, x.cnt, x.before_cnt, t_cut, v_from, v_to);
+        if x.day_cnt >= v_target then
+          v_done := v_done || jsonb_build_object('user_id', x.user_id, 'name', x.name, 'read', x.day_cnt, 'target', v_target);
+        else
+          v_missed := v_missed || jsonb_build_object('user_id', x.user_id, 'name', x.name, 'tg_id', x.tg_id, 'read', x.day_cnt, 'target', v_target);
+        end if;
+      end loop;
+      insert into chat_reports (gym_id, kind, ref, payload, status, error, expires_at)
+      values (r.gym_id, 'daily', to_char(v_day, 'YYYY-MM-DD'),
+              jsonb_build_object('kind', 'daily', 'date', to_char(v_day, 'YYYY-MM-DD'), 'dow', extract(dow from v_day)::int,
+                                 'total', v_total, 'done', v_done, 'missed', v_missed),
+              case when v_total = 0 then 'skipped' else 'pending' end,
+              case when v_total = 0 then 'no_students' end,
+              t_cut + interval '31 minutes')
+      on conflict do nothing;
+      get diagnostics k = row_count;
+      if v_total > 0 then v_n := v_n + k; end if;
+    end if;
+
+    -- ----- Урочное сообщение: сдаваемая часть — закончившаяся последней -----
+    w := hifz_week_at(r.gym_id, p_now);
+    if hifz_current_part(r.gym_id, p_now) = 'B' then lw := w; lp := 'A'; else lw := w - 7; lp := 'B'; end if;
+    v_end := hifz_part_end(r.gym_id, lw, lp);
+    v_ref := to_char(lw, 'YYYY-MM-DD') || ':' || lp;
+    if p_now >= v_end and p_now < v_end + interval '10 minutes' and not exists (
+      select 1 from chat_reports c where c.gym_id = r.gym_id and c.kind = 'lesson' and c.ref = v_ref
+    ) then
+      v_done := '[]'; v_missed := '[]'; v_total := 0;
+      for x in select * from hifz_chat_roster(r.gym_id, lw, lp, v_end, null) loop
+        v_total := v_total + 1;
+        if x.cnt >= x.reps then
+          v_done := v_done || jsonb_build_object('user_id', x.user_id, 'name', x.name, 'read', x.cnt, 'target', x.reps);
+        else
+          v_missed := v_missed || jsonb_build_object('user_id', x.user_id, 'name', x.name, 'tg_id', x.tg_id, 'read', x.cnt, 'target', x.reps);
+        end if;
+      end loop;
+      insert into chat_reports (gym_id, kind, ref, payload, status, error, expires_at)
+      values (r.gym_id, 'lesson', v_ref,
+              jsonb_build_object('kind', 'lesson', 'week', to_char(lw, 'YYYY-MM-DD'), 'part', lp,
+                                 'dow', extract(dow from bishkek_date(v_end))::int,
+                                 'time', to_char(v_end at time zone 'Asia/Bishkek', 'HH24:MI'),
+                                 'reps', r.reps_default, 'total', v_total, 'done', v_done, 'missed', v_missed),
+              case when v_total = 0 then 'skipped' else 'pending' end,
+              case when v_total = 0 then 'no_students' end,
+              v_end + interval '30 minutes')
+      on conflict do nothing;
+      get diagnostics k = row_count;
+      if v_total > 0 then v_n := v_n + k; end if;
+    end if;
+  end loop;
+  return v_n;
+end $$;
+revoke execute on function public.hifz_chat_reports(timestamptz) from public, anon, authenticated;
+
+-- ===== pg_cron: раз в минуту =====
+-- В PGlite (тесты) расширения нет — блок пропускается. cron.* — через execute, чтобы не требовать схемы cron при разборе.
+-- Без привязанных чатов задание — один пустой select.
+do $do$
+begin
+  if not exists (select 1 from pg_extension where extname = 'pg_cron') then
+    raise notice 'pg_cron не установлен — задание hifz-chat-reports не создаётся';
+    return;
+  end if;
+  execute $s$select cron.schedule('hifz-chat-reports', '* * * * *', 'select public.hifz_chat_reports()')$s$;
+end
+$do$;

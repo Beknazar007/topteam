@@ -1877,7 +1877,126 @@ console.log('\n===== Этап 8: отчёт по чтению в Telegram-гру
     await err(`${label}: аноним → отказ прав`, 'denied', asU(null, sql));
   }
 
-  // @@CHAT_REPORT_STEP2@@
+  // ===== Отчёты по расписанию: hifz_chat_reports (CR-8…CR-15, CR-25, CR-26, решение 2, поправка о начале урока) =====
+  for (const f of ['hifz_chat_roster', 'hifz_chat_reports']) {
+    const sd = await row(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd?.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+  // Страницы недели: у группы 1 — свои строки (у nop нет — не в отчёте), у staff тоже (роль отсекает); группа 2 — страница группы
+  for (const n of ['own', 'ust', 's1', 's2', 's3', 's4', 's5', 's6', 'off', 'gone']) {
+    await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 64, 65, $4)`, [gid, V[n], W, n === 's3' ? 20 : 30]);
+  }
+  await q(`insert into student_settings (gym_id, user_id, reps) values ($1, $2, 20)`, [gid, V.s3]);
+  await q(`insert into group_week_pages (gym_id, week_start, page_a, page_b, auto) values ($1, $2, 10, 11, false)`, [gid2, W]);
+  let rid = 0;
+  const read = async (n, cnt, at, o = {}) => {
+    for (let i = 0; i < cnt; i++) {
+      rid++;
+      const kind = o.goal ? 'goal' : 'page';
+      await q(`insert into readings (user_id, id, gym_id, kind, week_start, part, goal_id, read_at, created_at, undone_at)
+               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [V[n], `00000000-0000-4000-8000-${String(800000 + rid).padStart(12, '0')}`, o.g ?? gid, kind,
+         kind === 'page' ? (o.week ?? W) : null, kind === 'page' ? (o.part ?? 'A') : null, o.goal ?? null, at, o.created ?? at, o.undone ?? null]);
+    }
+  };
+  const SUN_EVE = '2026-03-01T13:00:00Z', MON = '2026-03-02T05:00:00Z';
+  for (const n of ['s1', 's2', 'off']) { await read(n, 6, SUN_EVE); await read(n, 6, MON); }
+  await read('s3', 20, SUN_EVE);                                                // часть уже набрана (цель 20) — норма 0
+  await read('s5', 7, MON); await read('s5', 1, MON, { undone: '2026-03-02T06:00:00Z' });
+  const g5 = (await row(`insert into hifz_goals (gym_id, user_id, surah, ayah_from, ayah_to, due_date, by_ustaz) values ($1, $2, 67, 1, 10, '2026-03-05', false) returning id`, [gid, V.s5])).id;
+  await read('s5', 3, MON, { goal: g5 });                                       // повторения фрагмента — не чтение страницы
+  await read('s6', 8, '2026-03-02T17:00:00Z', { created: '2026-03-02T18:02:00Z' }); // офлайн: пришли после 23:59
+  await read('gone', 12, MON);
+  await read('z', 8, MON, { g: gid2 });
+  await q(`delete from gym_members where user_id = $1`, [V.gone]);
+  const rep = async (iso) => (await row(`select hifz_chat_reports($1::timestamptz) n`, [iso])).n;
+  const rp = async (kind, ref, g = gid) => row(`select * from chat_reports where gym_id = $1 and kind = $2 and ref = $3`, [g, kind, ref]);
+  const nm = (arr) => arr.map((x) => x.name).join(',');
+  const countKind = async (kind) => (await row(`select count(*)::int c from chat_reports where kind = $1`, [kind])).c;
+
+  ok('решение 2: Вс 23:59 (день урока) — отчёта нет', await rep('2026-03-01T17:59:00Z') === 0 && await countKind('daily') === 0);
+  ok('Пн 23:58 — ещё нет', await rep('2026-03-02T17:58:00Z') === 0);
+  ok('CR-8: Пн 23:59 — два отчёта в очереди (группы 1 и 2)', await rep('2026-03-02T17:59:00Z') === 2);
+  const d1 = await rp('daily', '2026-03-02');
+  const p1 = d1.payload;
+  ok(`CR-9: Пн — выполнили off, s1, s2, s3 (${nm(p1.done)}); не выполнили s4, s5, s6 (${nm(p1.missed)})`,
+    nm(p1.done) === 'off,s1,s2,s3' && nm(p1.missed) === 's4,s5,s6' && p1.total === 7 && p1.kind === 'daily' && p1.date === '2026-03-02' && p1.dow === 1);
+  ok('CR-9: Пн — после урока 6 + сегодня 6 → норма 6, выполнил', p1.done.find((x) => x.name === 's1').target === 6 && p1.done.find((x) => x.name === 's1').read === 6);
+  ok('CR-8: часть набрана → норма 0 → выполнил', p1.done.find((x) => x.name === 's3').target === 0);
+  ok('CR-8: отменённое и повторения фрагмента не считаются (7 из 8)', p1.missed.find((x) => x.name === 's5').read === 7 && p1.missed.find((x) => x.name === 's5').target === 8);
+  ok('CR-12: прочтения, пришедшие после 23:59, не считаются', p1.missed.find((x) => x.name === 's6').read === 0);
+  ok('CR-13: у не выполнивших есть tg_id для упоминания', Number(p1.missed.find((x) => x.name === 's4').tg_id) === TGc.s4 && p1.done.every((x) => !('tg_id' in x)));
+  ok('CR-25, CR-26, решение 10: off (без напоминаний) есть; own, ust, gone, nop — нет',
+    [...p1.done, ...p1.missed].every((x) => !['own', 'ust', 'gone', 'nop'].includes(x.name)) && p1.done.some((x) => x.name === 'off'));
+  ok('очередь: pending, годен до 00:30', d1.status === 'pending' && new Date(d1.expires_at).toISOString() === '2026-03-02T18:30:00.000Z');
+  const d2 = (await rp('daily', '2026-03-02', gid2)).payload;
+  ok(`CR-11: группа 2 (страница группы) — выполнили все, missed пуст (${nm(d2.done)})`, nm(d2.done) === 'z' && d2.missed.length === 0 && d2.total === 1);
+  const d3 = await rp('daily', '2026-03-02', gid3);
+  ok('CR-12: группа без учеников отчёта → skipped / no_students', d3?.status === 'skipped' && d3.error === 'no_students' && d3.payload.total === 0);
+  ok('CR-15: повтор в 00:05 — 0 новых, снимок прежний', await rep('2026-03-02T18:05:00Z') === 0
+    && await countKind('daily') === 3 && (await rp('daily', '2026-03-02')).payload.missed.find((x) => x.name === 's6').read === 0);
+  const dup = await q(`insert into chat_reports (gym_id, kind, ref, payload, expires_at) values ($1, 'daily', '2026-03-02', '{}', now())`, [gid]).then(() => null, (e) => e);
+  ok('CR-15: дубль упирается в unique (gym_id, kind, ref)', dup instanceof Error && /unique|duplicate/.test(dup.message));
+  const KEYS_D = ['kind', 'date', 'dow', 'total', 'done', 'missed'];
+  const ITEM = ['user_id', 'name', 'tg_id', 'read', 'target'];
+  ok('CR-16: payload daily — только нужные ключи, без фрагментов',
+    Object.keys(p1).sort().join() === [...KEYS_D].sort().join() && [...p1.done, ...p1.missed].every((x) => Object.keys(x).every((k) => ITEM.includes(k))));
+
+  // Вторник: группа 2 выключена, группа 3 отвязана
+  await read('s2', 5, '2026-03-03T05:00:00Z');
+  await sw8(V.ust2, false, gid2);
+  await unl(V.own3, gid3);
+  ok('Вт 23:59 — только группа 1', await rep('2026-03-03T17:59:00Z') === 1);
+  const t1 = (await rp('daily', '2026-03-03')).payload;
+  const s2t = t1.missed.find((x) => x.name === 's2');
+  ok(`CR-9: Вт — до сегодня 12, сегодня 5 → норма 6 → не выполнил (${JSON.stringify(s2t)})`, s2t?.read === 5 && s2t.target === 6 && Number(s2t.tg_id) === TGc.s2);
+  ok('CR-7: выключенный отчёт — строки нет', !(await rp('daily', '2026-03-03', gid2)));
+  ok('CR-6: отвязанная группа — строки нет', !(await rp('daily', '2026-03-03', gid3)));
+  // Среда: cron пропустил 23:59 — отчёт создаётся в 00:10 со снимком на 23:59
+  await read('s4', 30, '2026-03-04T05:00:00Z');
+  await read('s1', 1, '2026-03-04T18:05:00Z');
+  ok('CR-12: Ср — пропущенная минута, отчёт в 00:10', await rep('2026-03-04T18:10:00Z') === 1 && (await rp('daily', '2026-03-04'))?.status === 'pending');
+  ok('Чт 23:59 (день урока) — отчёта нет', await rep('2026-03-05T17:59:00Z') === 0 && !(await rp('daily', '2026-03-05')));
+  ok('CR-12: Пт — после 00:30 отчёт за прошедший день не создаётся', await rep('2026-03-06T18:31:00Z') === 0 && !(await rp('daily', '2026-03-06')));
+
+  // ----- Урочное (Чт 21:00, сдаваемая часть A недели 01.03) -----
+  await read('s6', 30, '2026-03-05T15:00:30Z');                                // после начала урока — не в сдаваемую часть
+  ok('CR-14: Чт 20:59 — нет', await rep('2026-03-05T14:59:00Z') === 0 && await countKind('lesson') === 0);
+  ok('CR-14: Чт 21:00 — урочное группы 1', await rep('2026-03-05T15:00:00Z') === 1);
+  const ls = await rp('lesson', `${W}:A`);
+  const lp = ls?.payload;
+  ok(`CR-14: дошли s3 (личная цель 20) и s4 (${nm(lp.done)}); не дошли off, s1, s2, s5, s6 (${nm(lp.missed)})`,
+    nm(lp.done) === 's3,s4' && nm(lp.missed) === 'off,s1,s2,s5,s6' && lp.total === 7);
+  ok('CR-14: личная цель — target 20; прочтения после начала урока не входят', lp.done.find((x) => x.name === 's3').target === 20
+    && lp.missed.find((x) => x.name === 's6').read === 8);
+  ok('урочное: время урока, день, цель группы', lp.time === '21:00' && lp.dow === 4 && lp.reps === 30 && lp.week === W && lp.part === 'A');
+  ok('урочное: годно 30 минут', new Date(ls.expires_at).toISOString() === '2026-03-05T15:30:00.000Z');
+  ok('CR-16: payload lesson — только нужные ключи', Object.keys(lp).sort().join() === ['kind', 'week', 'part', 'dow', 'time', 'reps', 'total', 'done', 'missed'].sort().join()
+    && [...lp.done, ...lp.missed].every((x) => Object.keys(x).every((k) => ITEM.includes(k))));
+  ok('CR-15: 21:05 — 0 новых', await rep('2026-03-05T15:05:00Z') === 0 && await countKind('lesson') === 1);
+  await sw8(V.ust2, true, gid2);
+  ok('CR-14: 21:11 — окно закрыто, группа 2 (включена снова) урочного не получает', await rep('2026-03-05T15:11:00Z') === 0 && !(await rp('lesson', `${W}:A`, gid2)));
+  // Вс 18:00 следующей недели — сдаётся часть B недели 01.03
+  await read('s1', 30, '2026-03-06T05:00:00Z', { part: 'B' });
+  ok('CR-14: Вс 18:00 — урочные групп 1 и 2', await rep('2026-03-08T12:00:00Z') === 2);
+  const lb = (await rp('lesson', `${W}:B`)).payload;
+  ok(`CR-14: Вс — часть B недели 01.03, s1 дошёл (${nm(lb.done)})`, lb.part === 'B' && lb.week === W && lb.dow === 0 && lb.time === '18:00' && nm(lb.done) === 's1');
+  ok('урочное группы 2 по странице группы', nm((await rp('lesson', `${W}:B`, gid2)).payload.missed) === 'z');
+  // Время урока из настроек группы
+  await q(`update gyms set lesson_thu = '20:00' where id = $1`, [gid]);
+  ok('CR-14: урок в Чт 20:00 — в 19:59 нет', (await rep('2026-03-12T13:59:00Z'), !(await rp('lesson', '2026-03-08:A'))));
+  await rep('2026-03-12T14:00:00Z');
+  ok('CR-14: …в 20:00 — есть (без страниц недели — skipped)', (await rp('lesson', '2026-03-08:A'))?.error === 'no_students');
+  await q(`update gyms set lesson_thu = '21:00' where id = $1`, [gid]);
+
+  for (const [label, sql] of [['hifz_chat_reports', `select hifz_chat_reports()`],
+    ['hifz_chat_roster', `select * from hifz_chat_roster('${gid}', '${W}', 'A', now(), null)`]]) {
+    await err(`${label}: ученик → отказ прав`, 'denied', asU(V.s1, sql));
+    await err(`${label}: устаз → отказ прав`, 'denied', asU(V.ust, sql));
+    await err(`${label}: аноним → отказ прав`, 'denied', asU(null, sql));
+  }
+
+  // @@CHAT_REPORT_STEP3@@
   await d8.close();
 }
 
