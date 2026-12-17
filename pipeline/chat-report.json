@@ -3,7 +3,7 @@
   "title": "Отчёт по чтению в Telegram-группу шакиртов (23:59 и перед уроком)",
   "branch": "feature/chat-report",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/15",
-  "next": "developer",
+  "next": "verifier",
   "waiting_for": null,
   "review_iteration": 0,
   "verify_attempt": {
@@ -16,12 +16,39 @@
     "spec": "specs/chat-report.md",
     "plan": "specs/chat-report.plan.md",
     "review": null,
-    "e2e": [],
+    "e2e": [
+      "e2e/tests/chat-report/ustaz.spec.ts",
+      "e2e/tests/chat-report/student.spec.ts"
+    ],
     "user_guide": [],
     "scenario": null,
     "videos": null,
     "verify": null,
-    "code": []
+    "code": [
+      "supabase/migrations/20261217000024_chat_report.sql",
+      "supabase/tests/db.test.mjs",
+      "supabase/functions/_shared/chat-report-texts.ts",
+      "supabase/functions/_shared/bot-texts.ts",
+      "supabase/functions/_shared/webhook-core.ts",
+      "supabase/functions/_shared/chat-sender.ts",
+      "supabase/functions/tg-webhook/index.ts",
+      "supabase/functions/notify-send/index.ts",
+      "apps/web/src/lib/group-chat.ts",
+      "apps/web/src/lib/api/group-chat.ts",
+      "apps/web/src/lib/telegram.ts",
+      "apps/web/src/features/group/ChatCard.tsx",
+      "apps/web/src/features/group/GroupPage.tsx",
+      "apps/web/src/lib/i18n/ru.ts",
+      "apps/web/src/lib/i18n/ky.ts",
+      "apps/web/src/lib/supabase.ts",
+      "apps/web/src/lib/chat-report-texts.test.ts",
+      "apps/web/src/lib/bot-texts.test.ts",
+      "apps/web/src/lib/webhook-core.test.ts",
+      "apps/web/src/lib/chat-sender.test.ts",
+      "apps/web/src/lib/group-chat.test.ts",
+      "apps/web/src/lib/telegram.test.ts",
+      "docs/04-architecture.md"
+    ]
   },
   "history": [
     {
@@ -40,6 +67,12 @@
       "at": "2026-12-17T18:40+06:00",
       "result": "план specs/chat-report.plan.md (объём L): одна миграция 20261217000024_chat_report.sql — group_chats / chat_link_codes / chat_reports (RLS без политик, только RPC), app-RPC staff-only (chat_link_code, group_chat_status, set_chat_report, unlink_group_chat), service-RPC (link_group_chat, claim_chat_reports, chat_report_result, chat_migrate, chat_bot_status), cron hifz-chat-reports раз в минуту: daily 23:59 (кроме Вс/Чт) и урочное В НАЧАЛЕ урока по поправке человека; отправка из notify-send (HTML, разбиение ≤3, 403/migrate/429); tg-webhook → чистый webhook-core, allowed_updates + my_chat_member; ChatCard на «Группе». Поправку человека (урочное в lesson_thu/lesson_sun вместо −2 ч) внёс в план; в specs/chat-report.md не правил (роль architect пишет только план) — решение 3 и тексты CR-1/П1/Т3/Т4 в спеке нужно обновить главной сессии/человеку.",
       "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T18:40+06:00",
+      "result": "шаги 1–7 плана в feature/chat-report (7 коммитов): миграция 024 (group_chats, chat_link_codes, chat_reports; app-RPC и service-RPC; hifz_chat_reports: 23:59 кроме Вс/Чт и урочное в начале урока; cron hifz-chat-reports), тексты ky Т1–Т4/П1, webhook-core и chat-sender, ChatCard на «Группе», e2e ustaz/student для карточки. db — 935 OK / 0 FAIL, lint ok, vitest 211 passed (27 файлов), build ok, e2e 110 passed. Не проверено: deno check (Deno нет; Edge-адаптеры проверены tsc со стабами), реальный Telegram.",
+      "next": "verifier"
     }
   ]
 }
