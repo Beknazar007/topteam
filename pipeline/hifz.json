@@ -6,7 +6,7 @@
   "next": "verifier",
   "waiting_for": null,
   "review_iteration": 1,
-  "build_stage": 1,
+  "build_stage": 2,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -39,7 +39,13 @@
       "apps/web/src/lib/{mushaf.ts,mushaf-sha.ts,hifz-week.ts,offline-queue.ts,feedback.ts,toast.ts,api/reading.ts}",
       "apps/web/src/components/mushaf/{MushafSheet,GotoSheet,ViewSheet,MushafStatus}.tsx",
       "apps/web/src/components/ui/{PlusButton,ProgressRing,Chip,Toast,Switch}.tsx",
-      "apps/web/src/features/{reading/ReadingPage,reading/WeekView,reading/WeekPage,mushaf/MushafPage}.tsx"
+      "apps/web/src/features/{reading/ReadingPage,reading/WeekView,reading/WeekPage,mushaf/MushafPage}.tsx",
+      "supabase/migrations/20261217000015_hifz_ustaz.sql",
+      "apps/web/src/lib/{api/group.ts,students-sort.ts,students-sort.test.ts,use-now.ts}",
+      "apps/web/src/components/ui/Stepper.tsx",
+      "apps/web/src/features/students/{StudentsPage,StudentCard,StudentMushafPage,AssignSheet,GoalSheet,VerdictBlock}.tsx",
+      "apps/web/src/features/students/assigned-toast.ts",
+      "apps/web/src/features/group/GroupSettings.tsx"
     ],
     "source": "reference/hifz/"
   },
@@ -90,12 +96,24 @@
       "at": "2026-12-17T07:52+06:00",
       "result": "этап 1 в feature/hifz (коммиты 8e00621, b4c0f4c, 1802f05) + исправления ревью этапа 0 (6d733fb: useMe бросает ошибки gym_members/is_app_owner, set-owner ≤ bigint; гонка join_group → already_in_group — в миграции 14). Миграция 14: surahs (114, 6236 аятов), student_settings, week_pages, readings + RLS, hifz_week_at/part_*/norm, ensure_week, student_week, student_stats, sync_reps. Фронтенд: мусхаф (SHA-256, Workbox CacheFirst), «Чтение» с +1/отменой и офлайн-очередью, «Неделя», «Мусхаф» (стрелки, свайп, переход, вид), «Ещё» (вид, экран, вибрация, звук). db 212 OK (14 миграций + 198), lint ok, vitest 60 passed, build ok (check-dist: SHA и запрещённые строки); 390px без горизонтального скролла (13 экранов, Бумага/Ночь); офлайн-очередь и офлайн-перезагрузка мусхафа проверены в vite preview",
       "next": "verifier (режим developer), затем reviewer"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-17T+06:00",
+      "result": "этап 1, итерация 1: НУЖНЫ ИСПРАВЛЕНИЯ — 2 важно (нажатия без сети после воскресного урока теряются: invalid_week на старой неделе из кеша; тест invalid_week падает в окне Вс 18:00–18:05), 8 мелочей; исправления ревью этапа 0 приняты; права/RLS/идемпотентность/неделя-норма/мусхаф без замечаний; db ok, lint ok, vitest 60, build ok",
+      "next": "developer — исправить №1–2 этапа 1, итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T08:10+06:00",
+      "result": "этап 2 в feature/hifz (21cc366 миграция 15: update_group_settings, group_students, assign_page, set_student_reps, set_part_verdict + hifz_require_student; a6fd642 экраны «Ученики», карточка ученика со «Сдачей», мусхаф ученика, настройки группы, отметки прошлых недель у ученика) + исправления ревью этапа 1 отдельным коммитом bd02a4b (№1 rollWeek — неделя на устройстве после Вс-урока без сети + vitest; №2 детерминированный тест invalid_week на cur−14 и фиксированной границе ±5 мин; м2 гонки sync_reps (dup, undone_at is null) и повтор status error в очереди до 5 раз; м7 шрифт без immutable; м5 — отложено до этапа 5). db: 307 OK (15 миграций + 292 проверки), lint ok, vitest 74 passed (8 файлов), build ok (check-dist); 390px без горизонтального скролла — 20 экранов (Бумага/Ночь), ученик с /students и /group уводится на «Чтение»",
+      "next": "verifier (режим developer), затем reviewer — этап 2, итерация 1; этап 1 — итерация 2"
     }
   ],
   "build_stage_status": {
     "0": "done (developer, проход 1); ждёт verifier",
-    "1": "done (developer, проход 1); ждёт verifier",
-    "2": "todo",
+    "1": "исправлено по ревью итерации 1 (bd02a4b); ждёт verifier/reviewer, итерация 2",
+    "2": "done (developer, проход 1); ждёт verifier",
     "3": "todo",
     "4": "todo",
     "5": "todo",
