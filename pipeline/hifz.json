@@ -6,7 +6,7 @@
   "next": "verifier",
   "waiting_for": null,
   "review_iteration": 1,
-  "build_stage": 2,
+  "build_stage": 3,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -45,7 +45,13 @@
       "apps/web/src/components/ui/Stepper.tsx",
       "apps/web/src/features/students/{StudentsPage,StudentCard,StudentMushafPage,AssignSheet,GoalSheet,VerdictBlock}.tsx",
       "apps/web/src/features/students/assigned-toast.ts",
-      "apps/web/src/features/group/GroupSettings.tsx"
+      "apps/web/src/features/group/GroupSettings.tsx",
+      "supabase/migrations/20261217000016_hifz_marks.sql",
+      "apps/web/src/lib/{marks.ts,marks.test.ts,api/marks.ts}",
+      "apps/web/src/components/mushaf/{WordSheet.tsx,use-word-sheet.tsx}",
+      "apps/web/src/components/ui/Badge.tsx",
+      "apps/web/src/features/errors/{ErrorsPage,ErrorList}.tsx",
+      "apps/web/src/features/students/StudentErrors.tsx"
     ],
     "source": "reference/hifz/"
   },
@@ -108,13 +114,19 @@
       "at": "2026-12-17T08:10+06:00",
       "result": "этап 2 в feature/hifz (21cc366 миграция 15: update_group_settings, group_students, assign_page, set_student_reps, set_part_verdict + hifz_require_student; a6fd642 экраны «Ученики», карточка ученика со «Сдачей», мусхаф ученика, настройки группы, отметки прошлых недель у ученика) + исправления ревью этапа 1 отдельным коммитом bd02a4b (№1 rollWeek — неделя на устройстве после Вс-урока без сети + vitest; №2 детерминированный тест invalid_week на cur−14 и фиксированной границе ±5 мин; м2 гонки sync_reps (dup, undone_at is null) и повтор status error в очереди до 5 раз; м7 шрифт без immutable; м5 — отложено до этапа 5). db: 307 OK (15 миграций + 292 проверки), lint ok, vitest 74 passed (8 файлов), build ok (check-dist); 390px без горизонтального скролла — 20 экранов (Бумага/Ночь), ученик с /students и /group уводится на «Чтение»",
       "next": "verifier (режим developer), затем reviewer — этап 2, итерация 1; этап 1 — итерация 2"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-17T08:30+06:00",
+      "result": "этап 3 в feature/hifz (57eadf8 миграция 16: word_marks + RLS, mark_word/set_mark_fixed/delete_mark, notify_student, group_students.open_marks, уведомление hifz_remark ru/ky; afc269b по просьбе после ревью этапов 1–2: sync_reps — итог отмены через v_done (5 проигранных попыток → error), set_part_verdict — не-воскресенье → bad_week, с тестами; 3e33090 фронтенд: шторка слова, «Ошибки» с «К уроку/Исправлено», бейдж вкладки, ошибки на листе в «Чтении»/«Мусхафе»/листе ученика, «Ошибки (n)» в карточке). db: 386 OK, 0 FAIL; lint ok; vitest 82 passed (9 файлов); build ok (check-dist); 390px без горизонтального скролла — 22 экрана (Бумага/Ночь)",
+      "next": "verifier (режим developer), затем reviewer — этап 3, итерация 1"
     }
   ],
   "build_stage_status": {
     "0": "done (developer, проход 1); ждёт verifier",
     "1": "исправлено по ревью итерации 1 (bd02a4b); ждёт verifier/reviewer, итерация 2",
     "2": "done (developer, проход 1); ждёт verifier",
-    "3": "todo",
+    "3": "done (developer, проход 1); ждёт verifier/reviewer",
     "4": "todo",
     "5": "todo",
     "6": "todo"
