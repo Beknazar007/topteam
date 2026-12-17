@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
@@ -39,6 +39,19 @@ export function ProgressPage() {
   // Нет сети (запрос на паузе) или сервер не ответил: на экране — сохранённые данные или «Не удалось загрузить» (GP-16)
   const failed = q.isError || q.fetchStatus === 'paused';
   const stale = Boolean(p && failed);
+
+  // Выбранный чип (на уроке — «Итог части», он последний) прокручивается в видимую часть ленты: иначе на 390px
+  // активный вид оказывается за краем экрана. Только по горизонтали ленты — страница не прыгает.
+  const chipsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = chipsRef.current;
+    const el = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!box || !el) return;
+    const left = el.offsetLeft - box.offsetLeft;
+    if (left < box.scrollLeft || left + el.offsetWidth > box.scrollLeft + box.clientWidth) {
+      box.scrollLeft = Math.max(0, left + el.offsetWidth - box.clientWidth + 8);
+    }
+  }, [view, p?.week_start, p?.part]);
 
   const goPart = (s: Sel) => {
     setSel(s);
@@ -94,7 +107,7 @@ export function ProgressPage() {
           </div>
 
           {/* Лента дней прокручивается сама; страница по горизонтали — нет (GP-3) */}
-          <div className="-mx-1 mb-2 overflow-x-auto px-1 pb-1" data-testid="day-chips">
+          <div ref={chipsRef} className="-mx-1 mb-2 overflow-x-auto px-1 pb-1" data-testid="day-chips">
             <div className="flex w-max gap-2">
               {p.days.map((d) => (
                 <button
