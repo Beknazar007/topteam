@@ -29,6 +29,8 @@ const prog = JSON.parse(fs.readFileSync(file, 'utf8'));
 async function q(query) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${REF}/database/query`, {
     method: 'POST',
+    // Без таймаута зависшее соединение держит скрипт бесконечно, и непонятно, записалось ли что-то
+    signal: AbortSignal.timeout(90_000),
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query }),
   });
@@ -82,7 +84,7 @@ if (existing.length) {
 }
 console.log('\nБудет добавлено:');
 prog.blocks.forEach((b, i) =>
-  console.log(`  ${i + 1}. [${b.kind}] ${b.title} — ${b.format}${b.score_type ? '/' + b.score_type : ''}` +
+  console.log(`  ${i + 1}. [${b.kind}] ${b.title} — ${b.format}${b.score_type ? '/' + b.score_type : ''}${b.paired ? ' · В ПАРАХ' : ''}` +
     `${b.time_cap_min ? ` · кэп ${b.time_cap_min} мин` : ''}${b.exercise ? ` · ${b.exercise}${b.rep_max ? ' ' + b.rep_max + 'RM' : ''}` : ''}` +
     `\n     ${(b.description ?? '').replace(/\n/g, '\n     ')}`),
 );
@@ -103,7 +105,8 @@ const calls = prog.blocks.map((b) => `select (w).id, (w).title, (w).kind from (s
     p_format => ${lit(b.format)}, p_score_type => ${b.format === 'max_weight' ? 'null' : lit(b.score_type)},
     p_description => ${lit(b.description)}, p_time_cap_sec => ${b.time_cap_min ? num(b.time_cap_min * 60) : 'null'},
     p_exercise_id => ${num(b.exercise_id)}, p_rep_max => ${num(b.rep_max)},
-    p_coach_note => ${lit(b.coach_note)}, p_kind => ${lit(b.kind)}) w) s`);
+    p_coach_note => ${lit(b.coach_note)}, p_kind => ${lit(b.kind)},
+    p_paired => ${b.paired ? 'true' : 'false'}) w) s`);
 const dryTx = process.argv.includes('--rollback'); // самопроверка скрипта: всё выполнить и откатить
 const res = await q(`begin;
   create temp table _pub (id uuid, title text, kind text) on commit drop;
