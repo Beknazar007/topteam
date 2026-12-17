@@ -8,6 +8,8 @@ import { savePrefs, usePrefs } from '../../lib/prefs';
 import { haptic, tick } from '../../lib/feedback';
 import { supabase } from '../../lib/supabase';
 import { useTheme, type ThemeMode } from '../../lib/theme';
+import { openGuide } from '../guide/guide-store';
+import { ImportButton } from './ImportButton';
 import { LanguagePicker } from './LanguagePicker';
 import { RemindersSwitch } from './RemindersSwitch';
 
@@ -19,8 +21,8 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /**
- * «Ещё» (AC-36). «Язык», «Тема», «Вид и размер шрифта», у ученика — «Напоминания» (бот, этап 5), «Не гасить экран»,
- * «Вибрация», «Звук нажатия»; «Выйти». «Как пользоваться» и импорт (этап 6) добавляются позже.
+ * «Ещё» (AC-36). «Как пользоваться», «Язык», «Тема», «Вид и размер шрифта», «Выйти»; у ученика ещё «Напоминания» (бот),
+ * «Не гасить экран», «Вибрация», «Звук нажатия» и «Загрузить данные из старого приложения».
  * Напоминания AC-39–40 получают только ученики, поэтому переключатель — только у ученика (план, этап 5).
  */
 export function MorePage() {
@@ -40,6 +42,18 @@ export function MorePage() {
         {profile.display_name}
         {group ? ` · ${group.name}` : ''}
       </div>
+
+      <button
+        type="button"
+        onClick={openGuide}
+        className="mt-4 flex min-h-[60px] w-full items-center gap-3 rounded-card border border-line bg-surface px-4 py-2 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <b className="block font-semibold">{t.more.guide}</b>
+          <small className="text-xs text-muted">{t.more.guideHint}</small>
+        </span>
+        <span aria-hidden className="text-xl text-dim">›</span>
+      </button>
 
       <h2 className="h-section">{t.more.language}</h2>
       <LanguagePicker profile={profile} />
@@ -102,6 +116,15 @@ export function MorePage() {
                 }}
               />
             </Row>
+          </div>
+        </>
+      )}
+
+      {student && (
+        <>
+          <h2 className="h-section">{t.more.secData}</h2>
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            <ImportButton />
           </div>
         </>
       )}
