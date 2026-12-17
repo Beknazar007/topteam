@@ -1,20 +1,35 @@
+import { useState, type ReactNode } from 'react';
 import { Segmented } from '../../components/ui/Segmented';
+import { Switch } from '../../components/ui/Switch';
+import { ViewSheet } from '../../components/mushaf/ViewSheet';
 import { useT } from '../../lib/i18n';
 import { useMe } from '../../lib/me';
+import { savePrefs, usePrefs } from '../../lib/prefs';
+import { haptic, tick } from '../../lib/feedback';
 import { supabase } from '../../lib/supabase';
 import { useTheme, type ThemeMode } from '../../lib/theme';
 import { LanguagePicker } from './LanguagePicker';
 
+const Row = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex min-h-[60px] items-center gap-3 border-b border-line px-4 py-2 last:border-0">
+    <span className="min-w-0 flex-1 font-semibold">{label}</span>
+    {children}
+  </div>
+);
+
 /**
- * «Ещё» (AC-36), этап 0: «Язык», «Тема», «Выйти».
- * Вид листа, «Не гасить экран», вибрация, звук, напоминания, импорт и «Как пользоваться» добавляются по этапам 1, 5, 6.
+ * «Ещё» (AC-36). Этап 1: «Язык», «Тема», «Вид и размер шрифта», у ученика — «Не гасить экран», «Вибрация», «Звук нажатия»; «Выйти».
+ * «Напоминания» (этап 5), «Как пользоваться» и импорт (этап 6) добавляются позже.
  */
 export function MorePage() {
   const me = useMe();
   const t = useT();
   const { mode, setMode } = useTheme();
+  const prefs = usePrefs();
+  const [view, setView] = useState(false);
   if (!me.data) return null;
-  const { profile, group } = me.data;
+  const { profile, group, role } = me.data;
+  const student = role === 'student';
 
   return (
     <>
@@ -38,6 +53,48 @@ export function MorePage() {
         ]}
       />
 
+      <h2 className="h-section">{t.more.secRead}</h2>
+      <div className="overflow-hidden rounded-card border border-line bg-surface">
+        <Row label={t.more.view}>
+          <button type="button" onClick={() => setView(true)} className="h-11 max-w-[50%] truncate rounded-2xl border border-line bg-surface2 px-3.5 text-sm font-bold">
+            {prefs.view === 'flow' ? `${t.view.flow} · ${prefs.flowFs}` : t.view.lines}
+          </button>
+        </Row>
+        {student && (
+          <Row label={t.more.awake}>
+            <Switch on={prefs.awake} label={t.more.awake} onChange={(v) => savePrefs({ awake: v })} />
+          </Row>
+        )}
+      </div>
+
+      {student && (
+        <>
+          <h2 className="h-section">{t.more.secFeel}</h2>
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            <Row label={t.more.haptic}>
+              <Switch
+                on={prefs.haptic}
+                label={t.more.haptic}
+                onChange={(v) => {
+                  savePrefs({ haptic: v });
+                  if (v) haptic();
+                }}
+              />
+            </Row>
+            <Row label={t.more.sound}>
+              <Switch
+                on={prefs.sound}
+                label={t.more.sound}
+                onChange={(v) => {
+                  savePrefs({ sound: v });
+                  if (v) tick(false, true);
+                }}
+              />
+            </Row>
+          </div>
+        </>
+      )}
+
       <button
         className="mt-8 flex h-12 w-full items-center justify-center rounded-2xl border border-line bg-surface font-extrabold text-err"
         onClick={() => supabase.auth.signOut()}
@@ -45,6 +102,7 @@ export function MorePage() {
         {t.common.logout}
       </button>
       <p className="mt-6 text-center text-xs text-dim">{t.more.credits}</p>
+      <ViewSheet open={view} onClose={() => setView(false)} />
     </>
   );
 }

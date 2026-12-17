@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { MushafSheet } from '../../components/mushaf/MushafSheet';
+import { MushafStatus } from '../../components/mushaf/MushafStatus';
+import { ViewSheet } from '../../components/mushaf/ViewSheet';
+import { PlusButton } from '../../components/ui/PlusButton';
+import { Chip } from '../../components/ui/Chip';
+import { Spinner } from '../../components/ui/Spinner';
+import { enqueueRep, useMyWeek, type StudentWeek } from '../../lib/api/reading';
+import { fmt, useT } from '../../lib/i18n';
+import { fmtLeft, pace, paceChip, weekdayTime, type Part } from '../../lib/hifz-week';
+import { useMushaf } from '../../lib/mushaf';
+import { usePrefs } from '../../lib/prefs';
+import { haptic, tick, useWakeLock } from '../../lib/feedback';
+import { toast } from '../../lib/toast';
+
+const ClockIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-4 w-4 flex-none" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </svg>
+);
+const UndoIcon = () => (
+  <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M9 14L4 9l5-5" />
+    <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+  </svg>
+);
+
+/** Текущее время с обновлением раз в 30 с: «До урока», смена части в четверг (tickUI в reference). */
+function useNow(ms = 30_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const iv = setInterval(() => setNow(Date.now()), ms);
+    const onVis = () => document.visibilityState === 'visible' && setNow(Date.now());
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [ms]);
+  return now;
+}
+
+/** Карточка части недели (.sg в reference): «A Стр. 64 12/30 Чт 21:00» и полоса прогресса. */
+function PartCard({ w, part, active, onClick }: { w: StudentWeek; part: Part; active: boolean; onClick: () => void }) {
+  const t = useT();
+  const p = w.parts[part];
+  const page = part === 'A' ? w.page_a : w.page_b;
+  const done = p.count >= w.reps;
+  const tone = part === 'A' ? 'gold' : 'teal';
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`relative flex min-h-[64px] min-w-0 items-center gap-2.5 overflow-hidden rounded-[18px] border px-3 pb-3.5 pt-2.5 text-left transition-all ${
+        active ? (tone === 'gold' ? 'border-gold/50 bg-gold/10' : 'border-teal/50 bg-teal/10') : 'border-line bg-surface opacity-80'
+      }`}
+    >
+      <span
+        className={`flex h-7 w-7 flex-none items-center justify-center rounded-[10px] text-[13px] font-extrabold ${
+          active ? (tone === 'gold' ? 'bg-gold text-bg' : 'bg-teal text-bg') : 'bg-surface2 text-muted'
+        }`}
+      >
+        {part}
+      </span>
+      <span className="min-w-0 whitespace-nowrap text-[13px] leading-tight">
+        <b className="block text-[15px]">
+          {t.reading.page} {page}
+        </b>
+        <span className={`num font-semibold ${done ? 'text-ok' : ''}`}>
+          {p.count}/{w.reps}
+        </span>
+        <em className="ml-1.5 text-xs not-italic text-dim">{weekdayTime(p.to, t.time)}</em>
+      </span>
+      <span className="absolute inset-x-0 bottom-0 h-1 bg-line/60">
+        <i className={`block h-full rounded-r ${done ? 'bg-ok' : tone === 'gold' ? 'bg-gold' : 'bg-teal'}`} style={{ width: `${Math.min(100, (p.count / w.reps) * 100)}%` }} />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * «Чтение» — главный экран ученика (AC-21…25, 27, 28): карточки частей A/B, темп и «До урока», лист текущей страницы,
+ * +1 и отмена. Нажатия сразу видны на экране и уходят на сервер через офлайн-очередь (lib/api/reading.ts).
+ */
+export function ReadingPage() {
+  const t = useT();
+  const prefs = usePrefs();
+  const week = useMyWeek();
+  const { mushaf, error: mError, retry } = useMushaf();
+  const now = useNow();
+  const loc = useLocation();
+  // С «Недели» можно открыть конкретную часть (нажатие на карточку, как в reference)
+  const [manual, setManual] = useState<Part | null>(() => (loc.state as { part?: Part } | null)?.part ?? null);
+  const [view, setView] = useState(false);
+  const [glowKey, setGlowKey] = useState(0);
+  const lastTap = useRef(0);
+  const w = week.data;
+  useWakeLock(Boolean(w?.assigned), prefs.awake);
+
+  const autoPart: Part = w && now >= w.parts.A.to ? 'B' : 'A';
+  const autoKey = w ? w.week_start + autoPart : '';
+  // Сменилась неделя или часть — ручной выбор карточки сбрасывается (renderedKey в reference)
+  const [seenKey, setSeenKey] = useState(autoKey);
+  if (seenKey !== autoKey) {
+    if (seenKey) setManual(null); // первая загрузка недели — не сброс
+    setSeenKey(autoKey);
+  }
+  // Неделя закончилась (воскресный урок прошёл) — загрузить новую
+  const refetch = week.refetch;
+  const ended = Boolean(w && now >= w.parts.B.to);
+  useEffect(() => {
+    if (ended) void refetch();
+  }, [ended, refetch]);
+
+  if (!w) {
+    if (week.isError)
+      return (
+        <div className="card mt-2 text-center">
+          <p className="mb-3">{t.reading.loadFail}</p>
+          <button type="button" className="h-12 rounded-2xl border border-line bg-surface2 px-5 font-bold" onClick={() => void week.refetch()}>
+            {t.common.retry}
+          </button>
+        </div>
+      );
+    return <Spinner />;
+  }
+
+  if (!w.assigned) {
+    // AC-22: страница не назначена — кнопки +1 нет, остальные разделы работают
+    return (
+      <>
+        <h1 className="mb-4 text-[28px] font-black leading-tight tracking-tight">{t.tabs.reading}</h1>
+        <div className="card flex flex-col items-center gap-3 py-10 text-center" data-testid="no-page">
+          <div className="font-hafs text-4xl text-gold" aria-hidden>
+            ﷽
+          </div>
+          <b className="text-lg">{t.reading.noPage}</b>
+          <p className="max-w-[300px] text-sm text-muted">{t.reading.noPageHint}</p>
+        </div>
+      </>
+    );
+  }
+
+  const part = manual ?? autoPart;
+  const pt = w.parts[part];
+  const page = (part === 'A' ? w.page_a : w.page_b)!;
+  const p = pace({ count: pt.count, beforeToday: pt.before_today, reps: w.reps, from: pt.from, to: pt.to, now });
+  const chip = paceChip(p, true, t.time);
+  const goal = p.started && p.rem > 0 && p.daysLeft > 0;
+
+  const add = () => {
+    const ts = Date.now();
+    if (ts - lastTap.current < 300) return; // AC-23: два нажатия быстрее 300 мс — одно
+    lastTap.current = ts;
+    const hit = pt.count + 1 === w.reps;
+    enqueueRep(week.uid!, 'add', w.week_start, part);
+    haptic(hit);
+    tick(hit);
+    if (hit) {
+      setGlowKey((k) => k + 1);
+      toast(t.reading.ready);
+    }
+  };
+  const undo = () => {
+    if (pt.count === 0) return;
+    enqueueRep(week.uid!, 'undo', w.week_start, part);
+    haptic();
+  };
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        {(['A', 'B'] as const).map((g) => (
+          <PartCard key={g} w={w} part={g} active={g === part} onClick={() => setManual(g)} />
+        ))}
+      </div>
+      <div className="flex min-h-[48px] flex-wrap items-center gap-2 pt-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[13.5px] text-muted">
+          {chip && <Chip kind={chip.kind}>{chip.text}</Chip>}
+          {p.rem > 0 && p.left > 0 && (
+            <span className="num inline-flex items-center gap-1.5">
+              <ClockIcon />
+              {t.reading.toLesson}: {fmtLeft(p.left, t.time)}
+            </span>
+          )}
+          {week.pending > 0 && (
+            <span data-testid="pending">
+              <Chip kind="warn">{fmt(t.reading.pending, { n: week.pending })}</Chip>
+            </span>
+          )}
+        </div>
+        <Link to="/week" className="flex h-11 flex-none items-center rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold">
+          {t.common.week}
+        </Link>
+        <button type="button" onClick={() => setView(true)} aria-label={t.view.title} className="h-11 min-w-[52px] flex-none rounded-2xl border border-line bg-surface2 font-bold text-gold">
+          Aa
+        </button>
+      </div>
+
+      <div className="mt-1 pb-[150px]">
+        {mushaf ? <MushafSheet mushaf={mushaf} page={page} juzLabel={t.mushaf.juz} /> : <MushafStatus error={mError} retry={retry} />}
+      </div>
+
+      {/* Док с +1 (#dock в reference): отмена слева, норма на сегодня справа */}
+      <div className="dock-pos fixed inset-x-3 z-20 mx-auto grid max-w-[520px] grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-[32px] border border-line bg-surface/90 px-4 pb-3 pt-2.5 shadow-2xl backdrop-blur-xl md:left-64">
+        <div className="flex">
+          <button
+            type="button"
+            onClick={undo}
+            disabled={pt.count === 0}
+            aria-label={t.reading.undo}
+            className="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-line bg-surface2 text-muted active:scale-95 disabled:opacity-35"
+            data-testid="undo"
+          >
+            <UndoIcon />
+          </button>
+        </div>
+        <PlusButton part={part} count={pt.count} reps={w.reps} label={t.reading.plus} onPress={add} glowKey={glowKey} />
+        <div className="flex flex-col items-end text-right" data-testid="today">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-dim">{t.time.today}</span>
+          <b className="num text-2xl leading-tight tracking-tight">
+            {goal ? (
+              <>
+                {p.doneToday}
+                <i className="text-[15px] font-semibold not-italic text-muted">/{p.target}</i>
+              </>
+            ) : (
+              p.doneToday
+            )}
+          </b>
+          <span className="mt-0.5 text-[11.5px] font-semibold text-gold">{p.rem ? `${t.reading.remain} ${p.rem}` : `✓ ${t.time.done}`}</span>
+        </div>
+      </div>
+      <ViewSheet open={view} onClose={() => setView(false)} />
+    </>
+  );
+}

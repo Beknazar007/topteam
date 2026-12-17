@@ -1,3 +1,10 @@
+/* Шрифт листа мусхафа — побайтная копия reference/hifz/fonts (public/fonts), кешируется Workbox (AC-35) */
+@font-face {
+  font-family: 'Hafs';
+  src: url('/fonts/UthmanicHafs.woff2') format('woff2');
+  font-display: swap;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -27,6 +34,11 @@
   --frame: #bda566;
   --hl: #e2bf6a; /* подсветка слов фрагмента */
   --overlay: #2a2418;
+  /* лист мусхафа: свет сверху, тень, орнамент страниц 1–2 (как .mp в reference, v5–v6) */
+  --sheet-hi: #f2e5c0;
+  --sheet-shadow: rgba(80, 60, 20, 0.22);
+  --orn: rgba(138, 106, 42, 0.42);
+  --ornbg: #cfdcc4;
   color-scheme: light;
 }
 
@@ -56,6 +68,10 @@
   --frame: #2c2a25;
   --hl: #4a3810;
   --overlay: #000000;
+  --sheet-hi: #050505;
+  --sheet-shadow: transparent;
+  --orn: rgba(217, 182, 106, 0.2);
+  --ornbg: #0a1110;
   color-scheme: dark;
 }
 
@@ -131,5 +147,305 @@ input[type='time']::-webkit-date-and-time-value {
   }
   .pb-nav {
     padding-bottom: 3rem;
+  }
+}
+
+/* ===== Лист мусхафа: перенос .mp из reference/hifz/style.css (v1–v6) на переменные темы =====
+   Геометрию строк подгоняет MushafSheet (fitPage / fitFramed из reference). */
+.mp {
+  --fs: 22px;
+  --lh: 46px;
+  direction: rtl;
+  position: relative;
+  margin: 2px 0 0;
+  padding: 14px 9px 10px;
+  max-width: 640px;
+  font-family: 'Hafs', 'Geeza Pro', serif;
+  color: var(--ink);
+  font-size: var(--fs);
+  background: radial-gradient(120% 90% at 50% 0%, var(--sheet-hi), var(--sheet) 72%);
+  border-radius: 16px;
+  box-shadow:
+    inset 0 0 0 1.5px var(--frame),
+    inset 0 0 0 6px var(--sheet),
+    inset 0 0 0 7px var(--frame),
+    0 8px 30px var(--sheet-shadow);
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-theme='night'] .mp {
+  background: var(--sheet);
+}
+@media (min-width: 660px) {
+  .mp {
+    margin: 2px auto 0;
+  }
+}
+.mp .rh {
+  direction: ltr;
+  display: flex;
+  justify-content: space-between;
+  font: 600 10.5px/1 Inter, system-ui, sans-serif;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--sheet-accent);
+  opacity: 0.85;
+  padding: 0 6px 10px;
+}
+.mp .ln {
+  display: flex;
+  height: var(--lh);
+  align-items: center;
+  white-space: nowrap;
+}
+.mp .ln.w {
+  justify-content: space-between;
+  gap: 0.2em;
+  transform-origin: 100% 50%;
+}
+.mp .ln.w.c {
+  justify-content: center;
+  gap: 0.45em;
+}
+.mp .ln .wd {
+  display: block;
+  border-radius: 0.2em;
+  padding: 0 0.02em;
+  transition: background 0.2s;
+  cursor: pointer;
+}
+.mp .ln .ae {
+  display: block;
+  color: var(--sheet-accent);
+  font-size: 0.98em;
+}
+.mp .ln.h {
+  justify-content: center;
+}
+.mp .ln.h .hd {
+  width: 100%;
+  height: 1.55em;
+  border: 1.5px solid var(--sheet-accent);
+  border-radius: 0.45em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sheet-accent);
+  font-size: 0.95em;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--sheet-accent) 4%, transparent),
+    color-mix(in srgb, var(--sheet-accent) 16%, transparent),
+    color-mix(in srgb, var(--sheet-accent) 4%, transparent)
+  );
+  position: relative;
+  box-shadow:
+    0 0 0 3px var(--sheet),
+    0 0 0 4px var(--frame);
+}
+.mp .ln.h .hd::before,
+.mp .ln.h .hd::after {
+  content: '❖';
+  position: absolute;
+  font-size: 0.55em;
+  color: var(--sheet-accent);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.mp .ln.h .hd::before {
+  right: 0.8em;
+}
+.mp .ln.h .hd::after {
+  left: 0.8em;
+}
+.mp .ln.b {
+  justify-content: center;
+  color: var(--ink);
+}
+.mp .ln.b .bsmg {
+  display: block;
+  font-family: 'Geeza Pro', 'Damascus', 'Hafs', serif;
+  font-size: 1.42em;
+  line-height: 1.1;
+}
+/* ошибки (этап 3) и подсветка слова */
+.mp .wd.mk {
+  background: color-mix(in srgb, var(--err) 24%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--err) 45%, transparent) inset;
+}
+.mp .wd.mk.ok {
+  background: color-mix(in srgb, var(--ok) 20%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent) inset;
+}
+.mp .wd.hl {
+  background: var(--hl);
+}
+.mp .pn {
+  text-align: center;
+  color: var(--sheet-accent);
+  font-size: 0.8em;
+  padding-top: 6px;
+  opacity: 0.9;
+}
+/* «Крупный текст» */
+.mp.flow {
+  font-size: var(--ffs);
+  padding: 16px 14px 12px;
+}
+.mp.flow .fl {
+  margin: 0 0 0.2em;
+  text-align: start;
+  line-height: 2.2;
+  word-spacing: 0.06em;
+}
+.mp.flow .fl .wd,
+.mp.flow .fl .ae {
+  display: inline;
+  white-space: normal;
+}
+.mp.flow .ln {
+  height: 2.1em;
+}
+.mp.flow .ln.h {
+  margin: 0.3em 0;
+}
+.mp.flow .pn {
+  font-size: 0.5em;
+}
+/* страницы 1–2: медальон в орнаменте */
+.mp.fat .orn {
+  padding: 12px 12px 34px;
+  border-radius: 10px;
+  border: 1.5px solid var(--frame);
+  background-color: var(--ornbg);
+  background-image:
+    radial-gradient(circle, transparent 10.4px, var(--orn) 10.9px, var(--orn) 11.7px, transparent 12.2px),
+    radial-gradient(circle, transparent 10.4px, var(--orn) 10.9px, var(--orn) 11.7px, transparent 12.2px);
+  background-size: 24px 24px;
+  background-position:
+    0 0,
+    12px 12px;
+}
+.mp.fat .ln.h {
+  margin-bottom: 28px;
+}
+.mp.fat .ln.h .hd {
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--sheet-accent) 4%, transparent),
+      color-mix(in srgb, var(--sheet-accent) 16%, transparent),
+      color-mix(in srgb, var(--sheet-accent) 4%, transparent)
+    ),
+    var(--sheet);
+}
+.mp.fat .med {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sheet);
+  box-shadow:
+    0 0 0 1.5px var(--sheet-accent),
+    0 0 0 4.5px var(--sheet),
+    0 0 0 6px var(--frame);
+}
+.mp.fat .med::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 2.5px dotted var(--sheet-accent);
+  opacity: 0.5;
+  pointer-events: none;
+}
+.mp.fat .medin {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.mp.fat .ln.w {
+  justify-content: center;
+  gap: 0.3em;
+  transform-origin: 50% 50%;
+}
+.mp.fat .ln.b {
+  transform-origin: 50% 50%;
+}
+/* перелистывание */
+.mp.tn {
+  animation: mp-tn 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.mp.tp {
+  animation: mp-tp 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes mp-tn {
+  from {
+    opacity: 0.25;
+    transform: translateX(-28px);
+  }
+}
+@keyframes mp-tp {
+  from {
+    opacity: 0.25;
+    transform: translateX(28px);
+  }
+}
+.font-hafs {
+  font-family: 'Hafs', 'Geeza Pro', serif;
+}
+
+/* ===== Кнопка +1 и док (#dock / #plus в reference) ===== */
+.dock-pos {
+  bottom: calc(62px + env(safe-area-inset-bottom) + 10px);
+}
+@media (min-width: 768px) {
+  .dock-pos {
+    bottom: 24px;
+  }
+}
+.plus-pop .plus-n {
+  animation: plus-pop 0.28s;
+}
+@keyframes plus-pop {
+  40% {
+    transform: scale(1.28);
+  }
+}
+.plus-glow::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  box-shadow: 0 0 36px color-mix(in srgb, var(--ok) 55%, transparent);
+  animation: plus-fade 1.6s forwards;
+  pointer-events: none;
+}
+@keyframes plus-fade {
+  to {
+    opacity: 0;
+  }
+}
+.ring-anim {
+  transition:
+    stroke-dashoffset 0.35s cubic-bezier(0.2, 0.9, 0.3, 1),
+    stroke 0.3s;
+}
+.toast-in {
+  animation: toast-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@keyframes toast-in {
+  from {
+    transform: translate(-50%, -140%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp.tn,
+  .mp.tp,
+  .plus-pop .plus-n,
+  .toast-in {
+    animation: none;
   }
 }

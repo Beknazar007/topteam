@@ -1,8 +1,39 @@
+import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { BottomNav } from '../components/ui/BottomNav';
 import { SideNav } from '../components/ui/SideNav';
+import { Toaster } from '../components/ui/Toast';
+import { useAuth } from '../lib/auth';
+import { useMe } from '../lib/me';
+import { FONT_URL, loadMushaf } from '../lib/mushaf';
+import { useQueueRunner } from '../lib/api/reading';
+
+/**
+ * После входа, в простое браузера, — загрузка мусхафа и шрифта листа: они попадают в кеш Workbox и потом
+ * открываются без сети (AC-35). На /login не грузятся: AppLayout есть только у вошедших участников.
+ */
+function usePreloadMushaf() {
+  useEffect(() => {
+    const run = () => {
+      void loadMushaf().catch(() => {});
+      void fetch(FONT_URL).catch(() => {});
+    };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(run);
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = setTimeout(run, 1500);
+    return () => clearTimeout(t);
+  }, []);
+}
 
 export function AppLayout() {
+  const { session } = useAuth();
+  const me = useMe();
+  usePreloadMushaf();
+  // Очередь нажатий +1 есть только у ученика (решение 8: у устаза счётчиков нет)
+  useQueueRunner(session?.user.id, me.data?.role === 'student');
   return (
     <>
       <SideNav />
@@ -12,6 +43,7 @@ export function AppLayout() {
         </div>
       </main>
       <BottomNav />
+      <Toaster />
     </>
   );
 }

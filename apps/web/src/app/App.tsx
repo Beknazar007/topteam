@@ -1,4 +1,4 @@
-import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
 import { RequireAuth, RequireMember, RequireStaff, RequireStudent } from './guards';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -7,23 +7,17 @@ import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 import { GroupPage } from '../features/group/GroupPage';
 import { MorePage } from '../features/more/MorePage';
 import { ComingSoon } from '../components/ui/ComingSoon';
+import { ReadingPage } from '../features/reading/ReadingPage';
+import { WeekPage } from '../features/reading/WeekPage';
+import { MushafPage } from '../features/mushaf/MushafPage';
 import { isStaff, useMe } from '../lib/me';
 import { useT } from '../lib/i18n';
 
-/** «/»: ученику — «Чтение», устазу и владельцу — «Ученики» (AC-6). */
+/** «/»: ученику — «Чтение», устазу и владельцу — «Ученики» (AC-6). «Неделя» открывается кнопкой с «Чтения». */
 function RoleHome() {
   const me = useMe();
-  const t = useT();
   if (isStaff(me.data?.role)) return <Navigate to="/students" replace />;
-  // Экран «Чтение» — этап 1; «Неделя» открывается кнопкой отсюда (AC-6)
-  return (
-    <>
-      <ComingSoon title={t.tabs.reading} />
-      <Link to="/week" className="mt-3 flex min-h-12 items-center justify-center rounded-2xl border border-line bg-surface font-extrabold">
-        {t.common.week}
-      </Link>
-    </>
-  );
+  return <ReadingPage />;
 }
 
 function Soon({ title, emoji }: { title: (t: ReturnType<typeof useT>) => string; emoji?: string }) {
@@ -44,11 +38,11 @@ export function App() {
         <Route element={<RequireMember />}>
           <Route element={<AppLayout />}>
             <Route index element={<RoleHome />} />
-            <Route path="mushaf" element={<Soon title={(t) => t.tabs.mushaf} emoji="📗" />} />
+            <Route path="mushaf" element={<MushafPage />} />
             <Route path="hifz/:id" element={<Soon title={(t) => t.tabs.hifz} emoji="🌱" />} />
             <Route path="more" element={<MorePage />} />
             <Route element={<RequireStudent />}>
-              <Route path="week" element={<Soon title={(t) => t.common.week} emoji="🗓️" />} />
+              <Route path="week" element={<WeekPage />} />
               <Route path="hifz" element={<Soon title={(t) => t.tabs.hifz} emoji="🌱" />} />
               <Route path="errors" element={<Soon title={(t) => t.tabs.errors} emoji="✍️" />} />
             </Route>
