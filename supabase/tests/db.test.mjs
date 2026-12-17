@@ -733,7 +733,7 @@ console.log('\n===== Этап 3: ошибки и замечания на сло�
   await expectCode('страница 605', 'invalid_page', mw(U.st1, U.st1, '114:1:1', 605, W, ''));
   ok('последняя сура — до стр. 604', (await mw(U.st1, U.st1, '114:1:1', 604, W, '')).rows[0].page === 604);
   await expectCode('заметка 1001 символ', 'note_too_long', mw(U.st1, U.st1, '67:5:3', 562, W, 'я'.repeat(1001)));
-  await expectCode('фрагмент до этапа 4', 'invalid_goal', mw(U.st1, U.st1, '67:5:3', 562, W, '', '00000000-0000-4000-8000-000000000001'));
+  await expectCode('несуществующий фрагмент', 'invalid_goal', mw(U.st1, U.st1, '67:5:3', 562, W, '', '00000000-0000-4000-8000-000000000001'));
   ok('после отказов у st1 две отметки, у st2 ни одной',
     (await one(`select count(*)::int c from word_marks where user_id = $1`, [U.st1])).c === 2
     && (await one(`select count(*)::int c from word_marks where user_id = $1`, [U.st2])).c === 0);
@@ -859,6 +859,268 @@ console.log('\n===== Этап 3: ошибки и замечания на сло�
     && r2.counts.A === r1.counts.A);
   const r3 = (await as(U.st1, `select sync_reps($1::jsonb) r`, [JSON.stringify([undoOp])])).rows[0].r;
   ok(`sync_reps: повтор той же отмены без гонки → ${r3.results[0].status}, счётчик −1`, r3.results[0].status === 'ok' && r3.counts.A === r1.counts.A - 1);
+}
+
+// ===== Этап 4 =====
+console.log('\n===== Этап 4: заучивание — цели хифза =====');
+{
+  for (const f of ['save_goal', 'delete_goal', 'set_goal_ready', 'set_goal_verdict', 'set_goal_note', 'student_goals', 'goal_detail',
+                   'hifz_next_lesson', 'hifz_goal_label', 'hifz_goal_json']) {
+    const sd = await one(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd?.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+  ok('RLS включена на hifz_goals', (await one(`select relrowsecurity r from pg_class where oid = 'public.hifz_goals'::regclass`)).r === true);
+  await expectDenied('hifz_next_lesson недоступна ученику', as(U.st1, `select hifz_next_lesson($1, now())`, [g1.id]));
+  await expectDenied('hifz_goal_json недоступна ученику', as(U.st1, `select hifz_goal_json(g) from hifz_goals g`));
+
+  // st7 — ученик для заучивания, st8 — для итогов (AC-61)
+  U.st7 = 'bbbbbbbb-0000-4000-8000-000000000007'; U.st8 = 'bbbbbbbb-0000-4000-8000-000000000008';
+  for (const [k, id, tg] of [['st7', U.st7, 1013], ['st8', U.st8, 1014]]) {
+    await db.query(`insert into auth.users values ($1)`, [id]);
+    await db.query(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [id, tg, k]);
+    await as(id, `select * from join_group($1)`, [g1.invite_code]);
+  }
+  const today = (await one(`select bishkek_today()::text d`)).d;
+  const addDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const due = addDays(today, 3);
+  const sg = (who, id, user, surah, from, to, d = due, reps = null) =>
+    as(who, `select * from save_goal($1, $2, $3, $4, $5, $6::date, $7)`, [id, user, surah, from, to, d, reps]);
+  const goals = async (u) => (await one(`select count(*)::int c from hifz_goals where user_id = $1`, [u])).c;
+  const notes = async (u, kind) => (await db.query(`select text, ref from notifications where user_id = $1 and kind = $2 order by id`, [u, kind])).rows;
+
+  // ----- AC-50, AC-51: создание и проверки -----
+  const g7 = (await sg(U.st7, null, null, 67, 10, 20, due, 20)).rows[0];
+  ok('AC-50: ученик создал фрагмент Аль-Мульк 10–20 себе — «В работе», не от устаза',
+    g7.user_id === U.st7 && g7.gym_id === g1.id && g7.status === 'active' && g7.by_ustaz === false && g7.reps_target === 20 && g7.created_by === U.st7);
+  const nl = (await one(`select hifz_next_lesson($1, now())::text d`, [g1.id])).d;
+  const gDef = (await sg(U.st7, null, U.st7, 67, 1, 5, null)).rows[0];
+  ok(`AC-50: срок по умолчанию — ближайший урок (${nl})`, (await one(`select due_date::text d from hifz_goals where id = $1`, [gDef.id])).d === nl);
+  const n0 = await goals(U.st7);
+  try { await sg(U.st7, null, null, 67, 10, 31); ok('AC-51: 10–31 → invalid_ayah', false); }
+  catch (e) { ok(`AC-51: Аль-Мульк 10–31 → ${e.message}, detail ${e.detail}`, e.message === 'invalid_ayah' && e.detail === '30'); }
+  await expectCode('AC-51: 20–10', 'invalid_range', sg(U.st7, null, null, 67, 20, 10));
+  await expectCode('AC-51: «с» = 0', 'invalid_ayah', sg(U.st7, null, null, 67, 0, 5));
+  await expectCode('AC-51: срок вчера', 'invalid_due', sg(U.st7, null, null, 67, 1, 3, addDays(today, -1)));
+  await expectCode('срок дальше 60 дней', 'invalid_due', sg(U.st7, null, null, 67, 1, 3, addDays(today, 61)));
+  ok('срок ровно +60 дней принимается', (await sg(U.st7, null, null, 1, 1, 7, addDays(today, 60))).rows[0].surah === 1);
+  await expectCode('сура 115', 'invalid_surah', sg(U.st7, null, null, 115, 1, 3));
+  await expectCode('повторений 0', 'invalid_reps', sg(U.st7, null, null, 67, 1, 3, due, 0));
+  await expectCode('повторений 201', 'invalid_reps', sg(U.st7, null, null, 67, 1, 3, due, 201));
+  ok('AC-51: при ошибках строк не прибавилось', await goals(U.st7) === n0 + 1);
+
+  // ----- AC-57, AC-60: запреты -----
+  await expectCode('AC-57: ученик создаёт фрагмент одногруппнику', 'forbidden', sg(U.st1, null, U.st7, 67, 1, 3));
+  await expectCode('AC-44: посторонний создаёт фрагмент ученику', 'forbidden', sg(U.out, null, U.st7, 67, 1, 3));
+  await expectCode('посторонний «себе»', 'forbidden', sg(U.out, null, null, 67, 1, 3));
+  await expectCode('AC-60: владелец группы 2 — ученику группы 1', 'forbidden', sg(U.owner2, null, U.st7, 67, 1, 3));
+  await expectCode('AC-60: устаз группы 1 — ученику группы 2', 'forbidden', sg(U.ustaz, null, U.st4, 67, 1, 3));
+  await expectCode('устаз «себе» (у staff нет фрагментов)', 'forbidden', sg(U.ustaz, null, null, 67, 1, 3));
+  await expectCode('права раньше проверок: посторонний с неверными аятами', 'forbidden', sg(U.out, null, U.st7, 67, 20, 10));
+  await expectDenied('AC-44/60: save_goal от анонима', asAnon(`select save_goal(null, $1, 67, 1, 3, null, null)`, [U.st7]));
+  await expectErr('hifz_goals: запись в обход RPC запрещена',
+    as(U.st7, `insert into hifz_goals (gym_id, user_id, surah, ayah_from, ayah_to, due_date, by_ustaz) values ($1, $2, 67, 1, 2, current_date, false)`, [g1.id, U.st7]));
+  const hack = await as(U.st7, `update hifz_goals set status = 'passed' where user_id = auth.uid()`).catch((e) => e);
+  ok('hifz_goals: ученик не ставит себе «Сдал» в обход RPC', hack instanceof Error || hack.affectedRows === 0);
+
+  // ----- AC-58: устаз задаёт, правит, удаляет -----
+  const gu = (await sg(U.ustaz, null, U.st7, 78, 1, 16, due)).rows[0];
+  ok('AC-58: устаз задал фрагмент — «Поставил устаз»', gu.by_ustaz === true && gu.user_id === U.st7 && gu.created_by === U.ustaz);
+  const gu2 = (await sg(U.ustaz, gu.id, null, 78, 1, 20, due, 10)).rows[0];
+  ok('AC-58: устаз правит несданный фрагмент', gu2.id === gu.id && gu2.ayah_to === 20 && gu2.reps_target === 10 && gu2.by_ustaz === true);
+  const go = (await sg(U.owner, null, U.st7, 112, 1, 4)).rows[0];
+  ok('AC-58: владелец группы тоже задаёт фрагмент', go.by_ustaz === true);
+  await as(U.owner, `select delete_goal($1)`, [go.id]);
+  ok('AC-58: staff удаляет несданный фрагмент', (await one(`select count(*)::int c from hifz_goals where id = $1`, [go.id])).c === 0);
+
+  // ----- AC-56: правка учеником -----
+  const e1 = (await sg(U.st7, g7.id, null, 67, 10, 22, due, 25)).rows[0];
+  ok('AC-56: ученик правит свой фрагмент (аяты, повторения)', e1.ayah_to === 22 && e1.reps_target === 25 && e1.status === 'active');
+  await expectCode('AC-56: ученик правит фрагмент устаза', 'forbidden', sg(U.st7, gu.id, null, 78, 1, 5));
+  await expectCode('AC-56: ученик удаляет фрагмент устаза', 'forbidden', as(U.st7, `select delete_goal($1)`, [gu.id]));
+  await expectCode('AC-57: одногруппник правит чужой фрагмент', 'forbidden', sg(U.st1, g7.id, null, 67, 1, 3));
+  await expectCode('AC-57: одногруппник удаляет чужой фрагмент', 'forbidden', as(U.st1, `select delete_goal($1)`, [g7.id]));
+  await expectCode('AC-60: владелец группы 2 удаляет фрагмент', 'forbidden', as(U.owner2, `select delete_goal($1)`, [g7.id]));
+  await expectCode('правка: чужой p_user у своего фрагмента', 'forbidden', sg(U.st7, g7.id, U.st1, 67, 1, 3));
+  await expectCode('нет такого фрагмента', 'forbidden', sg(U.st7, '00000000-0000-4000-8000-0000000000ee', null, 67, 1, 3));
+
+  // ----- AC-57: чтение -----
+  const vis = async (who, user) => (await as(who, `select count(*)::int c from hifz_goals where user_id = $1`, [user])).rows[0].c;
+  ok('AC-57: ученик видит свои фрагменты', await vis(U.st7, U.st7) === 4);
+  ok('AC-57: одногруппник не видит чужие фрагменты (0 строк)', await vis(U.st1, U.st7) === 0);
+  ok('AC-58: устаз видит фрагменты ученика', await vis(U.ustaz, U.st7) === 4);
+  ok('AC-60: владелец группы 2 не видит (0 строк)', await vis(U.owner2, U.st7) === 0);
+  ok('AC-44: посторонний не видит', (await as(U.out, `select count(*)::int c from hifz_goals`)).rows[0].c === 0);
+  ok('AC-44: аноним не видит', await asAnon(`select count(*)::int c from hifz_goals`).then(r => r.rows[0].c === 0, e => /permission denied/.test(e.message)));
+  const lst = (await as(U.st7, `select student_goals() r`)).rows[0].r;
+  ok(`student_goals: свои фрагменты по сроку (${lst.length}), с названием суры и счётчиками`,
+    lst.length === 4 && lst[0].due_date <= lst[1].due_date && lst.find((x) => x.id === g7.id)?.surah_name === 'Аль-Мульк' && lst[0].count === 0);
+  ok('student_goals: устаз — своего ученика', (await as(U.ustaz, `select student_goals($1) r`, [U.st7])).rows[0].r.length === 4);
+  await expectCode('AC-57: student_goals одногруппника', 'forbidden', as(U.st1, `select student_goals($1)`, [U.st7]));
+  await expectCode('AC-60: student_goals от владельца группы 2', 'forbidden', as(U.owner2, `select student_goals($1)`, [U.st7]));
+  await expectCode('student_goals устаза', 'not_a_student', as(U.owner, `select student_goals($1)`, [U.ustaz]));
+  await expectDenied('student_goals от анонима', asAnon(`select student_goals()`));
+  ok('goal_detail: ученик — свой', (await as(U.st7, `select goal_detail($1) r`, [g7.id])).rows[0].r.id === g7.id);
+  ok('goal_detail: устаз — фрагмент ученика', (await as(U.ustaz, `select goal_detail($1) r`, [g7.id])).rows[0].r.ayah_to === 22);
+  await expectCode('AC-57: goal_detail чужого фрагмента', 'forbidden', as(U.st1, `select goal_detail($1)`, [g7.id]));
+  await expectCode('AC-60: goal_detail от постороннего', 'forbidden', as(U.out, `select goal_detail($1)`, [g7.id]));
+
+  // ----- AC-53, AC-54, AC-25: повторения через sync_reps -----
+  const gop = (id, op, goal, at = Date.now() - 60_000) => ({ id, op, kind: 'goal', goal, at });
+  const sync = (who, ops) => as(who, `select sync_reps($1::jsonb) r`, [JSON.stringify(ops)]).then((r) => r.rows[0].r);
+  const wk0 = (await as(U.st7, `select student_week() r`)).rows[0].r;
+  const st0 = (await as(U.st7, `select student_stats() r`)).rows[0].r;
+  const s1 = await sync(U.st7, [gop('dddddddd-0000-4000-8000-000000000001', 'add', g7.id, Date.now() - 120_000),
+                                gop('dddddddd-0000-4000-8000-000000000002', 'add', g7.id, Date.now() - 60_000),
+                                gop('dddddddd-0000-4000-8000-000000000003', 'add', g7.id, Date.now() - 60_100)]);
+  ok(`AC-53: +1 фрагмента: ok, ok, too_fast (${s1.results.map((x) => x.status)}), counts.goals = ${s1.counts.goals[g7.id]}`,
+    s1.results[0].status === 'ok' && s1.results[1].status === 'ok' && s1.results[2].status === 'too_fast' && s1.counts.goals[g7.id] === 2);
+  const s2 = await sync(U.st7, [gop('dddddddd-0000-4000-8000-000000000001', 'add', g7.id)]);
+  ok('AC-25: повтор той же операции → dup', s2.results[0].status === 'dup' && s2.counts.goals[g7.id] === 2);
+  const s3 = await sync(U.st7, [gop('dddddddd-0000-4000-8000-000000000004', 'add', g7.id, Date.now() - 15 * 86_400_000)]);
+  ok('AC-26: повторение старше 14 дней → invalid_time', s3.results[0].status === 'invalid_time');
+  const wk1 = (await as(U.st7, `select student_week() r`)).rows[0].r;
+  const st1s = (await as(U.st7, `select student_stats() r`)).rows[0].r;
+  ok('AC-54: повторения фрагмента не входят в счётчики A/B', wk1.parts.A.count === wk0.parts.A.count && wk1.parts.B.count === wk0.parts.B.count);
+  ok(`AC-54: …но входят в «Всего повторений» (${st0.total} → ${st1s.total}) и серию (${st1s.streak})`, st1s.total === st0.total + 2 && st1s.streak >= 1);
+  const s4 = await sync(U.st7, [gop('dddddddd-0000-4000-8000-000000000005', 'undo', g7.id, Date.now())]);
+  ok(`AC-53: отмена повторения фрагмента → ${s4.results[0].status}, осталось ${s4.counts.goals[g7.id]}`, s4.results[0].status === 'ok' && s4.counts.goals[g7.id] === 1);
+  ok('goal_detail: count = 1, today = 1', await as(U.st7, `select goal_detail($1) r`, [g7.id]).then((r) => r.rows[0].r.count === 1 && r.rows[0].r.today === 1));
+  const s5 = await sync(U.st7, [gop('dddddddd-0000-4000-8000-000000000006', 'add', gu.id)]);
+  ok('повторение во фрагменте от устаза — можно', s5.results[0].status === 'ok');
+  const s6 = await sync(U.st1, [gop('dddddddd-0000-4000-8000-000000000007', 'add', g7.id)]);
+  ok(`AC-57: повторение в чужом фрагменте → ${s6.results[0].status}`, s6.results[0].status === 'forbidden');
+  const s7 = await sync(U.st7, [{ id: 'dddddddd-0000-4000-8000-000000000008', op: 'add', kind: 'goal', at: Date.now() }]);
+  ok('повторение без фрагмента → invalid_op', s7.results[0].status === 'invalid_op');
+  await expectCode('AC-60: sync_reps фрагмента от устаза', 'forbidden', as(U.ustaz, `select sync_reps($1::jsonb)`, [JSON.stringify([gop('dddddddd-0000-4000-8000-000000000009', 'add', g7.id)])]));
+  await expectCode('AC-60: sync_reps от постороннего', 'forbidden', as(U.out, `select sync_reps($1::jsonb)`, [JSON.stringify([gop('dddddddd-0000-4000-8000-00000000000a', 'add', g7.id)])]));
+
+  // ----- AC-55: «Готов к сдаче» / «Ещё не готов» -----
+  ok('AC-55: «Готов к сдаче»', (await as(U.st7, `select * from set_goal_ready($1, true)`, [g7.id])).rows[0].status === 'ready');
+  const rg = async () => (await as(U.ustaz, `select group_students($1) r`, [g1.id])).rows[0].r.find((x) => x.user_id === U.st7).ready_goals;
+  ok('AC-55/AC-10: устаз видит «К сдаче: 1»', await rg() === 1);
+  ok('AC-55: «Ещё не готов» → «В работе»', (await as(U.st7, `select * from set_goal_ready($1, false)`, [g7.id])).rows[0].status === 'active');
+  ok('…и «К сдаче» = 0', await rg() === 0);
+  await as(U.st7, `select * from set_goal_ready($1, true)`, [g7.id]);
+  await expectCode('AC-55: устаз не ставит «Готов к сдаче» за ученика', 'forbidden', as(U.ustaz, `select * from set_goal_ready($1, true)`, [g7.id]));
+  await expectCode('AC-57: одногруппник ставит «Готов к сдаче»', 'forbidden', as(U.st1, `select * from set_goal_ready($1, true)`, [g7.id]));
+  await expectDenied('set_goal_ready от анонима', asAnon(`select set_goal_ready($1, true)`, [g7.id]));
+
+  // ----- AC-59: вердикт и замечание; уведомления (решение 2, AC-40a) -----
+  await db.query(`update profiles set lang = 'ru', notify = true where id = $1`, [U.st7]);
+  await expectCode('AC-57: ученик ставит себе «Сдал»', 'forbidden', as(U.st7, `select * from set_goal_verdict($1, true)`, [g7.id]));
+  await expectCode('AC-60: владелец группы 2 ставит вердикт', 'forbidden', as(U.owner2, `select * from set_goal_verdict($1, true)`, [g7.id]));
+  await expectCode('AC-44: посторонний ставит вердикт', 'forbidden', as(U.out, `select * from set_goal_verdict($1, true)`, [g7.id]));
+  await expectDenied('set_goal_verdict от анонима', asAnon(`select set_goal_verdict($1, true)`, [g7.id]));
+  const vf = (await as(U.ustaz, `select * from set_goal_verdict($1, false)`, [g7.id])).rows[0];
+  let nv = await notes(U.st7, 'hifz_verdict');
+  ok(`AC-59: «Не сдал» + уведомление: «${nv[0]?.text}»`, vf.status === 'failed' && vf.verdict === 'failed' && vf.verdict_by === U.ustaz
+    && nv.length === 1 && nv[0].text === '❌ Заучивание не сдано: Аль-Мульк 10–22. Повтори и сдай снова' && nv[0].ref === g7.id);
+  await as(U.ustaz, `select * from set_goal_verdict($1, false)`, [g7.id]);
+  ok('повторный «Не сдал» — без второго сообщения', (await notes(U.st7, 'hifz_verdict')).length === 1);
+  const e2 = (await sg(U.st7, g7.id, null, 67, 10, 20, due, 25)).rows[0];
+  ok('AC-56: после «Не сдал» ученик правит, статус остаётся «Не сдал»', e2.ayah_to === 20 && e2.status === 'failed');
+  ok('AC-55: «Готов к сдаче» после «Не сдал»', (await as(U.st7, `select * from set_goal_ready($1, true)`, [g7.id])).rows[0].status === 'ready');
+  ok('AC-55: «Ещё не готов» возвращает «Не сдал»', (await as(U.st7, `select * from set_goal_ready($1, false)`, [g7.id])).rows[0].status === 'failed');
+  const vp = (await as(U.ustaz, `select * from set_goal_verdict($1, true)`, [g7.id])).rows[0];
+  nv = await notes(U.st7, 'hifz_verdict');
+  ok(`AC-59: «Сдал» из «Не сдал» + уведомление: «${nv[1]?.text}»`, vp.status === 'passed' && nv.length === 2 && nv[1].text === '✅ Устаз принял заучивание: Аль-Мульк 10–20');
+  await expectCode('AC-56: ученик правит сданный', 'goal_closed', sg(U.st7, g7.id, null, 67, 10, 21));
+  await expectCode('AC-56: ученик удаляет сданный', 'goal_closed', as(U.st7, `select delete_goal($1)`, [g7.id]));
+  await expectCode('устаз правит сданный', 'goal_closed', sg(U.ustaz, g7.id, null, 67, 10, 21));
+  await expectCode('устаз удаляет сданный', 'goal_closed', as(U.ustaz, `select delete_goal($1)`, [g7.id]));
+  await expectCode('«Готов к сдаче» на сданном', 'goal_closed', as(U.st7, `select * from set_goal_ready($1, false)`, [g7.id]));
+  const s8 = await sync(U.st7, [gop('dddddddd-0000-4000-8000-00000000000b', 'add', g7.id), gop('dddddddd-0000-4000-8000-00000000000c', 'undo', g7.id, Date.now())]);
+  ok(`повторение и отмена в сданном → goal_closed (${s8.results.map((x) => x.status)})`, s8.results.every((x) => x.status === 'goal_closed'));
+  ok('AC-59: смена «Сдал» → «Не сдал» в течение 7 дней', (await as(U.ustaz, `select * from set_goal_verdict($1, false)`, [g7.id])).rows[0].status === 'failed');
+  await as(U.ustaz, `select * from set_goal_verdict($1, true)`, [g7.id]);
+  await db.query(`update hifz_goals set verdict_at = now() - interval '8 days' where id = $1`, [g7.id]);
+  await expectCode('AC-59: через 8 дней «Сдал» не меняется', 'goal_closed', as(U.ustaz, `select * from set_goal_verdict($1, false)`, [g7.id]));
+  await db.query(`update profiles set notify = false where id = $1`, [U.st7]);
+  const nBefore = (await notes(U.st7, 'hifz_verdict')).length;
+  await as(U.ustaz, `select * from set_goal_verdict($1, false)`, [gu.id]);
+  ok('AC-41: при notify = false сообщения о вердикте нет', (await notes(U.st7, 'hifz_verdict')).length === nBefore);
+  await db.query(`update profiles set notify = true where id = $1`, [U.st7]);
+
+  // Замечание к фрагменту (AC-59, AC-40a)
+  await expectCode('AC-57: ученик пишет замечание к фрагменту', 'forbidden', as(U.st7, `select * from set_goal_note($1, 'x')`, [gu.id]));
+  await expectCode('AC-60: владелец группы 2 — замечание', 'forbidden', as(U.owner2, `select * from set_goal_note($1, 'x')`, [gu.id]));
+  await expectCode('замечание 1001 символ', 'note_too_long', as(U.ustaz, `select * from set_goal_note($1, $2)`, [gu.id, 'я'.repeat(1001)]));
+  const gn = (await as(U.ustaz, `select * from set_goal_note($1, $2)`, [gu.id, '  Не путай 5 и 6 аяты  '])).rows[0];
+  let nr = (await notes(U.st7, 'hifz_remark')).filter((x) => x.ref === gu.id);
+  ok(`AC-40a: первое замечание к фрагменту → уведомление: «${nr[0]?.text}»`, gn.ustaz_note === 'Не путай 5 и 6 аяты' && nr.length === 1
+    && nr[0].text === '✍️ Устаз оставил замечание: Ан-Наба 78:1–20 — «Не путай 5 и 6 аяты»');
+  await as(U.ustaz, `select * from set_goal_note($1, 'Не путай 5 и 6 аяты, и 7')`, [gu.id]);
+  nr = (await notes(U.st7, 'hifz_remark')).filter((x) => x.ref === gu.id);
+  ok('AC-40a: правка замечания — без нового уведомления', nr.length === 1);
+  await db.query(`update profiles set lang = 'ky' where id = $1`, [U.st7]);
+  await as(U.ustaz, `select * from set_goal_note($1, '')`, [gu.id]);
+  await as(U.ustaz, `select * from set_goal_note($1, 'Жакшы')`, [gu.id]);
+  nr = (await notes(U.st7, 'hifz_remark')).filter((x) => x.ref === gu.id);
+  ok(`AC-37: ky — «${nr[1]?.text}»`, nr.length === 2 && nr[1].text.startsWith('✍️ Устаз эскертүү калтырды: Ан-Наба 78:1–20'));
+  await db.query(`update profiles set lang = 'ru' where id = $1`, [U.st7]);
+
+  // ----- AC-59: замечания на словах фрагмента (mark_word с p_goal) -----
+  const W = 'كَلِمَة';
+  const mw = (who, user, key, page, goal) => as(who, `select * from mark_word($1, $2, $3, $4, '', $5)`, [user, key, page, W, goal]);
+  const wm = (await mw(U.ustaz, U.st7, '78:3:1', 582, gu.id)).rows[0];
+  ok('AC-59: замечание устаза на слове фрагмента привязано к фрагменту', wm.goal_id === gu.id && wm.author === 'ustaz');
+  ok('student_goals: открытые ошибки фрагмента = 1', (await as(U.ustaz, `select goal_detail($1) r`, [gu.id])).rows[0].r.open_marks === 1);
+  const wmS = (await mw(U.st7, U.st7, '78:4:1', 582, gu.id)).rows[0];
+  ok('ученик отмечает слово своего фрагмента', wmS.goal_id === gu.id && wmS.author === 'student');
+  await expectCode('слово вне аятов фрагмента', 'invalid_goal', mw(U.ustaz, U.st7, '78:30:1', 583, gu.id));
+  await expectCode('слово другой суры', 'invalid_goal', mw(U.ustaz, U.st7, '67:12:1', 563, gu.id));
+  await expectCode('фрагмент другого ученика', 'invalid_goal', mw(U.st1, U.st1, '78:3:1', 582, gu.id));
+  await expectCode('права раньше фрагмента: одногруппник', 'forbidden', mw(U.st1, U.st7, '78:3:1', 582, gu.id));
+
+  // ----- AC-56: удаление — повторения каскадом, ошибки остаются -----
+  ok('у фрагмента устаза есть повторение', (await one(`select count(*)::int c from readings where goal_id = $1`, [gu.id])).c === 1);
+  const gd = (await sg(U.st7, null, null, 78, 1, 10)).rows[0];
+  await sync(U.st7, [gop('dddddddd-0000-4000-8000-00000000000d', 'add', gd.id)]);
+  const wmD = (await mw(U.st7, U.st7, '78:5:1', 582, gd.id)).rows[0];
+  await as(U.st7, `select delete_goal($1)`, [gd.id]);
+  ok('AC-56: удаление своего фрагмента удаляет его повторения',
+    (await one(`select count(*)::int c from hifz_goals where id = $1`, [gd.id])).c === 0
+    && (await one(`select count(*)::int c from readings where id = 'dddddddd-0000-4000-8000-00000000000d'`)).c === 0);
+  ok('AC-56: …а ошибка на слове осталась без привязки', (await one(`select goal_id from word_marks where id = $1`, [wmD.id])).goal_id === null);
+  await as(U.ustaz, `select delete_goal($1)`, [gu.id]);
+  ok('AC-58: устаз удалил «Не сдал» фрагмент; замечание на слове осталось', (await one(`select goal_id from word_marks where id = $1`, [wm.id])).goal_id === null);
+
+  // ----- AC-52: не больше 10 открытых -----
+  const open7 = (await one(`select count(*)::int c from hifz_goals where user_id = $1 and status in ('active','ready','failed')`, [U.st7])).c;
+  for (let i = open7; i < 10; i++) await sg(U.st7, null, null, 2, i + 1, i + 1);
+  ok('AC-52: 10 открытых (сданный не считается)', (await one(`select count(*)::int c from hifz_goals where user_id = $1 and status <> 'passed'`, [U.st7])).c === 10);
+  await expectCode('AC-52: одиннадцатый открытый', 'too_many_goals', sg(U.st7, null, null, 2, 50, 51));
+  await expectCode('AC-52: и от устаза тоже', 'too_many_goals', sg(U.ustaz, null, U.st7, 2, 50, 51));
+  const one10 = (await one(`select id from hifz_goals where user_id = $1 and status = 'active' limit 1`, [U.st7])).id;
+  await as(U.ustaz, `select * from set_goal_verdict($1, true)`, [one10]);
+  ok('AC-52: после «Сдал» место освободилось', (await sg(U.st7, null, null, 2, 50, 51)).rows[0].status === 'active');
+
+  // ----- AC-61: выученные аяты и суры -----
+  const a = (await sg(U.st8, null, null, 67, 1, 15)).rows[0];
+  const b = (await sg(U.st8, null, null, 67, 10, 30)).rows[0];
+  const c = (await sg(U.st8, null, null, 112, 1, 2)).rows[0];
+  let s8s = (await as(U.st8, `select student_stats() r`)).rows[0].r;
+  ok('AC-61: без сданных — 0 аятов, 0 сур', s8s.learned_ayahs === 0 && s8s.learned_surahs === 0 && s8s.passed_goals.length === 0);
+  await as(U.ustaz, `select * from set_goal_verdict($1, true)`, [a.id]);
+  await db.query(`update hifz_goals set verdict_at = now() - interval '1 day' where id = $1`, [a.id]);
+  await as(U.ustaz, `select * from set_goal_verdict($1, true)`, [b.id]);
+  await as(U.ustaz, `select * from set_goal_verdict($1, false)`, [c.id]);
+  s8s = (await as(U.st8, `select student_stats() r`)).rows[0].r;
+  ok(`AC-61: Аль-Мульк 1–15 и 10–30 → аятов ${s8s.learned_ayahs}, сур ${s8s.learned_surahs}`, s8s.learned_ayahs === 30 && s8s.learned_surahs === 1);
+  ok('AC-61: сданные фрагменты — новые сверху, «Не сдал» не входит', s8s.passed_goals.length === 2 && s8s.passed_goals[0].id === b.id
+    && s8s.passed_goals[1].id === a.id && s8s.passed_goals[0].surah_name === 'Аль-Мульк');
+  ok('AC-61: устаз видит итоги ученика', (await as(U.ustaz, `select student_stats($1) r`, [U.st8])).rows[0].r.learned_ayahs === 30);
+
+  // ----- AC-45: удалённый из группы -----
+  await as(U.ustaz, `select remove_member($1, $2)`, [g1.id, U.st8]);
+  await expectCode('AC-45: устаз задаёт фрагмент удалённому', 'forbidden', sg(U.ustaz, null, U.st8, 67, 1, 3));
+  await expectCode('AC-45: удалённый создаёт себе', 'forbidden', sg(U.st8, null, null, 67, 1, 3));
+  await expectCode('AC-45: устаз ставит вердикт удалённому', 'forbidden', as(U.ustaz, `select * from set_goal_verdict($1, true)`, [c.id]));
+  ok('AC-45: фрагменты удалённого не удалены, но не видны', (await one(`select count(*)::int c from hifz_goals where user_id = $1`, [U.st8])).c === 3
+    && await vis(U.ustaz, U.st8) === 0 && await vis(U.st8, U.st8) === 0);
+  await as(U.st8, `select * from join_group($1)`, [g1.invite_code]);
+  ok('AC-45: вернулся — фрагменты снова видны', await vis(U.st8, U.st8) === 3);
+  ok('тексты уведомлений без TopTeam и WOD', (await one(`select count(*)::int c from notifications where kind in ('hifz_verdict','hifz_remark') and (text ilike '%topteam%' or text ilike '%wod%')`)).c === 0);
 }
 
 if (process.exitCode) console.log('\nЕСТЬ ПАДЕНИЯ'); else console.log('\nВсе проверки БД прошли');
