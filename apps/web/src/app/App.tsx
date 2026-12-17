@@ -10,6 +10,9 @@ import { ComingSoon } from '../components/ui/ComingSoon';
 import { ReadingPage } from '../features/reading/ReadingPage';
 import { WeekPage } from '../features/reading/WeekPage';
 import { MushafPage } from '../features/mushaf/MushafPage';
+import { StudentsPage } from '../features/students/StudentsPage';
+import { StudentCard } from '../features/students/StudentCard';
+import { StudentMushafPage } from '../features/students/StudentMushafPage';
 import { isStaff, useMe } from '../lib/me';
 import { useT } from '../lib/i18n';
 
@@ -47,9 +50,9 @@ export function App() {
               <Route path="errors" element={<Soon title={(t) => t.tabs.errors} emoji="✍️" />} />
             </Route>
             <Route element={<RequireStaff />}>
-              <Route path="students" element={<Soon title={(t) => t.tabs.students} emoji="👥" />} />
-              <Route path="students/:id" element={<Soon title={(t) => t.tabs.students} emoji="👤" />} />
-              <Route path="students/:id/page/:p" element={<Soon title={(t) => t.tabs.mushaf} emoji="📗" />} />
+              <Route path="students" element={<StudentsPage />} />
+              <Route path="students/:id" element={<StudentCard />} />
+              <Route path="students/:id/page/:p" element={<StudentMushafPage />} />
               <Route path="group" element={<GroupPage />} />
             </Route>
           </Route>

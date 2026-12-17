@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { Spinner } from '../../components/ui/Spinner';
 import { useMyWeek, useStudentStats } from '../../lib/api/reading';
+import { useWeekRows } from '../../lib/api/group';
+import { useAuth } from '../../lib/auth';
 import { useT } from '../../lib/i18n';
 import { weekRange } from '../../lib/hifz-week';
 import { WeekView } from './WeekView';
@@ -11,6 +13,8 @@ export function WeekPage() {
   const nav = useNavigate();
   const week = useMyWeek();
   const stats = useStudentStats();
+  const { session } = useAuth();
+  const rows = useWeekRows(session?.user.id);
   const w = week.data;
   return (
     <>
@@ -32,7 +36,7 @@ export function WeekPage() {
       ) : !w.assigned ? (
         <div className="card py-8 text-center font-bold">{t.reading.noPage}</div>
       ) : (
-        <WeekView week={w} stats={stats.data} now={Date.now()} onOpenPart={(p) => nav('/', { state: { part: p } })} />
+        <WeekView week={w} stats={stats.data} weekRows={rows.data} now={Date.now()} onOpenPart={(p) => nav('/', { state: { part: p } })} />
       )}
     </>
   );

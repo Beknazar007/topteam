@@ -13,6 +13,7 @@ import { useMushaf } from '../../lib/mushaf';
 import { usePrefs } from '../../lib/prefs';
 import { haptic, tick, useWakeLock } from '../../lib/feedback';
 import { toast } from '../../lib/toast';
+import { useNow } from '../../lib/use-now';
 
 const ClockIcon = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4 flex-none" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
@@ -26,21 +27,6 @@ const UndoIcon = () => (
     <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
   </svg>
 );
-
-/** Текущее время с обновлением раз в 30 с: «До урока», смена части в четверг (tickUI в reference). */
-function useNow(ms = 30_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const iv = setInterval(() => setNow(Date.now()), ms);
-    const onVis = () => document.visibilityState === 'visible' && setNow(Date.now());
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      clearInterval(iv);
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, [ms]);
-  return now;
-}
 
 /** Карточка части недели (.sg в reference): «A Стр. 64 12/30 Чт 21:00» и полоса прогресса. */
 function PartCard({ w, part, active, onClick }: { w: StudentWeek; part: Part; active: boolean; onClick: () => void }) {

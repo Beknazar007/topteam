@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ProgressRing } from '../../components/ui/ProgressRing';
 import { Chip } from '../../components/ui/Chip';
 import type { StudentStats, StudentWeek } from '../../lib/api/reading';
+import type { WeekRow } from '../../lib/api/group';
 import { useT } from '../../lib/i18n';
 import { dateKey, ddmm, dowOf, fmtLeft, pace, paceChip, partStroke, weekdayTime, type Part } from '../../lib/hifz-week';
 import { pageTitle, useMushaf } from '../../lib/mushaf';
@@ -29,12 +30,15 @@ export function WeekView({
   now,
   readOnly = false,
   onOpenPart,
+  weekRows,
 }: {
   week: StudentWeek;
   stats?: StudentStats;
   now: number;
   readOnly?: boolean;
   onOpenPart?: (p: Part) => void;
+  /** Строки week_pages с отметками и комментариями устаза (прошлые недели). */
+  weekRows?: WeekRow[];
 }) {
   const t = useT();
   const { mushaf } = useMushaf();
@@ -44,6 +48,33 @@ export function WeekView({
   const pcs = pa(autoPart);
   const tot = w.parts.A.count + w.parts.B.count;
   const max = Math.max(10, ...w.days.map((d) => d.a + d.b));
+
+  const verdictRow = (wk: string) => {
+    const r = weekRows?.find((x) => x.week_start === wk);
+    if (!r || (r.a_passed === null && r.b_passed === null && !r.a_comment && !r.b_comment)) return null;
+    return (
+      <div className="w-full" data-testid="past-verdict">
+        <div className="flex flex-wrap gap-1.5">
+          {(['A', 'B'] as const).map((g) => {
+            const v = g === 'A' ? r.a_passed : r.b_passed;
+            return v === null ? null : (
+              <Chip key={g} kind={v ? 'ok' : 'bad'}>
+                {g} · {v ? `${t.week.passedShort} ✓` : t.week.notPassedShort}
+              </Chip>
+            );
+          })}
+        </div>
+        {(['A', 'B'] as const).map((g) => {
+          const c = g === 'A' ? r.a_comment : r.b_comment;
+          return c ? (
+            <p key={g} className="mt-1 text-sm text-gold [overflow-wrap:anywhere]">
+              {g}: {c}
+            </p>
+          ) : null;
+        })}
+      </div>
+    );
+  };
 
   const card = (g: Part) => {
     const page = (g === 'A' ? w.page_a : w.page_b)!;
@@ -175,7 +206,7 @@ export function WeekView({
               <H2>{t.week.history}</H2>
               <div className="card px-4 py-1">
                 {stats.past_weeks.map((x) => (
-                  <div key={x.week_start} className="flex items-center gap-3 border-b border-line py-3 last:border-0">
+                  <div key={x.week_start} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line py-3 last:border-0">
                     <div className="min-w-0 flex-1">
                       <div className="num">
                         <b>{x.page_a}</b> · <b>{x.page_b}</b>
@@ -185,6 +216,8 @@ export function WeekView({
                       </div>
                     </div>
                     <Chip kind={x.on_time ? 'ok' : 'warn'}>{x.on_time ? `✓ ${t.week.weeksOn}` : t.week.late}</Chip>
+                    {/* Сдача прошлой недели (AC-16): часть B сдаётся уже в следующую неделю, поэтому отметки — и здесь */}
+                    {verdictRow(x.week_start)}
                   </div>
                 ))}
               </div>

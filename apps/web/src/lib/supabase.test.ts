@@ -13,4 +13,9 @@ describe('errorText', () => {
     expect(errorText({ message: 'forbidden' }, DICTS.ky)).toBe(DICTS.ky.err.forbidden);
     expect(errorText(new Error('boom'))).toBe(DICTS.ru.err.generic);
   });
+  it('ошибки устаза (этап 2)', () => {
+    expect(errorText({ message: 'invalid_page' })).toBe('Номер страницы — от 1 до 604');
+    expect(errorText({ message: 'verdict_closed' })).toBe('Отметку за эту неделю уже нельзя изменить');
+    expect(errorText({ message: 'invalid_reps' }, DICTS.ky)).toBe(DICTS.ky.err.invalid_reps);
+  });
 });

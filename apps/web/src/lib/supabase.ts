@@ -49,6 +49,11 @@ export function errorText(e: unknown, t: Dict = ru): string {
     'no_page',
     'forbidden_past_week',
     'invalid_op',
+    'invalid_reps',
+    'invalid_page',
+    'verdict_closed',
+    'invalid_part',
+    'comment_too_long',
   ] as const;
   // Длинные коды раньше коротких: forbidden_past_week содержит forbidden
   for (const k of [...codes].sort((a, b) => b.length - a.length)) if (msg.includes(k)) return t.err[k];

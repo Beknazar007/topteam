@@ -8,9 +8,11 @@ import { fmt, useT } from '../../lib/i18n';
 import { useMe, type Group, type Role } from '../../lib/me';
 import { errorText, supabase } from '../../lib/supabase';
 import { InviteCard } from './InviteCard';
+import { GroupSettingsCard } from './GroupSettings';
 import { memberActions, sortMembers, type Member, type MemberAction } from './members';
 
 const membersKey = (gid: string) => ['group-members', gid];
+const settingsKey = (g: Group) => [g.lesson_sun, g.lesson_thu, g.morning_at, g.reps_default].join('|');
 
 /** Участники группы. RLS отдаёт staff всех участников вместе с профилями (can_see_profile). */
 function useMembers(gid: string) {
@@ -32,16 +34,16 @@ function useMembers(gid: string) {
   });
 }
 
-/** «Группа» (устаз и владелец): приглашение и участники (AC-7 — часть, AC-9). Настройки уроков — этап 2. */
+/** «Группа» (устаз и владелец): приглашение, время уроков и цель (AC-7, AC-8), участники (AC-9). */
 export function GroupPage() {
   const me = useMe();
-  const t = useT();
   if (!me.data?.group) return null;
   return (
     <>
       <h1 className="mb-4 text-[28px] font-black leading-tight tracking-tight">{me.data.group.name}</h1>
       <InviteCard group={me.data.group} />
-      <p className="mt-3 text-[13px] text-muted">{t.group.settingsSoon}</p>
+      {/* Ключ — значения с сервера: после сохранения (или правки с другого устройства) форма берёт их заново */}
+      <GroupSettingsCard key={settingsKey(me.data.group)} group={me.data.group} />
       <Members group={me.data.group} myRole={me.data.role} myId={me.data.profile.id} />
     </>
   );
