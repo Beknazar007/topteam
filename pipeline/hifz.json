@@ -17,7 +17,16 @@
     "spec": "specs/hifz.md",
     "plan": "specs/hifz.plan.md",
     "review": "reviews/hifz.md",
-    "e2e": [],
+    "e2e": [
+      "e2e/tests/hifz/outsider.spec.ts",
+      "e2e/tests/hifz/owner.spec.ts",
+      "e2e/tests/hifz/student.spec.ts",
+      "e2e/tests/hifz/ustaz.spec.ts",
+      "e2e/stand/{backend,seed,people,env,global-setup}.ts",
+      "e2e/fixtures/{app,colors}.ts",
+      "e2e/reports/hifz.md",
+      "e2e/playwright-report/"
+    ],
     "user_guide": [],
     "scenario": null,
     "videos": null,
@@ -174,6 +183,12 @@
       "at": "2026-12-17T12:06+06:00",
       "result": "м9 ревью этапа 6 (ит. 2): миграция 22 — import_legacy берёт недели pw только раньше первой не-импортированной недели ученика; тест (цепочка устаза с cur−14 50/51, файл cur−7 500/501 → не импортирована, текущая 54). db: 633 OK, 0 FAIL; lint ok; vitest 151 passed; build ok",
       "next": "verifier / человек — выкат по плану"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-12-17T12:30+06:00",
+      "result": "новый стенд e2e без Docker: PGlite со всеми миграциями (1…22) + подмена Supabase через context.route, vite build + preview, фейковая сессия; старые CrossFit-тесты и Docker-стенд удалены. 94 теста (outsider 16, owner 9, student 41, ustaz 28) в Pixel 7 / 390px: 93 passed, 1 failed — баг 1: приглашение /join/<КОД> во вторую группу молча уводит на «Чтение» без текста «Вы уже состоите в группе «…»» (AC-5; RPC already_in_group верный). Не покрыто e2e: AC-27 (зависит от дня/часа), AC-39/39a/40/41 (pg_cron и бот — тесты БД). Отчёт e2e/reports/hifz.md",
+      "next": "verifier (режим qa)"
     }
   ],
   "build_stage_status": {
