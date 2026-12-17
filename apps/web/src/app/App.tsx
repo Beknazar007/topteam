@@ -1,21 +1,27 @@
+import { lazy, type ComponentType } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
 import { RequireAuth, RequireMember, RequireStaff, RequireStudent } from './guards';
 import { LoginPage } from '../features/auth/LoginPage';
 import { JoinPage } from '../features/onboarding/JoinPage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
-import { GroupPage } from '../features/group/GroupPage';
 import { MorePage } from '../features/more/MorePage';
 import { ReadingPage } from '../features/reading/ReadingPage';
-import { WeekPage } from '../features/reading/WeekPage';
-import { MushafPage } from '../features/mushaf/MushafPage';
 import { ErrorsPage } from '../features/errors/ErrorsPage';
-import { StudentsPage } from '../features/students/StudentsPage';
-import { StudentCard } from '../features/students/StudentCard';
-import { StudentMushafPage } from '../features/students/StudentMushafPage';
-import { GoalsPage } from '../features/hifz/GoalsPage';
-import { GoalPage } from '../features/hifz/GoalPage';
 import { isStaff, useMe } from '../lib/me';
+
+// Экраны устаза, заучивания, мусхафа и недели — отдельными чанками (ревью: бандл был ~590 КБ).
+// «Чтение», «Ошибки», «Ещё», вход и онбординг остаются в основном чанке: с них начинается работа ученика.
+const named = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })));
+const WeekPage = named(() => import('../features/reading/WeekPage'), 'WeekPage');
+const MushafPage = named(() => import('../features/mushaf/MushafPage'), 'MushafPage');
+const StudentsPage = named(() => import('../features/students/StudentsPage'), 'StudentsPage');
+const StudentCard = named(() => import('../features/students/StudentCard'), 'StudentCard');
+const StudentMushafPage = named(() => import('../features/students/StudentMushafPage'), 'StudentMushafPage');
+const GoalsPage = named(() => import('../features/hifz/GoalsPage'), 'GoalsPage');
+const GoalPage = named(() => import('../features/hifz/GoalPage'), 'GoalPage');
+const GroupPage = named(() => import('../features/group/GroupPage'), 'GroupPage'); // QR-код — только здесь
 
 /** «/»: ученику — «Чтение», устазу и владельцу — «Ученики» (AC-6). «Неделя» открывается кнопкой с «Чтения». */
 function RoleHome() {
