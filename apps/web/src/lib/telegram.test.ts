@@ -1,5 +1,5 @@
 // Полноэкранный запуск Mini App (setupMiniApp): поддельный WebApp разных версий и платформ, события окна.
-import { setupMiniApp, type WebApp } from './telegram';
+import { openTgLink, setupMiniApp, type WebApp } from './telegram';
 
 type Fake = WebApp & { emit(e: string): void; calls: string[] };
 const cmp = (a: string, b: string) => {
@@ -116,5 +116,30 @@ describe('setupMiniApp: на весь экран в Telegram', () => {
     const wa = fake('6.0', 'ios', { isVersionAtLeast: undefined, onEvent: undefined });
     expect(() => setupMiniApp(wa, root)).not.toThrow();
     expect(wa.calls).toEqual(['ready', 'expand']);
+  });
+});
+
+describe('openTgLink (chat-report: «Привязать Telegram-группу»)', () => {
+  const url = 'https://t.me/TopTeam07Bot?startgroup=link_AB2CD3EF';
+  afterEach(() => vi.restoreAllMocks());
+
+  it('внутри Mini App — openTelegramLink', () => {
+    const open = vi.spyOn(window, 'open');
+    const wa = { openTelegramLink: vi.fn() } as unknown as WebApp;
+    openTgLink(url, wa);
+    expect(wa.openTelegramLink).toHaveBeenCalledWith(url);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('в браузере — новая вкладка', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    openTgLink(url, null);
+    expect(open).toHaveBeenCalledWith(url, '_blank');
+  });
+
+  it('старый клиент без openTelegramLink — как в браузере', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+    openTgLink(url, {} as WebApp);
+    expect(open).toHaveBeenCalledWith(url, '_blank');
   });
 });

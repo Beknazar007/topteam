@@ -66,6 +66,7 @@ export function errorText(e: unknown, t: Dict = ru): string {
     'goal_closed',
     'invalid_verdict',
     'invalid_morning',
+    'not_linked',
     'file_too_large',
     'invalid_file',
   ] as const;

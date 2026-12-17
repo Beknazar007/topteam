@@ -8,6 +8,7 @@ import { fmt, useT } from '../../lib/i18n';
 import { useMe, type Group, type Role } from '../../lib/me';
 import { errorText, supabase } from '../../lib/supabase';
 import { InviteCard } from './InviteCard';
+import { ChatCard } from './ChatCard';
 import { GroupSettingsCard } from './GroupSettings';
 import { memberActions, sortMembers, type Member, type MemberAction } from './members';
 
@@ -34,7 +35,7 @@ function useMembers(gid: string) {
   });
 }
 
-/** «Группа» (устаз и владелец): приглашение, время уроков и цель (AC-7, AC-8), участники (AC-9). */
+/** «Группа» (устаз и владелец): приглашение, Telegram-группа шакиртов (chat-report), время уроков и цель (AC-7, AC-8), участники (AC-9). */
 export function GroupPage() {
   const me = useMe();
   if (!me.data?.group) return null;
@@ -42,6 +43,7 @@ export function GroupPage() {
     <>
       <h1 className="mb-4 text-[28px] font-black leading-tight tracking-tight">{me.data.group.name}</h1>
       <InviteCard group={me.data.group} />
+      <ChatCard group={me.data.group} />
       {/* Ключ — значения с сервера: после сохранения (или правки с другого устройства) форма берёт их заново */}
       <GroupSettingsCard key={settingsKey(me.data.group)} group={me.data.group} />
       <Members group={me.data.group} myRole={me.data.role} myId={me.data.profile.id} />
