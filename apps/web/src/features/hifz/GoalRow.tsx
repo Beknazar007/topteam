@@ -24,7 +24,7 @@ export function GoalRow({ goal, showMarks = false }: { goal: Goal; showMarks?: b
       <Link to={`/hifz/${goal.id}`} className="card flex min-h-[64px] flex-col gap-1.5 p-3.5 active:scale-[0.99]" data-testid="goal-row">
         <div className="flex items-start gap-2">
           <b className="num min-w-0 flex-1 text-[16px] leading-snug">
-            {goal.surah_name} · {fmt(t.hifz.ayahs, { a: goal.ayah_from, b: goal.ayah_to })}
+            {goal.surah_name} · <span className="whitespace-nowrap">{fmt(t.hifz.ayahs, { a: goal.ayah_from, b: goal.ayah_to })}</span>
           </b>
           <GoalStatusChip status={goal.status} />
         </div>

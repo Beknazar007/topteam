@@ -70,6 +70,8 @@ export function useGoal(id: string) {
       return g && c ? { ...g, _fetchedAt: c._fetchedAt } : undefined;
     },
     initialDataUpdatedAt: 0,
+    // Чужой или удалённый фрагмент — forbidden: повтор не поможет, сразу «Фрагмент не найден» (AC-57, AC-60)
+    retry: (n, e) => !String((e as { message?: string })?.message).includes('forbidden') && n < 3,
     queryFn: async (): Promise<Loaded<Goal>> => {
       const startedAt = Date.now();
       const { data, error } = await supabase.rpc('goal_detail', { p_id: id });

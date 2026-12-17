@@ -113,7 +113,7 @@ export function GoalPage() {
       <div className="card mb-3" data-testid="goal-head">
         <div className="flex items-start gap-2">
           <h1 className="num min-w-0 flex-1 text-[22px] font-black leading-tight tracking-tight">
-            {g.surah_name} · {fmt(t.hifz.ayahs, { a: g.ayah_from, b: g.ayah_to })}
+            {g.surah_name} · <span className="whitespace-nowrap">{fmt(t.hifz.ayahs, { a: g.ayah_from, b: g.ayah_to })}</span>
           </h1>
           <GoalStatusChip status={g.status} />
         </div>

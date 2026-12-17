@@ -88,7 +88,7 @@ export function GoalEditSheet({
     );
   };
 
-  const field = 'h-12 w-full min-w-0 rounded-2xl border border-line bg-surface2 px-3 text-base text-text';
+  const field = 'h-12 w-full min-w-0 rounded-2xl border border-line bg-surface2 px-3 text-base text-text placeholder:text-dim';
   const lbl = 'mb-1 block text-sm font-semibold text-muted';
   const cur = surah && mushaf ? mushaf.surahs[surah - 1] : null;
 

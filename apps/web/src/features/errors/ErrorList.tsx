@@ -58,8 +58,9 @@ export function ErrorList({
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {m.author === 'ustaz' && <Chip kind="warn">{t.errors.ustaz}</Chip>}
                   {goalOf(m) && (
-                    <span data-testid="error-goal">
-                      <Chip kind="neutral">{fmt(t.hifz.errLabel, { name: goalLabel(goalOf(m)!) })}</Chip>
+                    // Не Chip: длинное название суры переносится, а не раздвигает строку на 390px
+                    <span className="max-w-full rounded-[14px] border border-line bg-surface2 px-2.5 py-1 text-[13px] font-semibold leading-snug text-muted [overflow-wrap:anywhere]" data-testid="error-goal">
+                      {fmt(t.hifz.errLabel, { name: goalLabel(goalOf(m)!) })}
                     </span>
                   )}
                 </div>
