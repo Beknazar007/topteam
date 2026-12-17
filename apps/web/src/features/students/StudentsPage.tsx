@@ -116,6 +116,20 @@ export function StudentsPage() {
         {q.data ? <span className="num ml-2 text-lg font-bold text-muted">{q.data.length}</span> : null}
       </h1>
       {gp.data && <GroupPageBlock gp={gp.data} onChange={() => setSheet(true)} />}
+      <button
+        type="button"
+        onClick={() => nav('/progress')}
+        className="card mb-3 flex min-h-12 w-full items-center gap-3 p-3 text-left"
+        data-testid="progress-button"
+      >
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-[16px]">{t.progress.title}</b>
+          <span className="block truncate text-[13px] text-muted">{t.progress.subtitle}</span>
+        </span>
+        <span className="flex-none text-2xl font-black text-gold" aria-hidden>
+          ›
+        </span>
+      </button>
       <div className="mb-3">
         <Segmented<StudentsSort>
           value={sort}

@@ -27,6 +27,21 @@ export function WeekPage() {
           {t.week.back}
         </button>
       </div>
+      {/* «Прогресс группы» — первой карточкой (GP-1): кто сколько прочитал в группе */}
+      <button
+        type="button"
+        onClick={() => nav('/progress')}
+        className="card mb-3 flex min-h-14 w-full items-center gap-3 p-3.5 text-left"
+        data-testid="progress-card"
+      >
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-[16px]">{t.progress.title}</b>
+          <span className="block truncate text-[13px] text-muted">{t.progress.subtitle}</span>
+        </span>
+        <span className="flex-none text-2xl font-black text-gold" aria-hidden>
+          ›
+        </span>
+      </button>
       {!w ? (
         week.isError ? (
           <div className="card text-center">{t.reading.loadFail}</div>
