@@ -30,7 +30,9 @@ describe('i18n (AC-37)', () => {
   it('ky переведён полностью: совпадает с ru только то, что одинаково на обоих языках', () => {
     // Имена собственные и общие слова: название приложения, «Мусхаф», «Устаз», «Тема», «Бот», названия языков, приветствие, «A — a · B — b»
     const SAME = ['app.name', 'tabs.mushaf', 'tabs.progress', 'onboarding.hello', 'roles.ustaz', 'errors.ustaz', 'more.theme', 'more.ru', 'more.ky',
-      'more.secNotify', 'students.groupPages'];
+      'more.secNotify', 'students.groupPages',
+      // «Прогресс · <имя>» и названия месяцев в кыргызском обиходе — те же слова (student-progress)
+      'sprog.titleOf', 'sprog.months[12]'];
     const flat = (o: unknown, p = ''): [string, unknown][] =>
       o && typeof o === 'object' && !Array.isArray(o)
         ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k))
