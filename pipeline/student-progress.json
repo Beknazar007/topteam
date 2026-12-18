@@ -3,7 +3,7 @@
   "title": "Прогресс ученика за период и план страниц до Орозо",
   "branch": "feature/student-progress",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/19",
-  "next": "developer",
+  "next": "verifier",
   "waiting_for": null,
   "review_iteration": 0,
   "verify_attempt": {
@@ -20,7 +20,15 @@
     "user_guide": [],
     "scenario": null,
     "videos": null,
-    "verify": null
+    "verify": null,
+    "code": {
+      "branch": "feature/student-progress",
+      "migrations": [
+        "supabase/migrations/20261219000027_student_progress.sql",
+        "supabase/migrations/20261219000028_group_plan.sql"
+      ],
+      "db_tests": "supabase/tests/db.test.mjs"
+    }
   },
   "history": [
     {
@@ -64,6 +72,12 @@
       "at": "2026-12-19T15:30+06:00",
       "result": "план specs/student-progress.plan.md, объём L: две миграции (027 — student_progress + user_id в group_progress; 028 — group_plans, group_week_overrides с общим шагом цепочки hifz_group_step для ensure_group_week и чистого расчёта плана, напоминания, недельный отчёт в чат, notify_plan); 11 шагов (этап 1 — 1–5, этап 2 — 6–11); 16 решений architect; блокирующих вопросов нет",
       "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-19T22:00+06:00",
+      "result": "шаги 1–11 сделаны (этап 1: student_progress, user_id в group_progress, порядок Меньше/Больше, экран прогресса ученика; этап 2: group_plans, поправки цепочки, RPC плана, напоминания 13:00, недельный отчёт в Telegram-группу с упоминаниями, экраны плана, переключатель напоминаний, docs); db tests 1358 OK, vitest 272 passed, lint/build ok",
+      "next": "verifier"
     }
   ]
 }
