@@ -12,6 +12,8 @@ import { canNext, canPrev, defaultPeriod, loadPeriod, periodLabel, savePeriod, s
 import { PeriodSheet } from './PeriodSheet';
 import { ProgressChart } from './ProgressChart';
 import { ProgressTasks } from './ProgressTasks';
+import { PlanBlock } from '../plan/PlanCard';
+import { useGroupPlan } from '../../lib/api/plan';
 
 /**
  * Прогресс ученика за период (/progress/:id, specs/student-progress.md AC-4…AC-17): неделя, календарный месяц или
@@ -34,6 +36,7 @@ export function StudentProgressPage() {
     savePeriod(p);
   };
   const q = useStudentProgress(id, period.from, period.to);
+  const plan = useGroupPlan(me.data?.group?.id);
   const p = q.data;
   const code = (q.error as Error | null)?.message ?? '';
   const denied = /forbidden|not_a_student/.test(code);
@@ -144,6 +147,8 @@ export function StudentProgressPage() {
               <Tiles p={p} />
               <ProgressChart chart={p.chart} />
               {p.full && p.tasks && <ProgressTasks tasks={p.tasks} />}
+              {/* «План группы» этого ученика — только цифры, видят все участники (AC-31) */}
+              <PlanBlock data={plan.data} studentId={id} />
             </>
           )}
         </>

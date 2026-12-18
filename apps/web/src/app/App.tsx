@@ -23,6 +23,7 @@ const GoalsPage = named(() => import('../features/hifz/GoalsPage'), 'GoalsPage')
 const GoalPage = named(() => import('../features/hifz/GoalPage'), 'GoalPage');
 const GroupPage = named(() => import('../features/group/GroupPage'), 'GroupPage'); // QR-код — только здесь
 const ProgressPage = named(() => import('../features/progress/ProgressPage'), 'ProgressPage');
+const PlanPage = named(() => import('../features/plan/PlanPage'), 'PlanPage');
 const StudentProgressPage = named(() => import('../features/progress/StudentProgressPage'), 'StudentProgressPage');
 
 /** «/»: ученику — «Чтение», устазу и владельцу — «Ученики» (AC-6). «Неделя» открывается кнопкой с «Чтения». */
@@ -52,6 +53,8 @@ export function App() {
             <Route path="progress" element={<ProgressPage />} />
             {/* Прогресс ученика за период — тоже всем участникам (student-progress AC-2); одногруппнику RPC отдаёт только цифры */}
             <Route path="progress/:id" element={<StudentProgressPage />} />
+            {/* План группы — всем участникам (AC-24); правка — устаз и владелец, права в RPC */}
+            <Route path="plan" element={<PlanPage />} />
             <Route element={<RequireStudent />}>
               <Route path="week" element={<WeekPage />} />
               <Route path="hifz" element={<GoalsPage />} />

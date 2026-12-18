@@ -12,6 +12,8 @@ export interface Profile {
   display_name: string;
   avatar_url: string | null;
   notify: boolean;
+  /** «План группы» в «Ещё» (student-progress AC-36); нет колонки до миграции 028 — считаем включённым. */
+  notify_plan?: boolean;
   lang: 'ru' | 'ky';
 }
 /** Группа — таблица gyms (в интерфейсе — «группа»). */

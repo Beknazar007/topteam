@@ -6,6 +6,9 @@ import { useAuth } from '../../lib/auth';
 import { useT } from '../../lib/i18n';
 import { weekRange } from '../../lib/hifz-week';
 import { WeekView } from './WeekView';
+import { PlanCard } from '../plan/PlanCard';
+import { useGroupPlan } from '../../lib/api/plan';
+import { useMe } from '../../lib/me';
 
 /** «Неделя» (/week, AC-29): открывается кнопкой с «Чтения». Нажатие на карточку части — назад к чтению этой части. */
 export function WeekPage() {
@@ -15,6 +18,8 @@ export function WeekPage() {
   const stats = useStudentStats();
   const { session } = useAuth();
   const rows = useWeekRows(session?.user.id);
+  const me = useMe();
+  const plan = useGroupPlan(me.data?.group?.id);
   const w = week.data;
   return (
     <>
@@ -27,7 +32,9 @@ export function WeekPage() {
           {t.week.back}
         </button>
       </div>
-      {/* «Прогресс группы» — первой карточкой (GP-1): кто сколько прочитал в группе */}
+      {/* «План группы» — первой карточкой, если план действует (student-progress AC-29) */}
+      <PlanCard data={plan.data} userId={session?.user.id} />
+      {/* «Прогресс группы» (GP-1): кто сколько прочитал в группе */}
       <button
         type="button"
         onClick={() => nav('/progress')}
