@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Avatar } from '../../components/ui/Avatar';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
@@ -24,6 +24,7 @@ import { StudentGoals } from './StudentGoals';
 export function StudentCard() {
   const { id = '' } = useParams();
   const t = useT();
+  const nav = useNavigate();
   const me = useMe();
   const gid = me.data?.group?.id;
   const list = useGroupStudents(gid);
@@ -92,6 +93,10 @@ export function StudentCard() {
             data-testid="card-errors"
           >
             {fmt(t.errors.count, { n: row.open_marks ?? 0 })}
+          </button>
+          {/* Прогресс за неделю, месяц или свои даты (student-progress AC-3) */}
+          <button type="button" className={btn} onClick={() => nav(`/progress/${id}`)} data-testid="card-progress">
+            {t.sprog.forPeriod}
           </button>
         </div>
       )}
