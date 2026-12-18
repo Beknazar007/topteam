@@ -11,6 +11,7 @@ import {
   renderChatReport,
   type DailyPayload,
   type LessonPayload,
+  type PlanPayload,
 } from '../../../../supabase/functions/_shared/chat-report-texts.ts';
 
 const P = (name: string, tg = 0) => ({ user_id: name, name, tg_id: tg || null, read: 1, target: 6 });
@@ -183,5 +184,52 @@ describe('chat-report-texts', () => {
     expect(linkReplies.not_staff).toBe('Топту байланыштырууга устаз гана укуктуу.');
     expect(linkReplies.not_group).toBe('Бул буйрукту шакирттердин тобуна жөнөтүңүз.');
     expect(linkReplies.chat_taken).toBe('Бул чат башка топко байланган.');
+  });
+});
+
+describe('chat-report-texts: отчёт плана (student-progress AC-37)', () => {
+  const plan = (o: Partial<PlanPayload> = {}): PlanPayload => ({
+    kind: 'plan',
+    title: 'До Орозо',
+    first: 64,
+    last: 71,
+    done: [{ name: 'Эмир', tg_id: 333 }, { name: 'Айбек', tg_id: 444 }],
+    missed: [{ name: 'Улан', tg_id: 222 }, { name: 'Азамат', tg_id: null }],
+    ...o,
+  });
+  it('обе строки: заголовок, «✅» и «⬜», имена по алфавиту с упоминанием; без tg_id — просто имя', () => {
+    expect(renderChatReport(plan())).toEqual([
+      [
+        '📅 До Орозо · 64 → 71-бет',
+        '',
+        '✅ Пландын бардык беттерин окугандар:',
+        `${a(444, 'Айбек')}, ${a(333, 'Эмир')}`,
+        '',
+        '⬜ Окуп бүтө электер:',
+        `Азамат, ${a(222, 'Улан')}`,
+      ].join('\n'),
+    ]);
+  });
+  it('только «✅» или только «⬜» — пустой блок не выводится', () => {
+    const onlyDone = renderChatReport(plan({ missed: [] })).join('\n');
+    expect(onlyDone).toContain('✅');
+    expect(onlyDone).not.toContain('⬜');
+    const onlyMissed = renderChatReport(plan({ done: [] })).join('\n');
+    expect(onlyMissed).toContain('⬜');
+    expect(onlyMissed).not.toContain('✅');
+  });
+  it('имена и название экранированы, чисел r/P и «Сдал» нет', () => {
+    const s = renderChatReport(plan({ title: 'План <b>', done: [{ name: '<b>Ali</b> & Co', tg_id: 5 }], missed: [] })).join('\n');
+    expect(s).toContain('План &lt;b&gt;');
+    expect(s).toContain(a(5, '&lt;b&gt;Ali&lt;/b&gt; &amp; Co'));
+    expect(s).not.toMatch(/\d+\/\d+/);
+    expect(s).not.toMatch(/Сдал|Тапшырды/);
+  });
+  it('длинный список — не больше 3 сообщений, упоминания не теряются', () => {
+    const many = Array.from({ length: 150 }, (_, i) => ({ name: 'Ш'.repeat(60) + i, tg_id: 1000 + i }));
+    const parts = renderChatReport(plan({ done: [], missed: many }));
+    expect(parts.length).toBeLessThanOrEqual(MAX_PARTS);
+    expect(parts.every((x) => x.length <= TG_LIMIT)).toBe(true);
+    expect(parts.reduce((n, x) => n + mentions(x), 0)).toBe(150);
   });
 });

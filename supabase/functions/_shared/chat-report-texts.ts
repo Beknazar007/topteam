@@ -20,7 +20,12 @@ export type LessonPayload = {
   done: ChatPerson[];
   missed: ChatPerson[];
 };
-export type ChatPayload = DailyPayload | LessonPayload;
+/**
+ * Недельный отчёт по плану группы (student-progress AC-37): только «прочитали все страницы плана» и «не прочитали».
+ * Чисел, страниц и отметок «Сдал» у учеников нет. first / last — первая страница плана и последняя пройденная.
+ */
+export type PlanPayload = { kind: 'plan'; title: string; first: number | null; last: number | null; done: ChatPerson[]; missed: ChatPerson[] };
+export type ChatPayload = DailyPayload | LessonPayload | PlanPayload;
 
 /** Лимит Telegram — 4096 символов после разбора разметки; считаем по исходному HTML, это строже. */
 export const TG_LIMIT = 4096;
@@ -73,6 +78,10 @@ const T = {
   lessonMissed: (n: number) => `⏳ Максатка жете албагандар (${n}):`,
   lessonMissedAdvice: 'Кийинки бөлүккө Куранга көбүрөөк убакыт бөлүп окуйлу — ошондо максатка жетебиз, ин шаа Аллах!',
   lessonAll: (n: number) => `🕘 Сабак убактысы\n🌟 Машаллах! Баары максатка жетти (${n}/${n}). Баракелде!`,
+  // ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ: формулировки отчёта по плану (student-progress AC-37) написал developer
+  planHead: (p: PlanPayload) => `📅 ${escapeHtml(p.title)} · ${p.first ?? '?'} → ${p.last ?? '?'}-бет`,
+  planDone: 'Пландын бардык беттерин окугандар:',
+  planMissed: 'Окуп бүтө электер:',
 };
 
 /** Ответы бота на команду привязки в группе (П1 и CR-4). Простой текст. */
@@ -116,7 +125,7 @@ function pack(segs: Seg[], limit = TG_LIMIT): string[] {
 
 type Mode = { collapseDone: boolean; shortNames: boolean };
 
-function segments(p: ChatPayload, m: Mode): Seg[] {
+function segments(p: DailyPayload | LessonPayload, m: Mode): Seg[] {
   const daily = p.kind === 'daily';
   const done = sorted(p.done);
   const missed = sorted(p.missed);
@@ -138,12 +147,32 @@ function segments(p: ChatPayload, m: Mode): Seg[] {
 }
 
 /**
+ * Отчёт плана (AC-37): заголовок, «✅ …» и «⬜ …». Пустой список не выводится. Имена отмечаются упоминанием
+ * (решение человека 13, 2026-12-19) — как невыполнившие в отчёте 23:59; без tg_id — просто имя.
+ * Не помещается в 3 сообщения — имена в упоминаниях сокращаются до 32 символов; упоминания не выбрасываются.
+ */
+export function renderPlanReport(p: PlanPayload): string[] {
+  const build = (short: boolean): Seg[] => {
+    const segs: Seg[] = [{ line: T.planHead(p) }];
+    for (const [list, title] of [[p.done, `✅ ${T.planDone}`], [p.missed, `⬜ ${T.planMissed}`]] as const) {
+      if (!list.length) continue;
+      segs.push({ line: '' }, { line: title }, { items: sorted(list).map((x) => mention(x, short ? SHORT_NAME : undefined)) });
+    }
+    return segs;
+  };
+  let parts = pack(build(false));
+  if (parts.length > MAX_PARTS || parts.some((x) => x.length > TG_LIMIT)) parts = pack(build(true));
+  return parts;
+}
+
+/**
  * Снимок отчёта → 1–3 сообщения HTML (CR-10, CR-11, CR-14, CR-20).
  * Все выполнили — одно короткое сообщение без списков и упоминаний (Т2 / Т4).
  * Не помещается в 3 сообщения по 4096 — сначала список выполнивших сворачивается до числа, затем имена в упоминаниях
  * сокращаются до 32 символов. Упоминания не выбрасываются никогда.
  */
 export function renderChatReport(p: ChatPayload): string[] {
+  if (p.kind === 'plan') return renderPlanReport(p);
   if (!p.missed.length) {
     const n = p.total || p.done.length;
     return [p.kind === 'daily' ? T.dailyAll(n) : T.lessonAll(n)];
