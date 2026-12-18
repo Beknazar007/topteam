@@ -25,7 +25,7 @@
 10. **Действующий план** = `deleted_at is null and (due_date is null or due_date >= bishkek_date(p_now))`. **Завершённый** — `due_date < сегодня`; он виден на `/plan` ещё 90 дней. «Удалить план» — мягкое удаление (`deleted_at`): строка остаётся для метрики спеки.
 11. **`update_group_plan`** не принимает первую неделю и страницу, поэтому код `plan_started` не нужен: интерфейс эти поля в правке не показывает (AC-27). Правка — полная замена: название, «До» (null = «Дата пока неизвестна»), время.
 12. **Время напоминания** — с 05:00 до 21:00, иначе `invalid_time` (ru «Время — с 05:00 до 21:00»). Ночью сообщение мешает, а позже 21:00 окно в 3 часа перешло бы за полночь.
-13. **Отчёт в Telegram-группу** — только на кыргызском, как весь chat-report (решение 5 той спеки). Имена — простым текстом, **без упоминаний** `tg://user`: спека просит «никаких деталей», а упоминание шлёт личное уведомление. Отчёта нет, если P = 0 (ещё не сдана ни одна часть плана): строка `skipped / no_parts`. Окно — Вс 23:59 … Пн 00:15, `expires_at = 00:15`.
+13. **Отчёт в Telegram-группу** — только на кыргызском, как весь chat-report (решение 5 той спеки). Имена — **упоминания** `tg://user?id` через существующий `mention()` (решение человека 13, 2026-12-19; было «без упоминаний»); без `tg_id` — просто имя. В payload у ученика `{name, tg_id}`. Отчёта нет, если P = 0 (ещё не сдана ни одна часть плана): строка `skipped / no_parts`. Окно — Вс 23:59 … Пн 00:15, `expires_at = 00:15`.
 14. **Тексты бота о плане** собираются в SQL на ru и ky, как утренние напоминания в `hifz_reminders`. ky пишет developer. ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ (AC-44): формулировки AC-27, AC-32, AC-33, AC-37.
 15. **Порядок «Прогресса группы» в `kz.prefs`** — поле `progressOrder: 'least' | 'most'`, по умолчанию и при неизвестном значении — `'least'` (AC-2c).
 16. **Свои даты (AC-7)** хранятся в `sessionStorage['kz.period']` (`{preset, from, to}`): «до конца сессии», общие для своего и чужого прогресса.
@@ -111,7 +111,7 @@ create table public.group_plans (
   title       text not null check (char_length(btrim(title)) between 2 and 80),
   start_week  date not null check (extract(dow from start_week) = 0),
   due_date    date,                                   -- null = «Дата пока неизвестна»
-  remind_at   time not null default '09:00' check (remind_at between '05:00' and '21:00'),
+  remind_at   time not null default '13:00' check (remind_at between '05:00' and '21:00'),
   created_by  uuid references public.profiles on delete set null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
@@ -254,7 +254,7 @@ alter table public.profiles drop column if exists notify_plan;
 | `supabase/migrations/20261219000027_student_progress.sql` | Этап 1: `student_progress_views`, `hifz_group_progress` с `user_id` всем, `hifz_student_progress`, `student_progress`, гранты. Шапка: описание и откат |
 | `supabase/migrations/20261219000028_group_plan.sql` | Этап 2: всё из раздела «Миграция этапа 2» |
 | `supabase/tests/db.test.mjs` | Два новых блока на отдельных `freshDb()` (см. «Тесты»). В блоке group-progress поправить GP-17: ученику теперь отдаётся `user_id`. `ROW_KEYS` += `user_id`; из `FORBIDDEN` убрать `user_id`, `V.s1`, `V.s2`; проверка «у устаза дополнительно только user_id» → «у всех ролей один набор ключей» |
-| `supabase/functions/_shared/chat-report-texts.ts` | `PlanPayload {kind:'plan'; title; first; last; done; missed}` в `ChatPayload`; `renderChatReport` для `kind === 'plan'` → `renderPlanReport`: заголовок «📅 <title> · <first> → <last>»-бет (ky), «✅ …:», «⬜ …:», имена `escapeHtml`, без `mention`; пустой список не выводится; разбиение через `pack` (≤ 3 сообщений). ky-тексты ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ |
+| `supabase/functions/_shared/chat-report-texts.ts` | `PlanPayload {kind:'plan'; title; first; last; done; missed}` в `ChatPayload`; `renderChatReport` для `kind === 'plan'` → `renderPlanReport`: заголовок «📅 <title> · <first> → <last>»-бет (ky), «✅ …:», «⬜ …:», имена через `mention()` (упоминание, экранирование; решение человека 13); пустой список не выводится; разбиение через `pack` (≤ 3 сообщений). ky-тексты ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ |
 | `supabase/functions/_shared/chat-sender.ts` | без изменений, если `renderChatReport` сам разбирает `kind`. Проверить тип `Claimed.payload` |
 | `apps/web/src/lib/group-progress.ts` | `export type ProgressOrder = 'least' \| 'most'`; `sortRows(students, date, order = 'least')`, `sortLesson(students, order)`, `sortFor(…, order)`: при `'least'` числовые ключи ↑, имя всегда А→Я (AC-2b). `user_id: string` в `ProgressStudent` — обязательное |
 | `apps/web/src/lib/group-progress.test.ts` | пример AC-2b (Айбек/Бакыт/Нурлан/Эмир) в обоих порядках; «Итог части» в обоих порядках; равенство → имя |
@@ -284,7 +284,7 @@ alter table public.profiles drop column if exists notify_plan;
 | `apps/web/src/features/students/StudentsPage.tsx` | в `GroupPageBlock` кнопка «План» (`min-h-12`): действующего плана нет → `PlanSheet`, есть → `/plan` (AC-18); строка «План «…» завершён: P страниц» (AC-28) |
 | `apps/web/src/features/more/PlanRemindersSwitch.tsx` (новый) + `MorePage.tsx` | второй переключатель «План группы» в секции напоминаний у ученика; `profiles.notify_plan`; `disabled` при `!profile.notify` (AC-36); откат при ошибке, как у `RemindersSwitch` |
 | `apps/web/src/features/more/PlanRemindersSwitch.test.tsx` (новый) | по умолчанию включён, выключение пишет `notify_plan: false`, неактивен при `notify = false` |
-| `apps/web/src/lib/chat-report-texts.test.ts` | отчёт плана: обе строки, только «✅», только «⬜»; имена экранированы; нет чисел «r/P» и упоминаний |
+| `apps/web/src/lib/chat-report-texts.test.ts` | отчёт плана: обе строки, только «✅», только «⬜»; имена экранированы и отмечены упоминанием; без tg_id — просто имя; нет чисел «r/P» |
 | `docs/04-architecture.md` (раздел 0) | таблицы `group_plans`, `group_week_overrides`, `student_progress_views`; поправки цепочки; cron `hifz-plan` |
 | `e2e/tests/student-progress/*` | пишет qa (см. «Тесты»); developer добавляет только `data-testid` |
 
@@ -335,9 +335,9 @@ alter table public.profiles drop column if exists notify_plan;
   - P = 8, у a r = 5 (64, 65, 66, 70, 71), s = 3;
   - у b нет строк недель — r = 0;
   - отменённые прочтения не считаются.
-- **AC-33:** `hifz_plan_reminders('2027-01-11T03:05Z')` → текст ровно «📅 До Орозо: до 16.02 осталось 5 нед., 10 стр. Эта неделя — стр. 72–73. Вы прочитали 5 из 8.»;
+- **AC-33:** `hifz_plan_reminders('2027-01-11T07:05Z')` (13:05, умолчание 13:00 — решение человека 13) → текст ровно «📅 До Орозо: до 16.02 осталось 5 нед., 10 стр. Эта неделя — стр. 72–73. Вы прочитали 5 из 8.»;
   - повторный запуск — без дубля;
-  - вне окна (до 09:00 и после 12:00) — ничего;
+  - вне окна (до 13:00 и после 16:00) — ничего;
   - `notify = false`, `notify_plan = false`, устаз, владелец, `gone` — не получают;
   - у ky-профиля — ky-текст.
 - **AC-32 и AC-27:** создание → одно `hifz_plan_new` каждому ученику с включёнными напоминаниями (тексты с датой и без). Постановка или смена даты → `hifz_plan_due`; смена только названия → нет.
