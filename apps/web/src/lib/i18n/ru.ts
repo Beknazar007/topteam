@@ -262,6 +262,9 @@ export const ru = {
     empty: 'В группе пока нет учеников со страницей на эту неделю',
     offlineAt: 'Нет сети — данные на {time}',
     loadFail: 'Не удалось загрузить',
+    orderLabel: 'Порядок списка',
+    orderMost: '↓ Больше всех',
+    orderLeast: '↑ Меньше всех',
   },
   mushaf: {
     juz: 'Джуз',

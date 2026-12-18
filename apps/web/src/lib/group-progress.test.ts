@@ -6,6 +6,7 @@ import {
   initialView,
   partLabel,
   resolveView,
+  sortFor,
   sortLesson,
   sortRows,
   summary,
@@ -27,16 +28,16 @@ function st(name: string, reads: number[], o: { reps?: number; lesson?: number |
     return { date: D[i], read, total, norm, done: read >= norm, goal: before >= reps };
   });
   const lesson = o.lesson === undefined ? null : o.lesson === null ? null : { read: o.lesson, reached: o.lesson >= reps };
-  return { name, me: o.me ?? false, reps, total, lesson, days };
+  return { user_id: `id-${name}`, name, me: o.me ?? false, reps, total, lesson, days };
 }
 
 describe('сортировка (GP-6)', () => {
   it('за часть на конец дня ↓, при равенстве — за день ↓, затем имя', () => {
     const list = [st('Бакыт', [6, 6, 0]), st('Айбек', [0, 6, 6]), st('Нурлан', [12, 0, 6]), st('Азамат', [6, 6, 0])];
     // Вт: Нурлан 18; Айбек 12 (сегодня 6); Азамат и Бакыт 12 (сегодня 0) — по алфавиту
-    expect(sortRows(list, '2026-12-15').map((s) => s.name)).toEqual(['Нурлан', 'Айбек', 'Азамат', 'Бакыт']);
+    expect(sortRows(list, '2026-12-15', 'most').map((s) => s.name)).toEqual(['Нурлан', 'Айбек', 'Азамат', 'Бакыт']);
     // Пн: Азамат, Бакыт, Нурлан — по 12; за день у Азамата и Бакыта 6, у Нурлана 0; Айбек 6
-    expect(sortRows(list, '2026-12-14').map((s) => s.name)).toEqual(['Азамат', 'Бакыт', 'Нурлан', 'Айбек']);
+    expect(sortRows(list, '2026-12-14', 'most').map((s) => s.name)).toEqual(['Азамат', 'Бакыт', 'Нурлан', 'Айбек']);
   });
   it('кыргызские имена — по алфавиту (ң, ө, ү после соседних букв)', () => {
     const list = [st('Үмүт', [1]), st('Өмүр', [1]), st('Улан', [1]), st('Омор', [1])];
@@ -51,7 +52,32 @@ describe('сортировка (GP-6)', () => {
   });
   it('итог к уроку — по итогу ↓, затем имя', () => {
     const list = [st('В', [], { lesson: 20 }), st('А', [], { lesson: 30 }), st('Б', [], { lesson: 20 })];
-    expect(sortLesson(list).map((s) => s.name)).toEqual(['А', 'Б', 'В']);
+    expect(sortLesson(list, 'most').map((s) => s.name)).toEqual(['А', 'Б', 'В']);
+  });
+});
+
+describe('порядок «Больше всех / Меньше всех» (student-progress AC-2b)', () => {
+  // Пример спеки: день «Пн 14», цель 30 — Айбек 17 (за день 5), Бакыт 12 (6), Нурлан 12 (0), Эмир 12 (6)
+  const list = [st('Эмир', [6, 6]), st('Нурлан', [12, 0]), st('Айбек', [12, 5]), st('Бакыт', [6, 6])];
+  it('«Больше всех»: за часть ↓, за день ↓, имя А→Я', () => {
+    expect(sortRows(list, '2026-12-14', 'most').map((s) => s.name)).toEqual(['Айбек', 'Бакыт', 'Эмир', 'Нурлан']);
+  });
+  it('«Меньше всех»: за часть ↑, за день ↑, имя по-прежнему А→Я', () => {
+    expect(sortRows(list, '2026-12-14', 'least').map((s) => s.name)).toEqual(['Нурлан', 'Бакыт', 'Эмир', 'Айбек']);
+  });
+  it('по умолчанию — «Меньше всех»', () => {
+    expect(sortRows(list, '2026-12-14').map((s) => s.name)).toEqual(['Нурлан', 'Бакыт', 'Эмир', 'Айбек']);
+    expect(sortFor(list, '2026-12-14').map((s) => s.name)).toEqual(['Нурлан', 'Бакыт', 'Эмир', 'Айбек']);
+  });
+  it('«Итог части» в обоих порядках; равные итоги — по имени', () => {
+    const l = [st('В', [], { lesson: 20 }), st('А', [], { lesson: 30 }), st('Б', [], { lesson: 20 }), st('Г', [], { lesson: 5 })];
+    expect(sortFor(l, 'lesson', 'most').map((s) => s.name)).toEqual(['А', 'Б', 'В', 'Г']);
+    expect(sortFor(l, 'lesson', 'least').map((s) => s.name)).toEqual(['Г', 'Б', 'В', 'А']);
+  });
+  it('строка «Вы» стоит на своём месте', () => {
+    const l = [st('А', [10]), st('Б', [1], { me: true }), st('В', [5])];
+    expect(sortRows(l, '2026-12-13', 'most').map((s) => s.name)).toEqual(['А', 'В', 'Б']);
+    expect(sortRows(l, '2026-12-13', 'least').map((s) => s.name)).toEqual(['Б', 'В', 'А']);
   });
 });
 

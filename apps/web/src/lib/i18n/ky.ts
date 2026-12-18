@@ -264,6 +264,9 @@ export const ky: Dict = {
     empty: 'Топто азырынча бул аптага бети бар окуучу жок',
     offlineAt: 'Интернет жок — маалымат {time} абалында',
     loadFail: 'Жүктөй алган жокпуз',
+    orderLabel: 'Тизменин тартиби',
+    orderMost: '↓ Эң көп',
+    orderLeast: '↑ Эң аз',
   },
   mushaf: {
     juz: 'Жуз',
