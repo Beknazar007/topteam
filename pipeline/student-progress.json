@@ -5,7 +5,7 @@
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/19",
   "next": "verifier",
   "waiting_for": null,
-  "review_iteration": 0,
+  "review_iteration": 1,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -15,12 +15,20 @@
   "artifacts": {
     "spec": "specs/student-progress.md",
     "plan": "specs/student-progress.plan.md",
-    "review": null,
-    "e2e": [],
+    "review": "reviews/student-progress.md",
+    "e2e": [
+      "e2e/tests/student-progress/student.spec.ts",
+      "e2e/tests/student-progress/ustaz.spec.ts",
+      "e2e/tests/student-progress/owner.spec.ts",
+      "e2e/tests/student-progress/outsider.spec.ts",
+      "e2e/tests/student-progress/data.ts",
+      "e2e/tests/group-progress/student.spec.ts",
+      "e2e/tests/group-progress/ustaz.spec.ts"
+    ],
     "user_guide": [],
     "scenario": null,
     "videos": null,
-    "verify": null,
+    "verify": "reviews/student-progress.verify.md",
     "code": {
       "branch": "feature/student-progress",
       "migrations": [
@@ -77,6 +85,25 @@
       "agent": "developer",
       "at": "2026-12-19T22:00+06:00",
       "result": "шаги 1–11 сделаны (этап 1: student_progress, user_id в group_progress, порядок Меньше/Больше, экран прогресса ученика; этап 2: group_plans, поправки цепочки, RPC плана, напоминания 13:00, недельный отчёт в Telegram-группу с упоминаниями, экраны плана, переключатель напоминаний, docs); db tests 1358 OK, vitest 272 passed, lint/build ok",
+      "next": "verifier"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-12-19T05:15+06:00",
+      "result": "подтверждено: db 1358 OK, lint ok, vitest 34/272, build ok; права, RLS и 390px проверены заново",
+      "next": "reviewer"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-19T05:20+06:00",
+      "result": "итерация 1 — одобрено: блокеров 0, важно 0, мелочей 5 (предел 70 недель в hifz_plan_parts при правке даты/длинном плане без даты, комментарий порядка проверок, устаревшие e2e GP-17/18/21, поправки недель без плана, ky-строки экранов устазу); db/lint/vitest 272/build ok",
+      "next": "qa"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-12-19T06:40+06:00",
+      "result": "56 e2e student-progress (student 27, ustaz 19, owner 4, outsider 6) — все зелёные; group-progress GP-6/9/10/17/18/21 обновлены под AC-2/AC-2a (22 зелёные); весь набор 180 passed / 9 failed — 9 упавших hifz падают так же на main (зависят от дня недели, не регрессия фичи); багов фичи нет; не покрыто e2e: AC-30 (точный пример — db test), AC-44 (содержание)",
       "next": "verifier"
     }
   ]
