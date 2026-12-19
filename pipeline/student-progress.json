@@ -3,8 +3,8 @@
   "title": "Прогресс ученика за период и план страниц до Орозо",
   "branch": "feature/student-progress",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/19",
-  "next": "verifier",
-  "waiting_for": null,
+  "next": "release",
+  "waiting_for": "pr_merge",
   "review_iteration": 1,
   "verify_attempt": {
     "developer": 0,
@@ -105,6 +105,13 @@
       "at": "2026-12-19T06:40+06:00",
       "result": "56 e2e student-progress (student 27, ustaz 19, owner 4, outsider 6) — все зелёные; group-progress GP-6/9/10/17/18/21 обновлены под AC-2/AC-2a (22 зелёные); весь набор 180 passed / 9 failed — 9 упавших hifz падают так же на main (зависят от дня недели, не регрессия фичи); багов фичи нет; не покрыто e2e: AC-30 (точный пример — db test), AC-44 (содержание)",
       "next": "verifier"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-12-19T17:20+06:00",
+      "result": "подтверждено: e2e фичи 78/0, весь набор 180/9 — те же 9 hifz падают на main; AC покрыты, кроме AC-30 (db test), AC-35 (перенесён), AC-44 (содержание); запреты, Pixel 7, нет прода; qa менял только e2e/",
+      "next": "release"
     }
   ]
 }
