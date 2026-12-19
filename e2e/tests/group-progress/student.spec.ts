@@ -89,11 +89,12 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(page.getByTestId('lesson-soon')).toHaveText(/^Урок (Вс 18:00|Чт 21:00) — итог части откроется с начала урока$/);
     await expect(page.getByTestId('part-next')).toBeDisabled();
     await expect(page.getByTestId('part-label')).toHaveText(new RegExp(`^Часть ${cur.part} · \\d\\d\\.\\d\\d–\\d\\d\\.\\d\\d$`));
-    // Строки: Бакыт (3 прочтения) выше Нурлана (0) — GP-6; «Вы» и выделение только у себя — GP-5
+    // Строки: по умолчанию «↑ Меньше всех» (student-progress AC-2a, меняет GP-6) — Нурлан (0) выше Бакыта (3);
+    // «Вы» не закрепляется сверху. «Вы» и выделение только у себя — GP-5
     const rows = page.getByTestId('progress-row');
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0)).toContainText(ST);
-    await expect(rows.nth(1)).toContainText(NP);
+    await expect(rows.nth(0)).toContainText(NP);
+    await expect(rows.nth(1)).toContainText(ST);
     await expect(rowOf(page, ST).getByTestId('me-badge')).toHaveText('Вы');
     await expect(rowOf(page, NP).getByTestId('me-badge')).toHaveCount(0);
     await expect(rowOf(page, ST)).toHaveAttribute('data-me', '1');
@@ -142,7 +143,10 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await page.getByTestId('day-chip').first().click();
     await expect(rowOf(page, ST).getByTestId('part-count')).toHaveText('6/30');
     await expect(rowOf(page, NP).getByTestId('part-count')).toHaveText('0/30');
-    // Сортировка по выбранному дню: на 1-м дне Бакыт выше
+    // Сортировка по выбранному дню: на 1-м дне у Бакыта 6, у Нурлана 0 — «Меньше всех» (по умолчанию): Нурлан выше,
+    // «Больше всех» — Бакыт выше (student-progress AC-2b)
+    await expect(page.getByTestId('progress-row').first()).toContainText(NP);
+    await page.getByTestId('progress-order').getByRole('button', { name: '↓ Больше всех' }).click();
     await expect(page.getByTestId('progress-row').first()).toContainText(ST);
     await page.getByTestId('part-next').click();
     await expect(page.getByTestId('lesson-chip')).toBeDisabled();
@@ -184,25 +188,27 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(rowOf(page, NP).getByTestId('day-count')).toHaveText(/^2\//);
   });
 
-  test('GP-17, GP-18, GP-20: строки не нажимаются, кнопок устаза нет; в ответе нет user_id и страниц; чужая группа — forbidden', async ({ page, backend, seed }) => {
+  test('GP-17, GP-18, GP-20 (изменены student-progress AC-2): строки — кнопки на /progress/<id>, кнопок устаза нет; в ответе user_id, но нет tg_id и страниц; чужая группа — forbidden', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/progress');
     await expect(page.getByTestId('progress-row')).toHaveCount(2);
     const list = page.getByTestId('progress-list');
-    await expect(list.getByRole('button')).toHaveCount(0);
+    // Строки теперь нажимаются у всех ролей (меняет GP-18); ссылок и кнопок устаза по-прежнему нет
+    await expect(list.getByRole('button')).toHaveCount(2);
     await expect(list.getByRole('link')).toHaveCount(0);
     for (const name of [/\+1/, /Своя страница/, /Изменить для всех/, /Цель ученика/, /Сдал/, /Отметить ошибку/, /Отменить/]) {
       await expect(page.getByRole('button', { name })).toHaveCount(0);
     }
     await rowOf(page, NP).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(new RegExp(`/progress/${PEOPLE.nopage.id}$`));
     // Чужая карточка по прямому адресу — на «Чтение» (AC-42)
     await page.goto(`/students/${PEOPLE.nopage.id}`);
     await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
-    // Ответ RPC ученику: только разрешённые ключи
+    // Ответ RPC ученику: user_id есть у всех (меняет GP-17), страниц, tg_id и признака своей страницы нет
     const p = await progressOf(backend, ROLE, seed.g1);
     const js = JSON.stringify(p);
-    for (const k of ['user_id', 'tg_id', 'page_a', 'personal', 'a_passed', PEOPLE.nopage.id, PEOPLE.student.id]) expect(js).not.toContain(k);
-    for (const s of p.students) expect(Object.keys(s).sort()).toEqual(['days', 'lesson', 'me', 'name', 'reps', 'total']);
+    for (const k of ['tg_id', 'page_a', 'personal', 'a_passed']) expect(js).not.toContain(k);
+    for (const s of p.students) expect(Object.keys(s).sort()).toEqual(['days', 'lesson', 'me', 'name', 'reps', 'total', 'user_id']);
+    expect(p.students.map((s) => s.user_id).sort()).toEqual([PEOPLE.student.id, PEOPLE.nopage.id].sort());
     expect(p.staff).toBe(false);
     await expectRpcError(backend, ROLE, 'group_progress', { p_gym: seed.g2 }, 'forbidden');
     // GP-19: RPC устаза по-прежнему закрыты

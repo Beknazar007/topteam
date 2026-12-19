@@ -24,6 +24,10 @@
 | `group_chats` | привязка группы к Telegram-чату шакиртов (одна на группу, чат — у одной группы), «Ежедневный отчёт», блокировка бота, последний отчёт |
 | `chat_link_codes` | одноразовые коды привязки чата (8 символов, 15 минут) |
 | `chat_reports` | журнал и очередь отчётов в чат: снимок «кто выполнил / кто нет», `unique (gym_id, kind, ref)` — без дублей |
+| `group_week_pages` | страница группы по неделям (ленивая цепочка `ensure_group_week`: +2, поправки — `hifz_group_step`) |
+| `group_week_overrides` | поправки будущих недель группы: `page` (своя A) или `repeat`; свойство цепочки, а не плана |
+| `group_plans` | план страниц до даты (название, первая неделя, необязательная «До», время напоминания); удаление — `deleted_at` |
+| `progress_views`, `student_progress_views` | метрики охвата экранов прогресса (RLS без политик) |
 
 Чтение — только через `can_read_student` (ученик — себя, staff — свою группу). Запись — только RPC:
 `sync_reps` (пачка нажатий), `assign_page`, `set_student_reps`, `set_part_verdict`, `update_group_settings`,
@@ -48,8 +52,15 @@
 `migrate_to_chat_id` — `chat_migrate`. Webhook подписан на `message` и `my_chat_member` (`chat_bot_status`); логика
 webhook и отправки — чистые модули `_shared/webhook-core.ts`, `_shared/chat-sender.ts` (проверяются в vitest).
 
+**Прогресс и план (specs/student-progress.md, миграции 027–028).** `student_progress(p_user, p_from, p_to)` — плитки,
+ряд по дням и (себе, устазу, владельцу) задания за период; одногруппнику — только цифры, ответ собирается из отдельного
+набора ключей. План не хранит страниц: `hifz_plan_parts` считает их той же цепочкой, что `ensure_group_week`
+(общий шаг `hifz_group_step`), `hifz_plan_state` — P, N, W, X и r/s учеников. `hifz-plan` (pg_cron, каждую минуту) →
+`hifz_plan_tick()`: ежедневное напоминание о плане (`hifz_plan_day`, окно 3 ч от `remind_at`, переключатель
+`profiles.notify_plan`) и недельный отчёт `chat_reports.kind = 'plan'` (Вс 23:59 … Пн 00:15, имена с упоминанием).
+
 **Фронтенд.** `apps/web/src/features/`: `reading` (Чтение, Неделя), `hifz` (Заучивание), `mushaf`, `errors`,
-`students` (устаз), `group`, `more` (настройки, импорт), `guide` (сторис «Как пользоваться»), `auth`, `onboarding`.
+`students` (устаз), `progress` (прогресс группы и ученика), `plan` (план группы), `group`, `more` (настройки, импорт), `guide` (сторис «Как пользоваться»), `auth`, `onboarding`.
 Мусхаф — статика `public/mushaf/mushaf-data.js` (SHA-256 проверяется в vitest и `postbuild`), кеш Workbox CacheFirst.
 Темы «Бумага» / «Ночь» / «Как в системе» — CSS-переменные в `src/styles/index.css`, контраст WCAG проверяет
 `lib/theme.contrast.test.ts`. Экраны устаза, заучивания, мусхафа, недели и сторис — ленивые чанки; библиотеки —

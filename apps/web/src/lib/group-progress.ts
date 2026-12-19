@@ -18,8 +18,8 @@ export interface ProgressStudent {
   total: number; // живой итог части
   lesson: { read: number; reached: boolean } | null; // итог к уроку (после начала урока сдачи)
   days: ProgressDay[];
-  /** Только устазу и владельцу — для перехода в карточку ученика (GP-21). */
-  user_id?: string;
+  /** У всех ролей: строка открывает прогресс ученика /progress/<id> (student-progress AC-2). */
+  user_id: string;
 }
 export interface GroupProgress {
   week_start: string;
@@ -47,22 +47,31 @@ export type ProgressView = string | 'lesson';
 const byName = (a: ProgressStudent, b: ProgressStudent) => a.name.localeCompare(b.name);
 export const dayOf = (s: ProgressStudent, date: string) => s.days.find((d) => d.date === date);
 
-/** GP-6: за часть на конец дня ↓, за день ↓, имя по алфавиту. Мест и номеров нет — только порядок. */
-export function sortRows(students: readonly ProgressStudent[], date: string): ProgressStudent[] {
+/**
+ * Порядок списка (student-progress AC-2a…2c): «most» — больше всех сверху (как было в GP-6),
+ * «least» — меньше всех сверху, чтобы сразу видеть отстающих. Обращаются только числовые ключи, имя всегда А→Я.
+ */
+export type ProgressOrder = 'least' | 'most';
+const dir = (order: ProgressOrder) => (order === 'most' ? -1 : 1);
+
+/** GP-6: за часть на конец дня, за день, имя по алфавиту. Мест и номеров нет — только порядок. */
+export function sortRows(students: readonly ProgressStudent[], date: string, order: ProgressOrder = 'least'): ProgressStudent[] {
+  const k = dir(order);
   return [...students].sort((a, b) => {
     const da = dayOf(a, date);
     const db = dayOf(b, date);
-    return (db?.total ?? 0) - (da?.total ?? 0) || (db?.read ?? 0) - (da?.read ?? 0) || byName(a, b);
+    return k * ((da?.total ?? 0) - (db?.total ?? 0)) || k * ((da?.read ?? 0) - (db?.read ?? 0)) || byName(a, b);
   });
 }
 
-/** Итог части: по всему прочитанному за часть ↓, затем имя. */
-export function sortLesson(students: readonly ProgressStudent[]): ProgressStudent[] {
-  return [...students].sort((a, b) => (b.lesson?.read ?? 0) - (a.lesson?.read ?? 0) || byName(a, b));
+/** Итог части: по всему прочитанному за часть, затем имя. */
+export function sortLesson(students: readonly ProgressStudent[], order: ProgressOrder = 'least'): ProgressStudent[] {
+  const k = dir(order);
+  return [...students].sort((a, b) => k * ((a.lesson?.read ?? 0) - (b.lesson?.read ?? 0)) || byName(a, b));
 }
 
-export function sortFor(students: readonly ProgressStudent[], view: ProgressView): ProgressStudent[] {
-  return view === 'lesson' ? sortLesson(students) : sortRows(students, view);
+export function sortFor(students: readonly ProgressStudent[], view: ProgressView, order: ProgressOrder = 'least'): ProgressStudent[] {
+  return view === 'lesson' ? sortLesson(students, order) : sortRows(students, view, order);
 }
 
 /** Строка итога: k — выполнили норму дня (или дошли до цели к уроку), n — все ученики списка. */

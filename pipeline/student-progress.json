@@ -1,0 +1,117 @@
+{
+  "feature": "student-progress",
+  "title": "Прогресс ученика за период и план страниц до Орозо",
+  "branch": "feature/student-progress",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/19",
+  "next": "release",
+  "waiting_for": "pr_merge",
+  "review_iteration": 1,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/student-progress.md",
+    "plan": "specs/student-progress.plan.md",
+    "review": "reviews/student-progress.md",
+    "e2e": [
+      "e2e/tests/student-progress/student.spec.ts",
+      "e2e/tests/student-progress/ustaz.spec.ts",
+      "e2e/tests/student-progress/owner.spec.ts",
+      "e2e/tests/student-progress/outsider.spec.ts",
+      "e2e/tests/student-progress/data.ts",
+      "e2e/tests/group-progress/student.spec.ts",
+      "e2e/tests/group-progress/ustaz.spec.ts"
+    ],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": "reviews/student-progress.verify.md",
+    "code": {
+      "branch": "feature/student-progress",
+      "migrations": [
+        "supabase/migrations/20261219000027_student_progress.sql",
+        "supabase/migrations/20261219000028_group_plan.sql"
+      ],
+      "db_tests": "supabase/tests/db.test.mjs"
+    }
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-12-19T12:00+06:00",
+      "result": "спека-черновик: 3 этапа (прогресс за период, видимый всей группе; план страниц до даты с напоминаниями; фразы устаза), 11 открытых вопросов",
+      "next": "architect"
+    },
+    {
+      "agent": "pm",
+      "at": "2026-12-19T13:00+06:00",
+      "result": "спека обновлена по ответам человека: месяц календарный, одногруппникам только цифры, темп 2, напоминания каждый день, план без даты до Орозо, отчёт «прочитали/не прочитали» в Telegram-группу, прогноз «хафиз» только на ky (⚠ устаз), фразы и другие задания убраны; 2 этапа, 2 открытых вопроса",
+      "next": "architect"
+    },
+    {
+      "agent": "pm",
+      "at": "2026-12-19T13:30+06:00",
+      "result": "решение 11: переключатель «Больше всех / Меньше всех» в «Прогрессе группы» (AC-2a–2c, меняет GP-3, GP-6; тот же выбор в списке плана, AC-24)",
+      "next": "architect"
+    },
+    {
+      "agent": "pm",
+      "at": "2026-12-19T14:00+06:00",
+      "result": "решение 12: план только по странице недели (фрагменты — позже); прогноз «хафиз» перенесён во «Вне рамок → Позже» (AC-35 помечен перенесённым); открытых вопросов нет",
+      "next": "architect"
+    },
+    {
+      "agent": "main",
+      "at": "2026-12-19T14:30+06:00",
+      "result": "восстановлен порядок по умолчанию «Меньше всех» (решение человека, AC-2a/AC-2c)",
+      "next": "architect"
+    },
+    {
+      "agent": "human",
+      "at": "2026-12-19T14:30+06:00",
+      "result": "spec_approval открыты: «составь план и реализуй, полностью доверяю»",
+      "next": "architect"
+    },
+    {
+      "agent": "architect",
+      "at": "2026-12-19T15:30+06:00",
+      "result": "план specs/student-progress.plan.md, объём L: две миграции (027 — student_progress + user_id в group_progress; 028 — group_plans, group_week_overrides с общим шагом цепочки hifz_group_step для ensure_group_week и чистого расчёта плана, напоминания, недельный отчёт в чат, notify_plan); 11 шагов (этап 1 — 1–5, этап 2 — 6–11); 16 решений architect; блокирующих вопросов нет",
+      "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-19T22:00+06:00",
+      "result": "шаги 1–11 сделаны (этап 1: student_progress, user_id в group_progress, порядок Меньше/Больше, экран прогресса ученика; этап 2: group_plans, поправки цепочки, RPC плана, напоминания 13:00, недельный отчёт в Telegram-группу с упоминаниями, экраны плана, переключатель напоминаний, docs); db tests 1358 OK, vitest 272 passed, lint/build ok",
+      "next": "verifier"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-12-19T05:15+06:00",
+      "result": "подтверждено: db 1358 OK, lint ok, vitest 34/272, build ok; права, RLS и 390px проверены заново",
+      "next": "reviewer"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-19T05:20+06:00",
+      "result": "итерация 1 — одобрено: блокеров 0, важно 0, мелочей 5 (предел 70 недель в hifz_plan_parts при правке даты/длинном плане без даты, комментарий порядка проверок, устаревшие e2e GP-17/18/21, поправки недель без плана, ky-строки экранов устазу); db/lint/vitest 272/build ok",
+      "next": "qa"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-12-19T06:40+06:00",
+      "result": "56 e2e student-progress (student 27, ustaz 19, owner 4, outsider 6) — все зелёные; group-progress GP-6/9/10/17/18/21 обновлены под AC-2/AC-2a (22 зелёные); весь набор 180 passed / 9 failed — 9 упавших hifz падают так же на main (зависят от дня недели, не регрессия фичи); багов фичи нет; не покрыто e2e: AC-30 (точный пример — db test), AC-44 (содержание)",
+      "next": "verifier"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-12-19T17:20+06:00",
+      "result": "подтверждено: e2e фичи 78/0, весь набор 180/9 — те же 9 hifz падают на main; AC покрыты, кроме AC-30 (db test), AC-35 (перенесён), AC-44 (содержание); запреты, Pixel 7, нет прода; qa менял только e2e/",
+      "next": "release"
+    }
+  ]
+}
