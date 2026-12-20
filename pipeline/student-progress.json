@@ -3,8 +3,8 @@
   "title": "Прогресс ученика за период и план страниц до Орозо",
   "branch": "feature/student-progress",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/19",
-  "next": "verifier",
-  "waiting_for": null,
+  "next": "human",
+  "waiting_for": "pr_merge",
   "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
@@ -152,6 +152,13 @@
       "at": "2026-12-21T12:30+06:00",
       "result": "этап 1b: 15 новых e2e на AC-45…AC-53 (student 10, ustaz 2, owner 1, outsider 1 + ky/Ночь), всего student-progress 70; group-progress GP-9/12/14/25 обновлены под AC-47/AC-49/AC-51 (22); hifz AC-21/AC-10 — чип темпа больше не зависит от дня части; весь набор 203 passed / 0 failed; багов фичи нет",
       "next": "verifier"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-12-21T12:00+06:00",
+      "result": "подтверждено: e2e 203 passed, student-progress+group-progress 92 passed, код приложения не менялся",
+      "next": "human (мерж PR = деплой)"
     }
   ]
 }
