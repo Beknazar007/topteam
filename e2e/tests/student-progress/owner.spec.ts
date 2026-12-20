@@ -1,6 +1,6 @@
 // student-progress — владелец группы (Азамат Владелецов): всё, что устаз, в своей группе. Спека specs/student-progress.md.
 import { test, expect, loginAs, rpc, expectNoHScroll, PEOPLE } from '../../fixtures/app';
-import { NP, addDays, clock, createPlan, ddmm, planOf, rowOf, sprogOf } from './data';
+import { NP, addDays, clock, createPlan, ddmm, goToWeek, openWeeks, planOf, rowOf, seedStatusWeek, sprogOf } from './data';
 
 const ROLE = 'owner' as const;
 const PEER = PEOPLE.nopage.id;
@@ -63,5 +63,18 @@ test.describe(`student-progress · ${ROLE}`, () => {
     const to = await backend.sql<{ user_id: string }>(`select distinct user_id from notifications where kind like 'hifz_plan%'`);
     expect(to.map((x) => x.user_id)).not.toContain(PEOPLE.owner.id);
     expect(to.map((x) => x.user_id)).not.toContain(PEOPLE.ustaz.id);
+  });
+});
+
+test.describe(`student-progress · ${ROLE} · недели`, () => {
+  test('AC-45, AC-46: владелец переключает «Недели» и видит статусы прошлой недели', async ({ page, backend, seed }) => {
+    const w = await seedStatusWeek(backend, seed.g1);
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    await goToWeek(page, w.week);
+    await expect(page.getByTestId('week-row')).toHaveCount(2);
+    await expect(page.getByTestId('week-row').filter({ hasText: NP }).getByTestId('week-cell-A')).toHaveAttribute('data-status', 'missed');
+    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 1 · Позже: 1 · Не дошли: 2');
+    await expectNoHScroll(page);
   });
 });

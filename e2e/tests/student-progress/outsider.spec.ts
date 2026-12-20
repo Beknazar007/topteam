@@ -102,3 +102,17 @@ test.describe(`student-progress · ${ROLE}`, () => {
     expect(await backend.sql(`select 1 from group_week_overrides`)).toHaveLength(1);
   });
 });
+
+test.describe(`student-progress · ${ROLE} · недели`, () => {
+  test('AC-53: group_progress_week — forbidden постороннему, ученику и владельцу другой группы, удалённому; аноним — нет прав', async ({ backend, seed }) => {
+    for (const r of ['outsider', 'student2', 'owner2', 'newbie'] as const) await expectRpcError(backend, r, 'group_progress_week', { p_gym: seed.g1 }, 'forbidden');
+    await expectRpcError(backend, ROLE, 'group_progress_week', { p_gym: NOBODY }, 'forbidden');
+    const anon = await rpc(backend, null, 'group_progress_week', { p_gym: seed.g1 });
+    expect(anon.error).toMatch(/permission denied/);
+    expect((await rpc(backend, 'owner', 'remove_member', { p_gym: seed.g1, p_user: PEOPLE.nopage.id })).error).toBeNull();
+    await expectRpcError(backend, 'nopage', 'group_progress_week', { p_gym: seed.g1 }, 'forbidden');
+    // Оставшиеся участники удалённого больше не видят
+    const r = (await rpc(backend, 'student', 'group_progress_week', { p_gym: seed.g1 })).data as { students: { name: string }[] };
+    expect(r.students.map((s) => s.name)).toEqual([PEOPLE.student.name]);
+  });
+});

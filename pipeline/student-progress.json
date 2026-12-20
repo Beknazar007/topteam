@@ -5,7 +5,7 @@
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/19",
   "next": "verifier",
   "waiting_for": null,
-  "review_iteration": 1,
+  "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -23,7 +23,9 @@
       "e2e/tests/student-progress/outsider.spec.ts",
       "e2e/tests/student-progress/data.ts",
       "e2e/tests/group-progress/student.spec.ts",
-      "e2e/tests/group-progress/ustaz.spec.ts"
+      "e2e/tests/group-progress/ustaz.spec.ts",
+      "e2e/tests/hifz/student.spec.ts",
+      "e2e/tests/hifz/ustaz.spec.ts"
     ],
     "user_guide": [],
     "scenario": null,
@@ -130,6 +132,25 @@
       "agent": "developer",
       "at": "2026-12-21T10:00+06:00",
       "result": "этап 1b, шаги 12–16: миграция 029 (hifz_part_reach, hifz_part_status, статусы и reached_on в group_progress, 16 частей, group_progress_week), переключатель «Части / Недели», WeekProgressView/WeekRow, статусы в «Итоге части», prefs.progressView, ru/ky; db tests 1428 OK, vitest 289 passed, lint/build ok; e2e group-progress GP-9/12/14 и ky-итог требуют обновления (qa)",
+      "next": "verifier"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-12-21T11:00+06:00",
+      "result": "подтверждено: этап 1b, db 1428 OK, vitest 289, lint/build ok, права и 390px проверены",
+      "next": "reviewer"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-21T01:30+06:00",
+      "result": "итерация 2 (этап 1b): одобрено; блокеров и «важно» нет, мелочи м6–м9; отклонение «нет страницы» только при пустом списке принято; БД/lint/vitest 289/build зелёные",
+      "next": "qa"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-12-21T12:30+06:00",
+      "result": "этап 1b: 15 новых e2e на AC-45…AC-53 (student 10, ustaz 2, owner 1, outsider 1 + ky/Ночь), всего student-progress 70; group-progress GP-9/12/14/25 обновлены под AC-47/AC-49/AC-51 (22); hifz AC-21/AC-10 — чип темпа больше не зависит от дня части; весь набор 203 passed / 0 failed; багов фичи нет",
       "next": "verifier"
     }
   ]

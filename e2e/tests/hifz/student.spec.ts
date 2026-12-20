@@ -77,7 +77,11 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(cardA).toContainText('/30');
     await expect(cardB).toContainText('/30');
     await expect(seed.part === 'A' ? cardA : cardB).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByText(/по плану|последний день|срок прошёл|Готово/).first()).toBeVisible();
+    // Темп части: «по плану» положен, только когда норма на сегодня набрана; иначе — «последний день» / «срок прошёл»
+    // или без отметки (зависит от дня части, поэтому сверяемся с «Сегодня n/норма» на экране)
+    const today = (await page.getByTestId('today').locator('b').textContent())!.match(/(\d+)\/(\d+)/);
+    if (today && Number(today[1]) < Number(today[2])) await expect(page.getByText('по плану', { exact: true })).toHaveCount(0);
+    else await expect(page.getByText(/по плану|последний день|срок прошёл|Готово/).first()).toBeVisible();
     await expect(page.getByText(/До урока:/)).toBeVisible();
     await expectNoHScroll(page);
     // Нажатие на карточку переключает часть

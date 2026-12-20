@@ -100,3 +100,69 @@ export async function showCurrentPart(page: Page, backend: Backend, role: Role, 
   if ((r.data as { focus: string }).focus === 'lesson') await page.getByTestId('part-next').click();
   await expect(page.getByTestId('lesson-chip')).toBeDisabled();
 }
+
+// ---------- Этап 1b: «Прогресс группы» по неделям и статусы частей ----------
+export const DAYS_RU = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+export const dowOf = (key: string) => new Date(`${key}T00:00:00Z`).getUTCDay();
+/** «Неделя 06.12 – 13.12»: воскресенье начала → воскресенье следующего урока (AC-46). */
+export const weekTitle = (week: string) => `Неделя ${ddmm(week)} – ${ddmm(addDays(week, 7))}`;
+
+export type WeekCell = { n: number; status: 'on_time' | 'late' | 'missed' | 'running'; reached_on: string | null };
+export type WeekResp = {
+  week_start: string; week_end: string; today: string; prev: string | null; next: string | null; group_assigned: boolean; staff: boolean;
+  parts: Record<'A' | 'B', { from: number; to: number; done: boolean }>;
+  students: { user_id: string; name: string; me: boolean; reps: number; parts: Record<'A' | 'B', WeekCell> }[];
+};
+
+/** Ответ group_progress_week от имени роли (ожидаем успех). */
+export async function weekOf(backend: Backend, role: Role, gym: string, week: string | null = null) {
+  const r = await rpc(backend, role, 'group_progress_week', { p_gym: gym, p_week: week });
+  expect(r.error, 'group_progress_week').toBeNull();
+  return r.data as WeekResp;
+}
+
+/**
+ * Неделя две недели назад (обе части давно сданы при любом дне и времени запуска): страница группы 60/61.
+ * Бакыт: A — 30 до урока (✓ Вовремя); B — 22 до урока и 8 на следующий день после урока в 10:00 (⏱ Позже · <день>).
+ * Нурлан: A — 5, B — 0 (✗ Не дошёл в обеих). Итог недели: «Вовремя: 1 · Позже: 1 · Не дошли: 2».
+ */
+export async function seedStatusWeek(backend: Backend, gym: string) {
+  const [w] = await backend.sql<{ week: string; late: string }>(
+    `select to_char(hifz_week_at($1, now()) - 14, 'YYYY-MM-DD') week,
+            to_char(bishkek_date(hifz_part_end($1, hifz_week_at($1, now()) - 14, 'B') + interval '16 hours'), 'YYYY-MM-DD') late`,
+    [gym],
+  );
+  await backend.sql(`insert into group_week_pages (gym_id, week_start, page_a, page_b, auto) values ($1, $2, 60, 61, false) on conflict do nothing`, [gym, w.week]);
+  for (const r of ['student', 'nopage'] as const) await backend.sql(`select ensure_week($1, $2, $3)`, [gym, PEOPLE[r].id, w.week]);
+  const add = (r: Role, part: 'A' | 'B', n: number, atSql: string) =>
+    backend.sql(
+      `insert into readings (user_id, id, gym_id, kind, week_start, part, read_at, created_at, on_time)
+       select $1, gen_random_uuid(), $2, 'page', $3::date, $4, t, t, t <= hifz_part_end($2, $3::date, $4) from generate_series(1, $5) i,
+         lateral (select ${atSql} + i * interval '1 second' t) x`,
+      [PEOPLE[r].id, gym, w.week, part, n],
+    );
+  const start = (p: 'A' | 'B') => `hifz_part_start($2, $3::date, '${p}') + interval '2 hours'`;
+  await add('student', 'A', 30, start('A'));
+  await add('student', 'B', 22, start('B'));
+  await add('student', 'B', 8, `hifz_part_end($2, $3::date, 'B') + interval '16 hours'`);
+  await add('nopage', 'A', 5, start('A'));
+  return w;
+}
+
+/** В виде «Недели» листать «‹» до нужной недели (не больше 9 шагов). */
+export async function goToWeek(page: Page, week: string) {
+  const label = page.getByTestId('week-label');
+  await expect(label).toHaveText(/^Неделя /);
+  for (let i = 0; i < 10 && (await label.textContent()) !== weekTitle(week); i++) {
+    const before = await label.textContent();
+    await page.getByTestId('week-prev').click();
+    await expect(label).not.toHaveText(before!);
+  }
+  await expect(label).toHaveText(weekTitle(week));
+}
+
+/** Открыть вид «Недели» переключателем «Части / Недели». */
+export async function openWeeks(page: Page) {
+  await page.getByTestId('progress-view').getByRole('button', { name: 'Недели' }).click();
+  await expect(page.getByTestId('week-label')).toBeVisible();
+}

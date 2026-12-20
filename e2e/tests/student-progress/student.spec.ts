@@ -2,7 +2,7 @@
 // всех», план группы (смотрит, не правит), переключатель «План группы» в «Ещё». Спека specs/student-progress.md.
 // Числа сверяются с ответом настоящих RPC (student_progress, group_plan) на базе стенда.
 import { test, expect, loginAs, rpc, expectRpcError, expectNoHScroll, PEOPLE } from '../../fixtures/app';
-import { MONTHS, NP, ST, addDays, clock, createPlan, ddmm, planOf, rowOf, seedLastWeek, showCurrentPart, sprogOf } from './data';
+import { DAYS_RU, MONTHS, NP, ST, addDays, clock, createPlan, ddmm, dowOf, goToWeek, openWeeks, planOf, rowOf, seedLastWeek, seedStatusWeek, showCurrentPart, sprogOf, weekOf, weekTitle } from './data';
 
 const ROLE = 'student' as const;
 const ME = PEOPLE.student.id;
@@ -598,6 +598,249 @@ test.describe(`student-progress · ${ROLE} · Бумага`, () => {
     await expectNoHScroll(page);
     await page.goto('/plan');
     await expect(page.getByTestId('plan-weeks')).toBeVisible();
+    await expectNoHScroll(page);
+  });
+});
+
+// ---------- Этап 1b: «Прогресс группы» по неделям и статусы частей (AC-45…AC-54) ----------
+test.describe(`student-progress · ${ROLE} · недели`, () => {
+  test('AC-45: переключатель «Части / Недели» под заголовком (≥ 44px), по умолчанию «Части»; выбор хранится в kz.prefs', async ({ page }) => {
+    await loginAs(page, ROLE, '/progress');
+    const sw = page.getByTestId('progress-view');
+    await expect(page.getByRole('group', { name: 'Вид списка' })).toBeVisible();
+    const parts = sw.getByRole('button', { name: 'Части' });
+    const weeks = sw.getByRole('button', { name: 'Недели' });
+    await expect(parts).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('part-label')).toBeVisible();
+    for (const b of [parts, weeks]) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // Под заголовком, на всю ширину
+    const h = (await page.getByRole('heading', { name: 'Прогресс группы' }).boundingBox())!;
+    const box = (await sw.boundingBox())!;
+    expect(box.y).toBeGreaterThan(h.y);
+    expect(box.width).toBeGreaterThanOrEqual(340);
+    await expectNoHScroll(page);
+    await weeks.click();
+    await expect(weeks).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('week-label')).toBeVisible();
+    await expect(page.getByTestId('part-label')).toHaveCount(0);
+    expect(JSON.parse((await page.evaluate(() => localStorage.getItem('kz.prefs')))!).progressView).toBe('weeks');
+    await page.reload();
+    await expect(sw.getByRole('button', { name: 'Недели' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('week-list')).toBeVisible();
+    await expectNoHScroll(page);
+    // Неизвестное значение → «Части»
+    await page.evaluate(() => localStorage.setItem('kz.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('kz.prefs')!), progressView: 'zzz' })));
+    await page.reload();
+    await expect(sw.getByRole('button', { name: 'Части' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('AC-46, AC-49, AC-50: прошлая неделя — «‹ Неделя dd.mm – dd.mm ›», итог статусов, порядок, строки ≥ 64px с ячейками A и B', async ({ page, backend, seed }) => {
+    const w = await seedStatusWeek(backend, seed.g1);
+    const r = await weekOf(backend, ROLE, seed.g1, w.week);
+    expect(r.students.map((s) => [s.name, s.parts.A.status, s.parts.B.status])).toEqual([[ST, 'on_time', 'late'], [NP, 'missed', 'missed']]);
+    expect(r.students[0].parts.B.reached_on).toBe(w.late);
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    await goToWeek(page, w.week);
+    await expect(page.getByTestId('week-label')).toHaveText(weekTitle(w.week));
+    // Сверху вниз: строка недели, итог, порядок, список
+    const y = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
+    const order = [await y('week-switch'), await y('week-summary'), await y('progress-order'), await y('week-list')];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    for (const id of ['week-prev', 'week-next']) {
+      const b = (await page.getByTestId(id).boundingBox())!;
+      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 1 · Позже: 1 · Не дошли: 2');
+    // «Меньше всех» по умолчанию: Нурлан (0 дошедших частей) выше Бакыта (2); «Больше всех» — наоборот
+    const rows = page.getByTestId('week-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText(NP);
+    await expect(rows.nth(1)).toContainText(ST);
+    const me = page.getByTestId('week-row').filter({ hasText: ST });
+    await expect(me.getByTestId('me-badge')).toHaveText('Вы');
+    expect((await me.boundingBox())!.height).toBeGreaterThanOrEqual(64);
+    await expect(me.getByTestId('week-cell-A')).toHaveAttribute('data-status', 'on_time');
+    await expect(me.getByTestId('week-cell-A')).toContainText('A 30/30');
+    await expect(me.getByTestId('week-cell-A').getByTestId('week-status')).toHaveText('✓ Вовремя');
+    await expect(me.getByTestId('week-cell-B')).toHaveAttribute('data-status', 'late');
+    await expect(me.getByTestId('week-cell-B')).toContainText('B 30/30');
+    await expect(me.getByTestId('week-cell-B').getByTestId('week-status')).toHaveText(new RegExp(`^⏱ Позже · ${DAYS_RU[dowOf(w.late)]}\\s${ddmm(w.late).replace('.', '\\.')}$`));
+    const np = page.getByTestId('week-row').filter({ hasText: NP });
+    await expect(np.getByTestId('week-cell-A')).toContainText('A 5/30');
+    await expect(np.getByTestId('week-cell-A').getByTestId('week-status')).toHaveText('✗ Не дошёл');
+    await expect(np.getByTestId('week-cell-B')).toHaveAttribute('data-status', 'missed');
+    await expect(np.getByTestId('week-cell-B')).toContainText('B 0/30');
+    // Ячейки в одну линию под именем, статус не обрезан (переносится)
+    const [a, b] = [(await me.getByTestId('week-cell-A').boundingBox())!, (await me.getByTestId('week-cell-B').boundingBox())!];
+    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+    for (const st of await page.getByTestId('week-status').all()) {
+      expect(await st.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    }
+    await page.getByTestId('progress-order').getByRole('button', { name: '↓ Больше всех' }).click();
+    await expect(rows.nth(0)).toContainText(ST);
+    await expectNoHScroll(page);
+    // Строка открывает прогресс ученика (AC-53, AC-2)
+    await np.getByRole('button').click();
+    await expect(page).toHaveURL(new RegExp(`/progress/${PEER}$`));
+  });
+
+  test('AC-46, AC-49: текущая неделя — часть, урок которой не начался, — «Идёт · n/цель» без статуса; итог считает только начавшиеся части', async ({ page, backend, seed }) => {
+    const c = await clock(backend, seed.g1);
+    const r = await weekOf(backend, ROLE, seed.g1, c.week);
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    // По умолчанию может открыться только что сданная неделя (AC-52) — тогда «›» к текущей
+    if ((await page.getByTestId('week-label').textContent()) !== weekTitle(c.week)) await page.getByTestId('week-next').click();
+    await expect(page.getByTestId('week-label')).toHaveText(weekTitle(c.week));
+    await expect(page.getByTestId('week-next')).toBeDisabled();
+    for (const s of r.students) {
+      const row = page.getByTestId('week-row').filter({ hasText: s.name });
+      for (const pt of ['A', 'B'] as const) {
+        const cell = s.parts[pt];
+        await expect(row.getByTestId(`week-cell-${pt}`)).toHaveAttribute('data-status', cell.status);
+        if (cell.status === 'running') await expect(row.getByTestId(`week-cell-${pt}`).getByTestId('week-status')).toHaveText(`Идёт · ${cell.n}/${s.reps}`);
+      }
+    }
+    // Урок B текущей недели — в будущем всегда
+    expect(r.parts.B.done).toBe(false);
+    expect(r.students.every((s) => s.parts.B.status === 'running')).toBe(true);
+    const started = (['A', 'B'] as const).filter((pt) => r.parts[pt].done).length;
+    if (started === 0) await expect(page.getByTestId('week-summary')).toHaveText('Неделя идёт: итоги после урока');
+    else {
+      const all = r.students.flatMap((s) => (['A', 'B'] as const).filter((pt) => r.parts[pt].done).map((pt) => s.parts[pt].status));
+      const k = all.filter((x) => x === 'on_time').length, m = all.filter((x) => x === 'late').length, x = all.filter((v) => v === 'missed').length;
+      expect(k + m + x).toBe(r.students.length * started);
+      await expect(page.getByTestId('week-summary')).toHaveText(`Вовремя: ${k} · Позже: ${m} · Не дошли: ${x}`);
+    }
+    await expectNoHScroll(page);
+  });
+
+  test('AC-47, AC-52: «Недели» → «Части» — часть B этой недели с «Итогом части» и статусами; «Части» → «Недели» — неделя выбранной части', async ({ page, backend, seed }) => {
+    const w = await seedStatusWeek(backend, seed.g1);
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    await goToWeek(page, w.week);
+    await page.getByTestId('progress-view').getByRole('button', { name: 'Части' }).click();
+    await expect(page.getByTestId('part-label')).toHaveText(new RegExp(`^Часть B · `));
+    await expect(page.getByTestId('lesson-chip')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 0 · Позже: 1 · Не дошли: 1');
+    await expect(rowOf(page, ST).getByTestId('lesson-mark')).toHaveAttribute('data-status', 'late');
+    await expect(rowOf(page, ST).getByTestId('lesson-mark')).toHaveText(new RegExp(`^⏱ Позже · ${DAYS_RU[dowOf(w.late)]}\\s${ddmm(w.late).replace('.', '\\.')}$`));
+    await expect(rowOf(page, ST).getByTestId('part-count')).toHaveText(/^30\/30/);
+    await expect(rowOf(page, NP).getByTestId('lesson-mark')).toHaveText('✗ Не дошёл');
+    await expect(rowOf(page, NP).getByTestId('lesson-mark')).toHaveAttribute('data-status', 'missed');
+    await expectNoHScroll(page);
+    // Часть A той же недели — «✓ Вовремя»
+    await page.getByTestId('part-prev').click();
+    await expect(page.getByTestId('part-label')).toHaveText(/^Часть A · /);
+    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 1 · Позже: 0 · Не дошли: 1');
+    await expect(rowOf(page, ST).getByTestId('lesson-mark')).toHaveText('✓ Вовремя');
+    // «Части» → «Недели»: та же неделя
+    await page.getByTestId('progress-view').getByRole('button', { name: 'Недели' }).click();
+    await expect(page.getByTestId('week-label')).toHaveText(weekTitle(w.week));
+  });
+
+  test('AC-48: отменил прочтение после урока — снова «✗ Не дошёл» и n − 1', async ({ page, backend, seed }) => {
+    const w = await seedStatusWeek(backend, seed.g1);
+    await backend.sql(
+      `update readings set undone_at = now() where id = (select id from readings where user_id = $1 and week_start = $2 and part = 'A' order by read_at desc limit 1)`,
+      [ME, w.week],
+    );
+    const r = await weekOf(backend, ROLE, seed.g1, w.week);
+    expect(r.students.find((s) => s.me)!.parts.A).toEqual({ n: 29, status: 'missed', reached_on: null });
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    await goToWeek(page, w.week);
+    const me = page.getByTestId('week-row').filter({ hasText: ST });
+    await expect(me.getByTestId('week-cell-A')).toHaveAttribute('data-status', 'missed');
+    await expect(me.getByTestId('week-cell-A')).toContainText('A 29/30');
+    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 0 · Позже: 1 · Не дошли: 3');
+  });
+
+  test('AC-51: недели листаются до 8 назад, на самой ранней «‹» неактивна, на текущей — «›»; RPC — out_of_range', async ({ page, backend, seed }) => {
+    const c = await clock(backend, seed.g1);
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    if ((await page.getByTestId('week-label').textContent()) !== weekTitle(c.week)) await page.getByTestId('week-next').click();
+    await expect(page.getByTestId('week-next')).toBeDisabled();
+    await goToWeek(page, addDays(c.week, -56));
+    await expect(page.getByTestId('week-prev')).toBeDisabled();
+    await expect(page.getByTestId('week-next')).toBeEnabled();
+    // Самая ранняя неделя: ни страницы группы, ни учеников со страницей — «Устаз не назначал страницу на эту неделю»
+    await expect(page.getByTestId('week-nopage')).toHaveText('Устаз не назначал страницу на эту неделю');
+    await expect(page.getByTestId('week-list')).toHaveCount(0);
+    for (const week of [addDays(c.week, -63), addDays(c.week, 7), '2020-01-05']) {
+      const r = await rpc(backend, ROLE, 'group_progress_week', { p_gym: seed.g1, p_week: week });
+      expect(r.error, week).toBe('out_of_range');
+    }
+    expect((await rpc(backend, ROLE, 'group_progress_week', { p_gym: seed.g1, p_week: addDays(c.week, -56) })).error).toBeNull();
+    // Вид «Части» — тоже 16 частей: самая ранняя часть 8 недель назад доступна, раньше — out_of_range
+    expect((await rpc(backend, ROLE, 'group_progress', { p_gym: seed.g1, p_week: addDays(c.week, -63), p_part: 'B' })).error).toBe('out_of_range');
+  });
+
+  test('AC-52: при открытии «Недели» — текущая неделя, в воскресенье после начала урока — только что сданная', async ({ page, backend, seed }) => {
+    const c = await clock(backend, seed.g1);
+    const [{ justDone }] = await backend.sql<{ justDone: boolean }>(
+      `select now() >= hifz_part_end($1, $2::date - 7, 'B') and bishkek_date(hifz_part_end($1, $2::date - 7, 'B')) = bishkek_today() "justDone"`,
+      [seed.g1, c.week],
+    );
+    const expected = justDone ? addDays(c.week, -7) : c.week;
+    expect((await weekOf(backend, ROLE, seed.g1)).week_start).toBe(expected);
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    await expect(page.getByTestId('week-label')).toHaveText(weekTitle(expected));
+  });
+
+  test('AC-53: ученику в ответе — только n, цель, статус, дата и user_id; чужая группа — forbidden', async ({ backend, seed }) => {
+    const w = await seedStatusWeek(backend, seed.g1);
+    const r = await weekOf(backend, ROLE, seed.g1, w.week);
+    expect(r.staff).toBe(false);
+    for (const s of r.students) {
+      expect(Object.keys(s).sort()).toEqual(['me', 'name', 'parts', 'reps', 'user_id']);
+      for (const pt of ['A', 'B'] as const) expect(Object.keys(s.parts[pt]).sort()).toEqual(['n', 'reached_on', 'status']);
+    }
+    const js = JSON.stringify(r.students);
+    for (const k of ['page', 'tg_id', 'personal', 'passed', 'comment', 'read_at', 'reached_at']) expect(js).not.toContain(k);
+    // Дата без времени
+    expect(r.students.find((s) => s.me)!.parts.B.reached_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // «Итог части» по частям: lesson ученика — read, reached, status, reached_on
+    const gp = (await rpc(backend, ROLE, 'group_progress', { p_gym: seed.g1, p_week: w.week, p_part: 'B' })).data as { students: { lesson: Record<string, unknown> }[] };
+    for (const s of gp.students) expect(Object.keys(s.lesson).sort()).toEqual(['reached', 'reached_on', 'read', 'status']);
+    await expectRpcError(backend, ROLE, 'group_progress_week', { p_gym: seed.g2 }, 'forbidden');
+  });
+
+  test('AC-46: ученик со своей страницей виден в «Неделях» и без страницы группы', async ({ page, backend, seed }) => {
+    expect((await rpc(backend, 'owner2', 'assign_page', { p_gym: seed.g2, p_user: PEOPLE.student2.id, p_page: 10 })).error).toBeNull();
+    const r = await weekOf(backend, 'student2', seed.g2);
+    expect(r.group_assigned).toBe(false);
+    await loginAs(page, 'student2', '/progress');
+    await openWeeks(page);
+    await expect(page.getByTestId('week-row')).toHaveCount(r.students.length);
+    await expect(page.getByTestId('week-row').first()).toContainText(PEOPLE.student2.name);
+    await expect(page.getByTestId('week-nopage')).toHaveCount(0);
+  });
+});
+
+test.describe(`student-progress · ${ROLE} · недели · Ночь, ky`, () => {
+  test.use({ theme: 'night' });
+  test('AC-45, AC-46: «Апталар» на кыргызском в теме «Ночь» — статусы не обрезаны, без горизонтального скролла', async ({ page, backend, seed }) => {
+    const w = await seedStatusWeek(backend, seed.g1);
+    await backend.sql(`update profiles set lang = 'ky' where id = $1`, [ME]);
+    await loginAs(page, ROLE, '/progress');
+    await page.getByTestId('progress-view').getByRole('button', { name: 'Апталар' }).click();
+    const label = page.getByTestId('week-label');
+    await expect(label).toHaveText(/^Апта /);
+    const title = `Апта ${ddmm(w.week)} – ${ddmm(addDays(w.week, 7))}`;
+    for (let i = 0; i < 4 && (await label.textContent()) !== title; i++) {
+      const before = await label.textContent();
+      await page.getByTestId('week-prev').click();
+      await expect(label).not.toHaveText(before!);
+    }
+    await expect(label).toHaveText(title);
+    await expect(page.getByTestId('week-summary')).toHaveText('Убагында: 1 · Кечигип: 1 · Жеткен жок: 2');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
+    for (const st of await page.getByTestId('week-status').all()) expect(await st.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     await expectNoHScroll(page);
   });
 });

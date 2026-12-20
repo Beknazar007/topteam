@@ -32,20 +32,22 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(page).toHaveURL(/\/progress$/);
   });
 
-  test('GP-9, GP-12: итог части — «✓ Дошёл» / «Не дошёл», без колонки дня; «Дошли до цели: 1 из 2»', async ({ page, backend, seed }) => {
+  test('GP-9, GP-12 (изменены student-progress AC-47, AC-49): итог части — статусы «✓ Вовремя» / «✗ Не дошёл», без колонки дня; строка статусов', async ({ page, backend, seed }) => {
     await seedPrevPart(backend, seed.g1);
     await loginAs(page, ROLE, '/progress');
     const prev = await openPrev(page, backend, ROLE, seed.g1);
     expect(prev.lesson_done).toBe(true);
     await expect(page.getByTestId('lesson-chip')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('progress-summary')).toHaveText('Дошли до цели: 1 из 2');
+    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 1 · Позже: 0 · Не дошли: 1');
     // По умолчанию «↑ Меньше всех» (student-progress AC-2a): Нурлан (5) выше Бакыта (30)
     const rows = page.getByTestId('progress-row');
     await expect(rows.nth(0)).toContainText(NP);
-    await expect(rows.nth(0).getByTestId('lesson-mark')).toHaveText('Не дошёл');
+    await expect(rows.nth(0).getByTestId('lesson-mark')).toHaveText('✗ Не дошёл');
+    await expect(rows.nth(0).getByTestId('lesson-mark')).toHaveAttribute('data-status', 'missed');
     await expect(rows.nth(0).getByTestId('part-count')).toHaveText('5/30');
     await expect(rows.nth(1)).toContainText(ST);
-    await expect(rows.nth(1).getByTestId('lesson-mark')).toHaveText('✓ Дошёл');
+    await expect(rows.nth(1).getByTestId('lesson-mark')).toHaveText('✓ Вовремя');
+    await expect(rows.nth(1).getByTestId('lesson-mark')).toHaveAttribute('data-status', 'on_time');
     await expect(rows.nth(1).getByTestId('part-count')).toHaveText('30/30');
     await expect(page.getByTestId('day-count')).toHaveCount(0);
     // Итог = снимок на начало урока, как в сообщении бота (hifz_chat_roster на том же t_cut)

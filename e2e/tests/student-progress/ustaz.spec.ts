@@ -3,7 +3,7 @@
 // и недельный отчёт в Telegram-группу (на базе стенда; Telegram не открывается). Спека specs/student-progress.md.
 import type { Page } from '@playwright/test';
 import { test, expect, loginAs, rpc, expectRpcError, expectNoHScroll, PEOPLE } from '../../fixtures/app';
-import { NP, ST, addDays, clock, createPlan, ddmm, planOf, rowOf, seedLastWeek, showCurrentPart, sprogOf } from './data';
+import { NP, ST, addDays, clock, createPlan, ddmm, goToWeek, openWeeks, planOf, rowOf, seedLastWeek, seedStatusWeek, showCurrentPart, sprogOf, weekOf } from './data';
 
 const ROLE = 'ustaz' as const;
 const STU = PEOPLE.student.id;
@@ -443,5 +443,33 @@ test.describe(`student-progress · ${ROLE} · Ночь`, () => {
     await expect(page.getByTestId('sprog-tasks')).toBeVisible();
     await expectNoHScroll(page);
     expect((await planOf(backend, ROLE, seed.g1)).plan).not.toBeNull();
+  });
+});
+
+test.describe(`student-progress · ${ROLE} · недели`, () => {
+  test('AC-45, AC-46, AC-53: устаз видит «Недели» с теми же статусами; строка → /progress/<id> → «Карточка ученика»', async ({ page, backend, seed }) => {
+    const w = await seedStatusWeek(backend, seed.g1);
+    const r = await weekOf(backend, ROLE, seed.g1, w.week);
+    expect(r.staff).toBe(true);
+    const st = await weekOf(backend, 'student', seed.g1, w.week);
+    // Статусы и числа у устаза и ученика совпадают
+    const strip = (x: typeof r) => x.students.map((s) => ({ name: s.name, parts: s.parts }));
+    expect(strip(r)).toEqual(strip(st));
+    await loginAs(page, ROLE, '/progress');
+    await expect(page.getByTestId('progress-view').getByRole('button', { name: 'Части' })).toHaveAttribute('aria-pressed', 'true');
+    await openWeeks(page);
+    await goToWeek(page, w.week);
+    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 1 · Позже: 1 · Не дошли: 2');
+    await expect(page.getByTestId('me-badge')).toHaveCount(0);
+    await expectNoHScroll(page);
+    await page.getByTestId('week-row').filter({ hasText: ST }).getByRole('button').click();
+    await expect(page).toHaveURL(new RegExp(`/progress/${STU}$`));
+    await page.getByTestId('sprog-card').click();
+    await expect(page).toHaveURL(new RegExp(`/students/${STU}$`));
+  });
+
+  test('AC-53: group_progress_week чужой группы — forbidden и устазу', async ({ backend, seed }) => {
+    await expectRpcError(backend, ROLE, 'group_progress_week', { p_gym: seed.g2 }, 'forbidden');
+    await expectRpcError(backend, 'owner2', 'group_progress_week', { p_gym: seed.g1 }, 'forbidden');
   });
 });
