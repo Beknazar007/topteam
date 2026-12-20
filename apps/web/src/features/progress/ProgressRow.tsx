@@ -1,10 +1,12 @@
-import { barPct, dayOf, type ProgressStudent, type ProgressView } from '../../lib/group-progress';
+import { barPct, dayOf, lessonStatus, statusLabel, statusTone, type ProgressStudent, type ProgressView } from '../../lib/group-progress';
 import { useT } from '../../lib/i18n';
 
 /**
  * Строка ученика (GP-4, GP-5, GP-12): имя, «за часть» n/цель с полосой и справа «за день» x/норма — обе цифры сразу.
- * В режиме «Итог части» — итог/цель и «✓ Дошёл» / «Не дошёл», без колонки дня.
- * У ученика строка — не ссылка и не кнопка (GP-18): открыть чужую карточку он не может. У устаза — кнопка в карточку.
+ * В режиме «Итог части» — итог/цель и статус «✓ Вовремя» / «⏱ Позже · Пт 18.12» / «✗ Не дошёл» (student-progress AC-47),
+ * без колонки дня; колонка шире, статус переносится на вторую строку, а не обрезается.
+ * Строка — кнопка у всех ролей: открывает прогресс ученика за период (student-progress AC-2). Карточку ученика
+ * /students/:id устаз открывает уже оттуда; ученику она по-прежнему недоступна.
  */
 export function ProgressRow({ s, view, dayText, onOpen }: { s: ProgressStudent; view: ProgressView; dayText: string; onOpen?: () => void }) {
   const t = useT();
@@ -34,11 +36,21 @@ export function ProgressRow({ s, view, dayText, onOpen }: { s: ProgressStudent; 
           </span>
         </div>
       </div>
-      <div className="flex w-[92px] flex-none flex-col items-end text-right" data-testid="day-cell">
+      <div className={`flex ${lesson ? 'w-[112px]' : 'w-[92px]'} flex-none flex-col items-end text-right`} data-testid="day-cell">
         {lesson ? (
-          <span className={`text-[14px] font-extrabold ${s.lesson?.reached ? 'text-ok' : 'text-muted'}`} data-testid="lesson-mark">
-            {s.lesson?.reached ? `✓ ${t.progress.reached}` : t.progress.notReached}
-          </span>
+          s.lesson && (
+            <span
+              className={`break-words text-[14px] font-extrabold leading-tight ${statusTone(lessonStatus(s.lesson))}`}
+              data-testid="lesson-mark"
+              data-status={lessonStatus(s.lesson)}
+            >
+              {statusLabel(
+                { status: lessonStatus(s.lesson), reached_on: s.lesson.reached_on ?? null, n: s.lesson.read },
+                s.reps,
+                { onTime: t.progress.stOnTime, late: t.progress.stLate, missed: t.progress.stMissed, running: t.progress.stRunning, days: t.time.days },
+              )}
+            </span>
+          )
         ) : d ? (
           <>
             <span className="max-w-full truncate text-[12px] text-muted">{dayText}</span>

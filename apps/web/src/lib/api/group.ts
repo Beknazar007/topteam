@@ -88,7 +88,8 @@ function useInvalidateStudent() {
   const qc = useQueryClient();
   return () =>
     Promise.all(
-      [STUDENTS_KEY, GROUP_PAGE_KEY, WEEKS_KEY, 'student_week', 'student_stats'].map((k) => qc.invalidateQueries({ queryKey: [k] })),
+      // group_plan: «Изменить для всех» сдвигает страницы будущих недель плана (student-progress AC-23)
+      [STUDENTS_KEY, GROUP_PAGE_KEY, WEEKS_KEY, 'student_week', 'student_stats', 'group_plan'].map((k) => qc.invalidateQueries({ queryKey: [k] })),
     );
 }
 

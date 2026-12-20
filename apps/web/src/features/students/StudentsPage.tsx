@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar } from '../../components/ui/Avatar';
 import { Chip } from '../../components/ui/Chip';
@@ -12,12 +12,15 @@ import { savePrefs, usePrefs } from '../../lib/prefs';
 import { rowChip, sortStudents, studentView, type StudentsSort, type StudentView } from '../../lib/students-sort';
 import { useNow } from '../../lib/use-now';
 import { AssignSheet } from './AssignSheet';
+import { PlanSheet } from '../plan/PlanSheet';
+import { useGroupPlan } from '../../lib/api/plan';
+import type { GroupPlan } from '../../lib/plan';
 
 /**
  * Страница группы на эту неделю (AC-11, group-page): «A — a · B — b» и «Изменить для всех»; у группы ещё нет
  * страницы — большой призыв «Назначить страницу для группы». Ставится один раз на всех, дальше +2 каждую неделю.
  */
-function GroupPageBlock({ gp, onChange }: { gp: GroupPage; onChange: () => void }) {
+function GroupPageBlock({ gp, onChange, plan }: { gp: GroupPage; onChange: () => void; plan: ReactNode }) {
   const t = useT();
   if (!gp.assigned || gp.page_a === null || gp.page_b === null) {
     return (
@@ -26,6 +29,7 @@ function GroupPageBlock({ gp, onChange }: { gp: GroupPage; onChange: () => void 
         <button type="button" onClick={onChange} className="min-h-[56px] rounded-2xl bg-accent px-4 text-[17px] font-extrabold text-onaccent" data-testid="assign-group">
           {t.students.assignGroup}
         </button>
+        {plan}
       </div>
     );
   }
@@ -37,7 +41,36 @@ function GroupPageBlock({ gp, onChange }: { gp: GroupPage; onChange: () => void 
       <button type="button" onClick={onChange} className="mt-1 min-h-12 rounded-2xl border border-line bg-surface2 px-4 font-extrabold text-gold" data-testid="change-for-all">
         {t.students.changeForAll}
       </button>
+      {plan}
     </div>
+  );
+}
+
+/**
+ * Кнопка «План» в блоке страницы группы (student-progress AC-18): есть действующий план — открыть /plan, нет — шторка
+ * создания. Под ней — строка о завершённом плане (AC-28).
+ */
+function PlanButton({ data, onCreate }: { data: GroupPlan | undefined; onCreate: () => void }) {
+  const t = useT();
+  const nav = useNavigate();
+  const active = data?.plan?.status === 'active';
+  return (
+    <>
+      <button
+        type="button"
+        disabled={!data}
+        onClick={() => (active ? nav('/plan') : onCreate())}
+        className="min-h-12 rounded-2xl border border-line bg-surface2 px-4 font-extrabold disabled:opacity-50"
+        data-testid="plan-button"
+      >
+        {active ? `${t.plan.button} · ${data!.plan!.title}` : t.plan.button}
+      </button>
+      {data?.plan?.status === 'done' && data.state && (
+        <button type="button" onClick={() => nav('/plan')} className="text-left text-[13px] text-muted underline" data-testid="plan-done">
+          {fmt(t.plan.doneLine, { title: data.plan.title, p: data.state.p })}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -106,6 +139,8 @@ export function StudentsPage() {
   const gp = useGroupPage(gid);
   const now = useNow();
   const [sheet, setSheet] = useState(false);
+  const plan = useGroupPlan(gid);
+  const [planSheet, setPlanSheet] = useState(false);
   const sort: StudentsSort = prefs.studentsSort;
   const list = useMemo(() => sortStudents((q.data ?? []).map((r) => studentView(r, now)), sort), [q.data, now, sort]);
 
@@ -115,7 +150,9 @@ export function StudentsPage() {
         {t.students.title}
         {q.data ? <span className="num ml-2 text-lg font-bold text-muted">{q.data.length}</span> : null}
       </h1>
-      {gp.data && <GroupPageBlock gp={gp.data} onChange={() => setSheet(true)} />}
+      {gp.data && (
+        <GroupPageBlock gp={gp.data} onChange={() => setSheet(true)} plan={<PlanButton data={plan.data} onCreate={() => setPlanSheet(true)} />} />
+      )}
       <button
         type="button"
         onClick={() => nav('/progress')}
@@ -163,6 +200,7 @@ export function StudentsPage() {
         </ul>
       )}
       {sheet && gid && <AssignSheet open onClose={() => setSheet(false)} gymId={gid} current={gp.data?.page_a ?? null} />}
+      {planSheet && gid && plan.data && <PlanSheet gid={gid} data={plan.data} edit={false} onClose={() => setPlanSheet(false)} />}
     </>
   );
 }

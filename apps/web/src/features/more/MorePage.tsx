@@ -15,6 +15,7 @@ import { ImportButton } from './ImportButton';
 import { LanguagePicker } from './LanguagePicker';
 import { NameEditor } from './NameEditor';
 import { RemindersSwitch } from './RemindersSwitch';
+import { PlanRemindersSwitch } from './PlanRemindersSwitch';
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex min-h-[60px] items-center gap-3 border-b border-line px-4 py-2 last:border-0">
@@ -77,6 +78,7 @@ export function MorePage() {
           <h2 className="h-section">{t.more.secNotify}</h2>
           <div className="overflow-hidden rounded-card border border-line bg-surface">
             <RemindersSwitch profile={profile} />
+            <PlanRemindersSwitch profile={profile} />
           </div>
         </>
       )}

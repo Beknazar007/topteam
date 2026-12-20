@@ -99,9 +99,12 @@ test.describe(`hifz · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/students');
     const r = row(page, ST.name);
     await expect(r).toContainText(`Стр. ${PAGE_A} · ${PAGE_A + 1}`);
-    await expect(r).toContainText(seed.part === 'A' ? `A ${READS_SEEDED}/30` : 'B 0/30');
+    await expect(r).toContainText(`${seed.part} ${READS_SEEDED}/30`);
     await expect(r).toContainText(/Сегодня \d+\/\d+|✓ Готово|Готово/);
-    await expect(r).toContainText(/по плану|последний день|срок прошёл|Готово/);
+    // Чип темпа зависит от дня части: «по плану» — только если норма на сегодня набрана (Сегодня n/норма)
+    const m = (await r.textContent())!.match(/Сегодня (\d+)\/(\d+)/);
+    if (m && Number(m[1]) < Number(m[2])) await expect(r).not.toContainText('по плану');
+    else await expect(r).toContainText(/по плану|последний день|срок прошёл|Готово/);
     await expect(r).toContainText('Ошибки: 2');
     await expect(r).toContainText('К сдаче: 1');
     const box = await r.boundingBox();
@@ -136,7 +139,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     expect(await studentReads(backend)).toBe(READS_SEEDED);
     // Ученик сразу видит новую страницу, следующая неделя — +2 от группы
     await switchUser(page, 'nopage', '/');
-    await expect(page.getByText('Стр. 10').first()).toBeVisible();
+    await expect(page.getByText(`Стр. ${seed.part === 'A' ? 10 : 11}`).first()).toBeVisible(); // текущая часть зависит от дня
     expect(await nextWeek(backend, seed.g1, seed.week)).toEqual({ page_a: 12, page_b: 13 });
     // Страница группы — только устазу и владельцу этой группы
     await expectRpcError(backend, ROLE, 'set_group_page', { p_gym: seed.g2, p_page: 5 }, 'forbidden');

@@ -1,4 +1,4 @@
-// Kazyk · Хифз — ученик (Бакыт Окуучуев: страница 64/65, 3 прочтения в текущей части, 2 ошибки, 2 фрагмента).
+// Kazyk · Хифз — ученик (Бакыт Окуучуев: страница 64/65, 3 прочтения в текущей части сида (до урока в Чт — A, после — B), 2 ошибки, 2 фрагмента).
 // Спека specs/hifz.md. Данные стенда — e2e/stand/seed.ts.
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
@@ -67,7 +67,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     expect(Math.min(p!.width, p!.height)).toBeGreaterThanOrEqual(96);
     const u = await undo(page).boundingBox();
     expect(Math.min(u!.width, u!.height)).toBeGreaterThanOrEqual(48);
-    await expect(plus(page)).toHaveAccessibleName(new RegExp(`${seed.part === 'A' ? READS_SEEDED : 0} / 30$`));
+    await expect(plus(page)).toHaveAccessibleName(new RegExp(`${READS_SEEDED} / 30$`));
     await expect(page.getByText('Сегодня', { exact: true })).toBeVisible();
     await expect(page.getByText(/Осталось \d+|✓ Готово/)).toBeVisible();
     await expectNoHScroll(page);
@@ -77,7 +77,11 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(cardA).toContainText('/30');
     await expect(cardB).toContainText('/30');
     await expect(seed.part === 'A' ? cardA : cardB).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByText(/по плану|последний день|срок прошёл|Готово/).first()).toBeVisible();
+    // Темп части: «по плану» положен, только когда норма на сегодня набрана; иначе — «последний день» / «срок прошёл»
+    // или без отметки (зависит от дня части, поэтому сверяемся с «Сегодня n/норма» на экране)
+    const today = (await page.getByTestId('today').locator('b').textContent())!.match(/(\d+)\/(\d+)/);
+    if (today && Number(today[1]) < Number(today[2])) await expect(page.getByText('по плану', { exact: true })).toHaveCount(0);
+    else await expect(page.getByText(/по плану|последний день|срок прошёл|Готово/).first()).toBeVisible();
     await expect(page.getByText(/До урока:/)).toBeVisible();
     await expectNoHScroll(page);
     // Нажатие на карточку переключает часть
@@ -120,7 +124,6 @@ test.describe(`hifz · ${ROLE}`, () => {
     // Цель 4 (устаз), чтобы дойти до неё за одно нажатие
     await rpc(backend, 'ustaz', 'set_student_reps', { p_gym: seed.g1, p_user: ME, p_reps: 4 });
     await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await pickPart(page, 'A'); // A: там 3 прочтения
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 4$/);
     await plus(page).evaluate((b: HTMLElement) => {
       b.click();
@@ -137,13 +140,12 @@ test.describe(`hifz · ${ROLE}`, () => {
   });
 
   test('AC-24: «Отмена» убирает последнее прочтение; при 0 кнопка неактивна; прошлую неделю — forbidden_past_week', async ({ page, backend, seed }) => {
-    await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await pickPart(page, 'A');
+    await loginAs(page, ROLE, '/'); // открыта текущая часть — в ней 3 прочтения сида
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 30$/);
     await undo(page).click();
     await expect(plus(page)).toHaveAccessibleName(/2 \/ 30$/);
     await expect.poll(() => pageReads(backend)).toBe(READS_SEEDED - 1);
-    await pickPart(page, 'B');
+    await pickPart(page, otherPart(seed.part));
     await expect(plus(page)).toHaveAccessibleName(/0 \/ 30$/);
     await expect(undo(page)).toBeDisabled();
     const r = await rpc(backend, ROLE, 'sync_reps', {
@@ -153,8 +155,7 @@ test.describe(`hifz · ${ROLE}`, () => {
   });
 
   test('AC-25: без сети нажатия копятся («Не отправлено: n») и уходят после сети без дублей', async ({ page, backend, context, seed }) => {
-    await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await pickPart(page, 'A');
+    await loginAs(page, ROLE, '/'); // открыта текущая часть — в ней 3 прочтения сида
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 30$/);
     backend.offline = true;
     await context.setOffline(true);
@@ -176,15 +177,14 @@ test.describe(`hifz · ${ROLE}`, () => {
     const sent = backend.calls.filter((c) => c.fn === 'sync_reps').flatMap((c) => (c.args as { p_ops: { id: string }[] }).p_ops.map((o) => o.id));
     expect(new Set(sent).size, 'каждое нажатие отправлено со своим id').toBe(4);
     // Повтор тех же операций (например, из второй вкладки) сервер отбрасывает как дубли
-    const again = await rpc(backend, ROLE, 'sync_reps', { p_ops: sent.slice(0, 1).map((id) => ({ id, op: 'add', kind: 'page', week: seed.week, part: 'A', at: Date.now() })) });
+    const again = await rpc(backend, ROLE, 'sync_reps', { p_ops: sent.slice(0, 1).map((id) => ({ id, op: 'add', kind: 'page', week: seed.week, part: seed.part, at: Date.now() })) });
     expect(JSON.stringify(again.data)).toContain('dup');
     expect(await pageReads(backend)).toBe(READS_SEEDED + 2);
     await expect(plus(page)).toHaveAccessibleName(/5 \/ 30$/);
   });
 
   test('AC-25: офлайн-очередь переживает перезагрузку страницы', async ({ page, backend, context, seed }) => {
-    await loginAs(page, ROLE, '/');
-    if (seed.part !== 'A') await pickPart(page, 'A');
+    await loginAs(page, ROLE, '/'); // открыта текущая часть — в ней 3 прочтения сида
     await expect(plus(page)).toHaveAccessibleName(/3 \/ 30$/);
     backend.offline = true;
     await context.setOffline(true);
@@ -264,10 +264,12 @@ test.describe(`hifz · ${ROLE}`, () => {
 
   test('group-page: ученик сразу видит страницу группы после «Изменить для всех» (Чтение и Неделя)', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/');
-    await expect(page.getByText(`Стр. ${PAGE_A}`).first()).toBeVisible();
+    // «Чтение» открывает текущую часть: до урока в Чт — A, после — B (+1)
+    const b = seed.part === 'A' ? 0 : 1;
+    await expect(page.getByText(`Стр. ${PAGE_A + b}`).first()).toBeVisible();
     await rpc(backend, 'ustaz', 'set_group_page', { p_gym: seed.g1, p_page: 300 });
     await page.reload();
-    await expect(page.getByText('Стр. 300').first()).toBeVisible();
+    await expect(page.getByText(`Стр. ${300 + b}`).first()).toBeVisible();
     await expect(plus(page)).toBeVisible();
     // Прочтения текущей части на месте — они привязаны к неделе и части, а не к номеру страницы
     expect(await pageReads(backend)).toBe(READS_SEEDED);
