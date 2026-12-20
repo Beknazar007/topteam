@@ -4,6 +4,8 @@
 ## Решение
 **Этап 1.** Один security-definer RPC `student_progress(p_user, p_from, p_to)` отдаёт плитки, данные графика по дням и (только себе, устазу и владельцу) «Задания за период». Право — «вызывающий состоит в той же группе, что и ученик». Расчёт — во внутренней `hifz_student_progress(..., p_now, p_full)`: время передаётся параметром, как в `hifz_group_progress`, поэтому тесты идут на фиксированных датах. Режим «только цифры» собирает ответ из другого набора ключей, а не вырезает поля из полного: так в ответ одногруппнику ничего не утечёт. RLS таблиц не меняется. «Больше всех / Меньше всех» считается во фронтенде: параметр `order` в `sortRows` / `sortLesson` и новое поле `progressOrder` в `kz.prefs`. `group_progress` теперь отдаёт `user_id` всем участникам: строка ведёт на `/progress/:id` (AC-2).
 
+**Этап 1b** (раздел «Этап 1b» ниже). Вид «Недели» в «Прогрессе группы» и три статуса части. Момент «дошёл» считает одна оконная выборка `hifz_part_reach`; её используют и «Итог части», и новый RPC `group_progress_week`.
+
 **Этап 2.** План хранит только метаданные: название, первую неделю, необязательную дату «До», время напоминания. Страницы недель он **не хранит**. Страница любой недели плана — та же цепочка группы, что в `ensure_group_week`. Поправки будущих недель лежат в отдельной таблице `group_week_overrides` (неделя → `page` с номером A или `repeat`). Это свойство цепочки группы, а не плана, поэтому после удаления плана поправки остаются (AC-28). Шаг цепочки («+2», «повтор» или «своя страница») вынесен в одну функцию `hifz_group_step`. Её вызывают и `ensure_group_week` (запись прошлых и текущей недель), и чистый расчёт плана `hifz_plan_parts` (будущее, без записи). Поэтому расчёт и материализация не расходятся, а «Изменить для всех» на текущей неделе сам сдвигает все будущие недели без поправок (AC-23). Цифры r, P, s, N считает `hifz_plan_state(plan, p_now, viewer)` одной выборкой прочтений по группе (индекс `readings_gym_part_idx` уже есть). Отсюда берут данные экран `/plan`, ежедневное напоминание и недельный отчёт в чат.
 
 **Отброшено:**
@@ -13,7 +15,7 @@
 - (г) Ослабить RLS `readings` для одногруппников.
 
 ## Решения architect (неясности спеки)
-1. **Две миграции — по одной на этап** (`…027_student_progress.sql`, `…028_group_plan.sql`). Это отступление от правила «одна миграция на фичу». Причина: спека требует отдельный релиз каждого этапа, и этап 1 можно выпустить без этапа 2. Обе миграции — в одной ветке, как просил человек.
+1. **Две миграции — по одной на этап** (`…027_student_progress.sql`, `…028_group_plan.sql`). Это отступление от правила «одна миграция на фичу». Причина: спека требует отдельный релиз каждого этапа, и этап 1 можно выпустить без этапа 2. Обе миграции — в одной ветке, как просил человек. Этап 1b — третья миграция `…029` (см. раздел «Этап 1b»).
 2. **Метрика охвата этапа 1** пишется в новую таблицу `student_progress_views (viewer_id, student_id, gym_id, day)`, одна строка на (кто, кого, день). `progress_views` (группа) не трогаем: у неё PK `(user_id, day)`, а менять PK на проде — лишний риск.
 3. **График.** Сервер всегда отдаёт ряд по дням (`chart: [{date, page, goal}]`). Недели по 7 дней от «С» (период > 31 дня) собирает чистая функция `bucketChart` во фронтенде (vitest).
 4. **Блок «План группы» на `/progress/:id` (AC-31)** берёт цифры из `group_plan` (строка ученика по `user_id`). `student_progress` в этапе 2 не меняется.
@@ -205,7 +207,7 @@ create unique index if not exists notifications_plan_once on public.notification
   - отсечка `t_cut` = воскресенье 23:59 по Бишкеку; окно `[t_cut, t_cut + 16 min)`;
   - группы с `group_chats.enabled` и действующим на `t_cut` планом;
   - `state := hifz_plan_state(plan, t_cut, null)`;
-  - `insert into chat_reports (kind 'plan', ref = to_char(вс, 'YYYY-MM-DD'), payload {kind:'plan', title, first, last: last_passed, done:[{name}], missed:[{name}]}, expires_at = t_cut + 16 min)`;
+  - `insert into chat_reports (kind 'plan', ref = to_char(вс, 'YYYY-MM-DD'), payload {kind:'plan', title, first, last: last_passed, done:[{name, tg_id}], missed:[{name, tg_id}]}, expires_at = t_cut + 16 min)`;
   - `done` — ученики с `r = P`, остальные — `missed`; `P = 0` → `status 'skipped'`, `error 'no_parts'`; `on conflict do nothing`.
 - `hifz_plan_tick()` = `perform hifz_plan_reminders(now()); perform hifz_plan_chat_reports(now());`. **pg_cron** `hifz-plan` `* * * * *`, через `do $do$ … if not exists pg_cron … $do$`, как в `…024`. Без действующих планов — один пустой select.
 - `claim_notifications` — тело из `…020`, плюс `error = 'plan_off'` для `kind like 'hifz\_plan\_%' and not p.notify_plan` (выключил между постановкой и отправкой). Тип результата тот же.
@@ -248,6 +250,8 @@ alter table public.profiles drop column if exists notify_plan;
 | `profiles.notify_plan` | update — только себе (политика «правлю себя» + column grant) | | | |
 | `readings`, `week_pages`, `hifz_goals`, `word_marks`, `student_settings` | **без изменений** | | | |
 
+Права этапа 1b (`group_progress_week`, `hifz_part_reach`, `hifz_group_progress_week`) — в разделе «Этап 1b».
+
 ## Изменения по файлам
 | Файл | Что сделать |
 |---|---|
@@ -287,6 +291,8 @@ alter table public.profiles drop column if exists notify_plan;
 | `apps/web/src/lib/chat-report-texts.test.ts` | отчёт плана: обе строки, только «✅», только «⬜»; имена экранированы и отмечены упоминанием; без tg_id — просто имя; нет чисел «r/P» |
 | `docs/04-architecture.md` (раздел 0) | таблицы `group_plans`, `group_week_overrides`, `student_progress_views`; поправки цепочки; cron `hifz-plan` |
 | `e2e/tests/student-progress/*` | пишет qa (см. «Тесты»); developer добавляет только `data-testid` |
+
+Файлы этапа 1b — в разделе «Этап 1b».
 
 ## Тесты
 
@@ -343,7 +349,7 @@ alter table public.profiles drop column if exists notify_plan;
 - **AC-32 и AC-27:** создание → одно `hifz_plan_new` каждому ученику с включёнными напоминаниями (тексты с датой и без). Постановка или смена даты → `hifz_plan_due`; смена только названия → нет.
 - **`claim_notifications`:** `hifz_plan_*` при `notify_plan = false` → `plan_off`, не отправляется; прочие виды — как раньше.
 - **AC-37 и AC-38:**
-  - `hifz_plan_chat_reports('<вс>T17:59Z')` → одна строка `kind 'plan'`: `done` = ученики с r = P, `missed` — остальные, без `tg_id` и чисел;
+  - `hifz_plan_chat_reports('<вс>T17:59Z')` → одна строка `kind 'plan'`: `done` = ученики с r = P, `missed` — остальные, без чисел;
   - повтор — без дубля; в 00:16 — ничего;
   - отчёт выключен или чат отвязан → строки нет / `claim` помечает `skipped`;
   - P = 0 → `skipped/no_parts`;
@@ -411,6 +417,7 @@ alter table public.profiles drop column if exists notify_plan;
 | AC-37, AC-38, AC-43 | `hifz_plan_chat_reports`, `chat_reports.kind`, `chat-report-texts.ts` |
 | AC-39…AC-42 | права RPC и RLS, db-тест |
 | AC-44 | нет религиозного текста в коде и тестах; ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ — тексты бота и отчёта |
+| AC-45…AC-54 | см. сверку в разделе «Этап 1b» |
 
 ## Риски
 - **Цепочка страниц группы (главный риск).** `ensure_group_week` используют все экраны и бот. Пока поправок нет, новая версия ведёт себя как старая: шаг «+2» в `hifz_group_step`. Существующие тесты group-page, chat-report и group-progress должны пройти без правок, кроме GP-17. Поправки только на недели позже текущей, а материализация только до текущей включительно — поэтому поправка не может переписать уже записанную неделю. Смена времени урока меняет только то, какая неделя «текущая». Ключ поправки — дата воскресенья, он не меняется.
@@ -426,12 +433,12 @@ alter table public.profiles drop column if exists notify_plan;
   - внутренние функции закрыты для `authenticated`;
   - `create_group_plan` вызывает `set_group_page` из security-definer: `auth.uid()` тот же, проверка staff срабатывает повторно.
 - **Данные в проде.** Обе миграции только добавляют. `ensure_group_week` и `claim_notifications` заменяются, их тела проверены тестами. Ограничение `chat_reports.kind` расширяется: существующие строки `daily`/`lesson` проходят.
-- **Давление и приватность.** «Меньше всех» по умолчанию и имена «Не прочитали» в чате — решения человека (риски спеки). Упоминаний в отчёте плана нет (решение 13).
+- **Давление и приватность.** «Меньше всех» по умолчанию и имена «Не прочитали» с упоминаниями в чате — решения человека (риски спеки, решение 13).
 - **Много сообщений.** Не больше одного `hifz_plan_day` в день (уникальный индекс), выключатель `notify_plan`.
 - ⚠ **ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ:** формулировки ru/ky сообщений AC-27, AC-32, AC-33 и отчёта AC-37 перед выкаткой.
 
 ## Порядок работы
-Работа идёт в одной ветке `feature/student-progress`. Этап 1 — шаги 1–5, этап 2 — шаги 6–11. Каждый шаг заканчивается зелёными проверками: `cd supabase/tests && npm test`; `cd apps/web && npm run lint && npm test && npm run build`. Коммит, пуш и PR — только по указанию человека.
+Работа идёт в одной ветке `feature/student-progress`. Этап 1 — шаги 1–5, этап 2 — шаги 6–11, этап 1b — шаги 12–16 (раздел «Этап 1b»). Каждый шаг заканчивается зелёными проверками: `cd supabase/tests && npm test`; `cd apps/web && npm run lint && npm test && npm run build`. Коммит, пуш и PR — только по указанию человека.
 
 **Этап 1**
 1. Миграция `20261219000027_student_progress.sql` и блок db-тестов этапа 1, правка GP-17 в блоке group-progress → **тесты БД зелёные**.
@@ -448,7 +455,199 @@ alter table public.profiles drop column if exists notify_plan;
 10. Фронтенд: `me.ts`, `api/plan.ts`, `lib/plan.ts` с vitest, PlanPage, PlanSheet, PlanWeekSheet, PlanCard (WeekPage, StudentProgressPage), кнопка и строка на StudentsPage, PlanRemindersSwitch в MorePage с тестом, роут `plan`, i18n → **lint, vitest, build**; ручная проверка на 390px в «Бумаге» и «Ночи», ru/ky.
 11. `docs/04-architecture.md` (раздел 0). Финальный прогон всех проверок, самопроверка по `verifier.md`, список ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ в отчёте.
 
+---
+
+## Этап 1b — «Прогресс группы» по неделям и статусы «Вовремя / Позже / Не дошёл» (AC-45…AC-54, решение человека 14)
+
+### Решение
+- **«Итог части» (вид «Части»)** — расширяем существующий `group_progress` / `hifz_group_progress`. Сигнатура та же. В объект `lesson` добавляются `status` и `reached_on`, глубина листания — 16 частей вместо 8 (AC-51).
+- **Вид «Недели»** — новый RPC `group_progress_week(p_gym, p_week)` и внутренняя `hifz_group_progress_week(g, p_week, p_now, p_viewer)`. Отдельный RPC, потому что у недели другая форма ответа: две ячейки A/B на ученика, без ленты дней и норм. Параметр-режим в старом RPC дал бы два разных набора ключей в одной функции и усложнил бы тест точных ключей (AC-53). Права те же, что у `group_progress`.
+- **Момент «дошёл до цели»** считает одна внутренняя функция `hifz_part_reach(g, w_from, w_to, p_now)`. Это **одна оконная выборка** прочтений группы за диапазон недель: `row_number() over (partition by user_id, week_start, part order by read_at, created_at, id)`. Строка с номером, равным цели недели (`week_pages.reps`), и есть момент «дошёл». Её используют обе функции, поэтому статусы в «Частях» и «Неделях» совпадают (AC-47, AC-48).
+- **Отброшено:**
+  - (а) Хранить момент «дошёл» в таблице и обновлять из `sync_reps`. Отмена прочтения пересчитывает момент (термины спеки), получилась бы вторая правда и триггерная логика.
+  - (б) Коррелированный подзапрос `offset reps - 1` на каждую пару ученик × часть: 40 × 18 отдельных выборок вместо одной.
+  - (в) Считать статусы во фронтенде: ученику пришлось бы отдать время каждого прочтения одногруппников (AC-53 запрещает).
+- **Зависимости.** Миграция 029 опирается только на объекты 027 и старше (`hifz_group_progress`, `hifz_progress_roster`, `readings_gym_part_idx`) и не зависит от 028. Если этап 2 позже уйдёт отдельным PR, 029 применится и без него.
+
+### Решения architect (этап 1b)
+17. **Граница «Вовремя».** «Вовремя» — `reached_at <= hifz_part_end(...)`, «Позже» — `reached_at > hifz_part_end`. Это то же условие, что `readings.on_time` (`read_at <= part_end`), на которое ссылается спека («то же условие, что прочтений до начала урока ≥ цели»). Расхождение со словами «в начале урока или позже» — только при совпадении до миллисекунды, тест фиксирует «ровно в начало урока → Вовремя».
+18. **Снимок на `p_now`.** Прочтение учитывается, если `(undone_at is null or undone_at > p_now) and created_at <= p_now`, как в `lesson` CTE миграции 026. При `p_now = now()` это просто «не отменённые». С параметром времени тесты воспроизводят отмену в Сб 19.12 (AC-48).
+19. **`reached_on`** — только дата по Бишкеку (`bishkek_date(reached_at)`), а не время (AC-53). Она отдаётся только при статусе `on_time` или `late`. У `running` и `missed` — `null`.
+20. **Статус `running`** — часть, урок которой ещё не начался (`p_now < part_end`). Фронтенд показывает «Идёт · n/цель».
+21. **Неделя по умолчанию** (`p_week = null`, AC-52): если сегодня по Бишкеку — день урока B прошлой недели (`bishkek_date(hifz_part_end(g, cur_w - 7, 'B')) = today`) и урок уже начался, открывается `cur_w - 7`. Иначе — `cur_w`. Плюс запись в `progress_views`, как при открытии части по умолчанию.
+22. **Состав недели** — `hifz_progress_roster(g, w, 'A', p_now)`: тот же состав и цель, что у части (GP-15). Для текущей недели — ученики со страницей, для прошлой — со строкой `week_pages`. Удалённые и вступившие позже в прошлую неделю не попадают.
+23. **Поле в `kz.prefs`** — `progressView: 'parts' | 'weeks'`, по умолчанию и при неизвестном значении — `'parts'` (AC-45).
+24. **`lesson.reached`** в ответе части остаётся (= `status in ('on_time','late')`). Так старые места фронтенда и тесты не ломаются; новые места читают `status`.
+25. **Порядок в «Итоге части»** не меняется: ключ — итог части (AC-2b). Статусы видны в строке, но в ключ не входят. Сортировка по статусам — только в виде «Недели» (AC-50).
+
+### Миграция: `supabase/migrations/20261220000029_group_progress_weeks.sql`
+Только функции, данные прода не меняет, индексов не добавляет: хватает `readings_gym_part_idx (gym_id, week_start, part) where kind = 'page'` из 025.
+
+**`hifz_part_reach(g uuid, w_from date, w_to date, p_now timestamptz) returns table (user_id uuid, week_start date, part text, n int, reps int, reached_at timestamptz)`** — `language sql stable security definer set search_path = public`, `revoke … from public, anon, authenticated`:
+```sql
+with rd as (
+  select r.user_id, r.week_start, r.part, r.read_at,
+         row_number() over (partition by r.user_id, r.week_start, r.part
+                            order by r.read_at, r.created_at, r.id) rn
+  from readings r
+  where r.gym_id = g and r.kind = 'page' and r.week_start between w_from and w_to
+    and (r.undone_at is null or r.undone_at > p_now) and r.created_at <= p_now
+)
+select rd.user_id, rd.week_start, rd.part, count(*)::int, wp.reps,
+       max(rd.read_at) filter (where rd.rn = wp.reps)
+from rd
+join week_pages wp on wp.gym_id = g and wp.user_id = rd.user_id and wp.week_start = rd.week_start
+group by rd.user_id, rd.week_start, rd.part, wp.reps
+```
+- Порядок — `read_at`, затем `created_at` (термины спеки), `id` — только для детерминизма.
+- `read_at` — время нажатия: офлайн-прочтение засчитывается по нему.
+- Ученик без прочтений части в выдаче отсутствует: вызывающий делает `left join` и берёт `n = 0`, `reached_at = null`.
+- Цель — `week_pages.reps` той недели (AC-51: «цель, что действовала на той неделе»). У прочтения строка недели есть всегда: `sync_reps` вызывает `ensure_week`.
+
+**Эффективность.** Одна выборка по индексу на диапазон до 9 недель (вид «Недели» — одна неделя, часть — одна неделя). Объём на группу из 40 учеников × 2 части × ~35 прочтений ≈ 2,8 тыс. строк на неделю: окно сортирует их в памяти за один проход. Подзапросов на ученика нет. Тест нагрузки — ниже.
+
+**Статус части (выражение, общее для обеих функций):**
+```sql
+case when p_now < v_end then 'running'
+     when reached_at is null then 'missed'
+     when reached_at <= v_end then 'on_time'
+     else 'late' end
+```
+
+**`hifz_group_progress`** — копия тела из `…027` (с `user_id` у всех) с тремя изменениями:
+1. Окно частей: `seq_cur - seq_sel not between 0 and 16` → `out_of_range`; `v_prev` — null при разнице 16 (AC-51, меняет GP-14).
+2. CTE `lesson` заменяется на `left join hifz_part_reach(g, w, w, p_now) x on x.user_id = ros.user_id and x.part = pt`. `read` = `coalesce(x.n, 0)` — то же число, что раньше (условия снимка совпадают).
+3. Объект `lesson` при `v_done`: `{read, reached, status, reached_on}`, `status` по выражению выше (при `v_done` `running` не бывает), `reached_on = case when status in ('on_time','late') then bishkek_date(reached_at) end`. Цель для статуса — `ros.reps` (та же, что `wp.reps`).
+
+**`hifz_group_progress_week(g uuid, p_week date, p_now timestamptz, p_viewer uuid, p_staff boolean) returns jsonb`** — внутренняя, `#variable_conflict use_column`:
+1. `cur_w := hifz_week_at(g, p_now)`, `today := bishkek_date(p_now)`.
+2. `p_week is null` → неделя по умолчанию (решение 21) и `insert into progress_views … on conflict do nothing`. Иначе: не воскресенье → `bad_week`; `cur_w - p_week not between 0 and 56` → `out_of_range` (будущая и старше 8 недель).
+3. `prev := case when cur_w - w < 56 then w - 7 end`, `next := case when w < cur_w then w + 7 end`.
+4. Для A и B: `from`, `to` (мс), `done := p_now >= hifz_part_end(g, w, part)`.
+5. `group_assigned := (ensure_group_week(g, w)).page_a is not null` — без номера страницы.
+6. Ученики: `hifz_progress_roster(g, w, 'A', p_now)` left join `hifz_part_reach(g, w, w, p_now)` по каждой части:
+   ```json
+   { "user_id": "...", "name": "...", "me": false, "reps": 30,
+     "parts": { "A": {"n": 30, "status": "late", "reached_on": "2026-12-18"},
+                "B": {"n": 12, "status": "running", "reached_on": null} } }
+   ```
+   по имени, затем `user_id` (сортировку делает фронтенд).
+7. Ответ: `{week_start, week_end (= w + 7), today, server_now, prev, next, parts: {A: {from, to, done}, B: {…}}, group_assigned, staff, students}`.
+
+**`group_progress_week(p_gym uuid, p_week date default null) returns jsonb`** — публичная. Проверки как у `group_progress`: `not_authenticated`; `p_gym is null` или нет строки `gym_members(gym_id = p_gym, user_id = auth.uid())` → `forbidden`. Затем `hifz_group_progress_week(p_gym, p_week, now(), auth.uid(), is_group_staff(p_gym))`. `revoke … from public, anon`, `grant … to authenticated`.
+
+Ручной откат:
+```sql
+drop function if exists public.group_progress_week(uuid, date);
+drop function if exists public.hifz_group_progress_week(uuid, date, timestamptz, uuid, boolean);
+-- hifz_group_progress: повторно выполнить определение из 20261219000027_student_progress.sql; затем
+drop function if exists public.hifz_part_reach(uuid, date, date, timestamptz);
+```
+
+### RPC и доступ (этап 1b)
+| Функция | Кто может | Вход | Выход | Ошибки |
+|---|---|---|---|---|
+| `group_progress_week(p_gym, p_week default null)` | **ученик, устаз, владелец** своей группы — да, один набор ключей (`user_id` у всех, AC-53); **ученик, устаз, владелец другой группы**, **посторонний**, **удалённый**, несуществующая группа и `null` → `forbidden`; **аноним** — нет execute | группа, воскресенье недели (null — по умолчанию) | jsonb выше | `not_authenticated`, `forbidden`, `bad_week`, `out_of_range` |
+| `group_progress` (только ответ и глубина) | как раньше | | `lesson` + `status`, `reached_on`; `prev` до 16 частей | + `out_of_range` после 16 частей |
+| `hifz_part_reach`, `hifz_group_progress_week` | никто из клиентов: `revoke … from public, anon, authenticated` | | | `permission denied` |
+| `readings`, `week_pages` и прочие таблицы | **без изменений** | | | |
+
+### Изменения по файлам (этап 1b)
+| Файл | Что сделать |
+|---|---|
+| `supabase/migrations/20261220000029_group_progress_weeks.sql` | `hifz_part_reach`, новое тело `hifz_group_progress`, `hifz_group_progress_week`, `group_progress_week`, гранты; шапка с описанием и откатом |
+| `supabase/tests/db.test.mjs` | новый блок «group-progress-weeks» на отдельной `freshDb()` (см. ниже). В блоке group-progress: ключи `lesson` теперь `reached, reached_on, read, status`; проверка `out_of_range` — на 17-й части назад вместо 9-й; `prev` = null на 16-й |
+| `apps/web/src/lib/prefs.ts` | `progressView: 'parts' \| 'weeks'`, default `'parts'`, `sanitize` (AC-45) |
+| `apps/web/src/lib/group-progress.ts` | `PartStatus = 'on_time' \| 'late' \| 'missed' \| 'running'`; `lesson` += `status`, `reached_on`. Типы `WeekProgress`, `WeekStudent`, `WeekCell`. Чистые функции: `sortWeek(students, order)` (AC-50: дошедшие ↑/↓, «Вовремя» ↑/↓, сумма n ↑/↓, имя А→Я; `running` не входит в ключи 1–2, входит в 3); `statusSummary(cells)` → `{k, m, x, started}` (AC-49; `started = 0` → «Неделя идёт…»); `weekSummary(w)`, `lessonSummary(p)`; `statusLabel(cell, t)` → «✓ Вовремя» / «⏱ Позже · Пт 18.12» / «✗ Не дошёл» / «Идёт · n/цель» (день недели по `dowOf`, без часового пояса телефона); `partToWeek(sel)`, `weekToPart(w)` (AC-52: B, если `parts.B.done`, иначе A); `weekLabel(week_start)` «Неделя 13.12 – 20.12» |
+| `apps/web/src/lib/group-progress.test.ts` | см. vitest ниже |
+| `apps/web/src/lib/api/progress.ts` | `useGroupProgressWeek(gid, week \| null, enabled)`: `rpc('group_progress_week')`, `queryKey ['group_progress_week', gid, week ?? 'auto', uid]`, `staleTime 0`, `refetchInterval 60_000`, `refetchOnWindowFocus`; кеш localStorage `kz.progressw.<uid>.<week\|auto>` с `_fetchedAt` (AC-54, как GP-16). В `useQueueRunner` (`api/reading.ts`) добавить `group_progress_week` в список invalidate |
+| `apps/web/src/features/progress/ProgressPage.tsx` | под заголовком — `Segmented` «Части / Недели» (`ariaLabel`, `prefs.progressView`, AC-45). «Части» — как сейчас. «Недели» — `WeekProgressView`. Переход между видами (AC-52): «Части» → «Недели» передаёт `p.week_start`; «Недели» → «Части» — `weekToPart`, `picked = null` (дальше GP-14). В «Итоге части» строка итога — `lessonSummary` (AC-47, AC-49) вместо «Дошли до цели» |
+| `apps/web/src/features/progress/WeekProgressView.tsx` (новый) | строка «‹ Неделя dd.mm – dd.mm ›» (кнопки 44×44, `disabled` по `prev`/`next`); строка итога AC-49; переключатель порядка AC-2a (тот же `prefs.progressOrder`); список `WeekRow`; пустое состояние «Устаз не назначал страницу на эту неделю» при `!group_assigned`; офлайн-плашка и «Не удалось загрузить» + «Повторить», как в ProgressPage |
+| `apps/web/src/features/progress/WeekRow.tsx` (новый) | кнопка на всю ширину, `min-h-[64px]`, → `/progress/<user_id>` (AC-2); имя `truncate`, метка «Вы»; под именем две ячейки `grid grid-cols-2 gap-2`: «A n/цель» и статус, «B …»; статус переносится на вторую строку ячейки, не обрезается; цвета `text-ok` (Вовремя), `text-gold` (Позже), `text-err` (Не дошёл), `text-muted` (Идёт) |
+| `apps/web/src/features/progress/ProgressRow.tsx` | в режиме «Итог части» справа — `statusLabel(lesson)` вместо «✓ Дошёл / Не дошёл»; ширину правой колонки увеличить или переносить статус под число, чтобы «⏱ Позже · Пт 18.12» помещался на 390px |
+| `apps/web/src/lib/i18n/ru.ts`, `ky.ts` | строки из таблицы «Этап 1b» спеки; ky — черновик спеки, developer правит в стиле `T.ky`; `aria-label` «Вид списка» / ky |
+| `docs/04-architecture.md` (раздел 0) | строка о «Прогрессе группы»: виды «Части» / «Недели», статусы, `hifz_part_reach` |
+
+### Тесты (этап 1b)
+
+**db.test.mjs — блок «group-progress-weeks» (отдельная `freshDb()`).** Группа G, уроки Вс 18:00 / Чт 21:00. Неделя W = Вс 2026-12-13: часть A — до Чт 17.12 15:00Z, часть B — до Вс 20.12 12:00Z. `group_week_pages` и `week_pages` (reps 30) вставляются напрямую; прочтения — функцией `read(n, cnt, at, {created, undone, part, week})`, как в блоке group-progress. Внутренние функции вызываются с фиксированным `p_now`.
+- **AC-48 (статусы), `p_now` = Пт 18.12 12:00 Бишкек (06:00Z):**
+  - Айбек — 30-е прочтение Ср 16.12 → `on_time`, `reached_on` 2026-12-16, n 30;
+  - Бакыт — 22 до урока, 30-е Пт 18.12 10:00 → `late`, 2026-12-18;
+  - Нурлан — 30-е Чт 17.12 21:30 → `late`, 2026-12-17;
+  - Эмир — 23 → `missed`, `reached_on` null, n 23;
+  - ученик X — 30 до урока, одно из них отменено (`undone_at` раньше `p_now`), 30-е новое Пт 18.12 → `late` с датой нового 30-го;
+  - часть B → `running` у всех, `reached_on` null.
+- **Отмена после:** `p_now` = Сб 19.12 12:00 при отмене Бакыта в Сб 19.12 10:00 → Бакыт 29, `missed`; на Пт 18.12 — по-прежнему `late` (снимок по `undone_at > p_now`).
+- **Порядок и граница:** два прочтения с одинаковым `read_at` → момент по `created_at`. Офлайн: `read_at` до урока, `created_at` после → `on_time`. 30-е ровно в `part_end` → `on_time` (решение 17).
+- **AC-47 (одинаково в двух видах):** `hifz_group_progress(g, W, 'A', p_now, …)` → у каждого ученика `lesson.status`, `reached_on` и `read` совпадают с `hifz_group_progress_week`; `reached = status in (on_time, late)`.
+- **AC-51 (глубина):**
+  - неделя: `cur_w - 56` — ok, `prev` null; `cur_w - 63` → `out_of_range`; `cur_w + 7` → `out_of_range`; не воскресенье → `bad_week`; на текущей `next` null;
+  - часть: 16-я назад — ok, `prev` null; 17-я → `out_of_range`.
+- **AC-52 (неделя по умолчанию):** Вс 20.12 17:00 Бишкек (до урока) → 13.12; Вс 20.12 18:30 (после урока) → 13.12; Пн 21.12 → 20.12. Плюс одна строка `progress_views`.
+- **Состав (GP-15):** удалённый не попадает; вступивший позже — не в прошлой неделе, но в текущей; у ученика со своей целью 20 статусы считаются от 20; ученик другой группы не попадает.
+- **AC-53 (ключи для ученика):** верхние ключи ровно `group_assigned, next, parts, prev, server_now, staff, students, today, week_end, week_start`. Строка — ровно `me, name, parts, reps, user_id`; ячейка — ровно `n, reached_on, status`; `reached_on` соответствует `^\d{4}-\d{2}-\d{2}$` или null. В JSON нет `page_a`, `page_b`, `personal`, `a_passed`, `comment`, `tg_id`, `read_at`, `created_at`, номеров страниц из данных и подстроки с временем `T..:..`. У устаза и владельца набор тот же, отличается только `staff`.
+- **Права `group_progress_week` по ролям:**
+  - ученик, устаз, владелец G — ok;
+  - ученик G2, устаз G2, владелец G2, посторонний, удалённый, `null`, несуществующая группа → `forbidden`;
+  - без sub → `not_authenticated`; аноним → `permission denied`;
+  - после отказов `week_pages` и `progress_views` не изменились.
+  - `hifz_part_reach` и `hifz_group_progress_week`: ученик, устаз, посторонний, аноним → `permission denied`. `prosecdef` и `search_path=public` у всех трёх.
+- **AC-54:** существующие тесты chat-report (урочное сообщение — снимок на начало урока, CR-14) и ежедневного отчёта проходят без изменений.
+- **Нагрузка:** 40 учеников × 9 недель × 2 части × 35 прочтений (≈ 25 тыс. строк) → `hifz_group_progress_week` и `hifz_group_progress` по прошлой неделе выполняются каждая < 300 мс на PGlite; время пишется в лог.
+
+**vitest (`lib/group-progress.test.ts`, `prefs`):**
+- `sortWeek` — пример AC-50 (Айбек ✓✓, Бакыт ⏱✓, Эмир ✗⏱, Нурлан ✗✗): «Меньше всех» → Нурлан, Эмир, Бакыт, Айбек; «Больше всех» → обратно; `running` не считается в ключах 1–2, считается в ключе 3; равенство → имя.
+- `statusSummary` — пример AC-49 «3 · 2 · 3»; неделя без начавшихся уроков → `started = 0`; одна часть — для «Итога части».
+- `statusLabel` — «⏱ Позже · Пт 18.12» по дате Бишкека (тест в поясе UTC и UTC+6); «Идёт · 12/30».
+- `weekToPart` / `partToWeek` — B, если урок B начался, иначе A (AC-52).
+- `weekLabel` — «Неделя 13.12 – 20.12».
+- `prefs` — `progressView` по умолчанию `'parts'`, неизвестное → `'parts'`.
+- `i18n.test.ts` — ключи ru/ky.
+
+**e2e (qa, дописать в `e2e/tests/student-progress/<role>.spec.ts`, 390px, обе темы, ru/ky, на подменённом `rpc/group_progress_week` и `rpc/group_progress`):**
+- **student:**
+  - AC-45: переключатель «Части / Недели», по умолчанию «Части», выбор переживает перезагрузку;
+  - AC-46: строки с ячейками A/B, четыре вида статуса, «Вы»;
+  - AC-49: строка итога и «Неделя идёт…»;
+  - AC-50: порядок по умолчанию «Меньше всех», переключение меняет первую строку;
+  - AC-51: «‹» неактивна на 8-й неделе назад;
+  - AC-52: переход «Части» ↔ «Недели» сохраняет неделю;
+  - AC-53: строка → `/progress/<id>`;
+  - AC-54: офлайн-плашка;
+  - нет горизонтального скролла.
+- **ustaz:** AC-47 — статусы и строка итога в «Итоге части»; строка недели → `/progress/:id` → «Карточка ученика».
+- **owner:** смоук вида «Недели».
+- **outsider:** `/progress` без группы → онбординг.
+
+### Сверка AC-45…AC-54
+| AC | Где покрыт |
+|---|---|
+| AC-45 | `prefs.progressView`, `Segmented` в ProgressPage, vitest `prefs`, e2e |
+| AC-46 | `hifz_group_progress_week`, `group_progress_week`, WeekProgressView, WeekRow, `statusLabel`, e2e |
+| AC-47 | `hifz_group_progress` (`lesson.status`, `reached_on`), ProgressRow, `lessonSummary`, db-тест совпадения видов, e2e ustaz |
+| AC-48 | `hifz_part_reach` (окно `row_number`), db-тест примера, отмены, границы и офлайна |
+| AC-49 | `statusSummary` / `weekSummary` / `lessonSummary`, vitest, e2e |
+| AC-50 | `sortWeek`, vitest примера, e2e |
+| AC-51 | окна `0..56` дней и `0..16` частей в SQL, db-тест, e2e; состав — `hifz_progress_roster`, db-тест |
+| AC-52 | неделя по умолчанию в `hifz_group_progress_week` (db-тест), `weekToPart` / `partToWeek` (vitest), e2e |
+| AC-53 | права `group_progress_week` по ролям, точный набор ключей ученика, db-тест; строки → `/progress/:id` |
+| AC-54 | `hifz_chat_reports` и урочное сообщение не трогаются (старые тесты), офлайн-кеш `useGroupProgressWeek`, e2e |
+
+### Риски (этап 1b)
+- **Производительность.** Одна оконная выборка на неделю по `readings_gym_part_idx`. `refetchInterval` 60 с у открытого экрана — как у части (GP-11). Тест нагрузки 40 × 9 × 2 × 35.
+- **Утечка.** Ученику по одногруппнику отдаются только `n`, цель, статус и дата без времени. Точный набор ключей проверяется тестом.
+- **«Позже» на уроке** (риск спеки). Дочитавший на уроке видит «⏱ Позже», хотя карточка показывает 30/30. Это решение спеки; граница та же, что у `on_time`.
+- **Изменение GP-14 и GP-12.** Старые тесты group-progress правятся осознанно (16 частей, ключи `lesson`), остальные GP-проверки — без изменений.
+
+### Порядок работы (этап 1b)
+12. Миграция `20261220000029_group_progress_weeks.sql` и блок db-тестов «group-progress-weeks»; правка ключей `lesson` и глубины в блоке group-progress → **тесты БД зелёные** (все старые блоки тоже).
+13. `prefs.ts` (`progressView`), `lib/group-progress.ts` (типы, `sortWeek`, `statusSummary`, `statusLabel`, `weekToPart` / `partToWeek`, `weekLabel`) и vitest → **vitest**.
+14. `api/progress.ts` (`useGroupProgressWeek`, invalidate в `useQueueRunner`), WeekProgressView, WeekRow, переключатель видов и переходы в ProgressPage, статусы в ProgressRow, i18n ru/ky → **lint, vitest (включая i18n), build**.
+15. Ручная проверка через `vite preview` + `page.route` на 390px: «Бумага» и «Ночь», ru и ky, длинные имена и «⏱ Позже · Пт 18.12» без обрезки и горизонтального скролла.
+16. `docs/04-architecture.md`, финальный прогон всех проверок, самопроверка по `.claude/agents/verifier.md` (режим developer).
+
 ## Передать дальше
 ```
-Передать дальше: developer с путями specs/student-progress.md и specs/student-progress.plan.md
+Передать дальше: developer с путями specs/student-progress.md и specs/student-progress.plan.md (этап 1b — шаги 12–16)
 ```

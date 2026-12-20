@@ -2258,7 +2258,7 @@ console.log('\n===== Этап 9: прогресс группы (group-progress) 
   const FORBIDDEN = ['tg_id', 'username', 'page_a', 'page_b', 'personal', 'a_passed', 'b_passed', 'comment', 'read_at', 'avatar', '64', '100'];
   const keysOk = (r, rowKeys) => Object.keys(r).sort().join() === TOP_KEYS.join()
     && r.students.every((s) => Object.keys(s).sort().join() === rowKeys.join() && s.days.every((d) => Object.keys(d).sort().join() === DAY_KEYS.join())
-      && (s.lesson === null || Object.keys(s.lesson).sort().join() === 'reached,read'));
+      && (s.lesson === null || Object.keys(s.lesson).sort().join() === 'reached,reached_on,read,status'));
   const rT = await gp(TUE);
   const rL = await gp('2026-03-05T15:30:00Z');
   for (const [label, r] of [['ответ RPC ученику (now)', rSt], ['часть на Вт', rT], ['итог к уроку', rL]]) {
@@ -2356,9 +2356,12 @@ console.log('\n===== Этап 9: прогресс группы (group-progress) 
   ok('GP-14: прошлая A → next B той же недели', rPastA.next?.week === W && rPastA.next.part === 'B');
   await err('GP-14: будущая часть → out_of_range', 'out_of_range', gp(TUE, W, 'B'));
   await err('GP-14: следующая неделя → out_of_range', 'out_of_range', gp(TUE, '2026-03-08', 'A'));
+  // student-progress AC-51 меняет GP-14: 16 частей (8 недель) вместо 8
   const r8 = await gp(TUE, '2026-02-01', 'A');
-  ok('GP-14: 8 частей назад — ok, prev = null', r8.prev === null && r8.next?.part === 'B');
-  await err('GP-14: 9 частей назад → out_of_range', 'out_of_range', gp(TUE, '2026-01-25', 'B'));
+  ok('GP-14/AC-51: 8 частей назад — ok, prev уже есть', r8.prev?.week === '2026-01-25' && r8.prev.part === 'B' && r8.next?.part === 'B');
+  const r16 = await gp(TUE, '2026-01-04', 'A');
+  ok('AC-51: 16 частей назад — ok, prev = null', r16.prev === null && r16.next?.week === '2026-01-04' && r16.next.part === 'B');
+  await err('AC-51: 17 частей назад → out_of_range', 'out_of_range', gp(TUE, '2025-12-28', 'B'));
   await err('bad_part', 'bad_part', gp(TUE, W, 'C'));
   await err('часть null при явной неделе → bad_part', 'bad_part', gp(TUE, W, null));
   await err('bad_week (не воскресенье)', 'bad_week', gp(TUE, '2026-03-02', 'A'));
@@ -3137,6 +3140,246 @@ console.log('\n===== Этап 11: план страниц группы (group-pl
   ok('миграция 28: notify_plan = true у всех', (await lg11.query(`select bool_and(notify_plan) v from profiles`)).rows[0].v === true);
   await lg11.close();
   await d11.close();
+}
+
+// ===== Этап 12 (student-progress, этап 1b): «Прогресс группы» по неделям и статусы частей =====
+console.log('\n===== Этап 12: прогресс группы по неделям, статусы «Вовремя / Позже / Не дошёл» (group-progress-weeks) =====');
+{
+  // Отдельная БД. Уроки Вс 18:00 / Чт 21:00 (Бишкек = UTC+6). Неделя W = Вс 2026-12-13:
+  // часть A — 13.12 12:00Z … Чт 17.12 15:00Z, часть B — … Вс 20.12 12:00Z.
+  const d12 = await freshDb();
+  await applyMigrations(d12);
+  const q = (sql, params = []) => d12.query(sql, params);
+  const row = async (sql, params = []) => (await q(sql, params)).rows[0];
+  const asU = async (uid, sql, params = []) => {
+    const role = uid === null ? 'anon' : 'authenticated';
+    await d12.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid ?? ''}', false); set role ${role};`);
+    try { return await d12.query(sql, params); } finally { await d12.exec('reset role'); }
+  };
+  const err = async (label, code, p) => { try { await p; ok(`${label} — ожидалась ошибка ${code}`, false); } catch (e) { ok(`${label} → ${e.message}`, code === 'denied' ? /permission denied/.test(e.message) : e.message === code); } };
+  const names = ['own', 'ust', 'aibek', 'bakyt', 'nurlan', 'emir', 'xx', 'tie', 'off', 'edge', 'ret', 'gone', 'late', 'own2', 'ust2', 'z', 'out'];
+  const V = Object.fromEntries(names.map((n, i) => [n, `c${String(i).padStart(7, '0')}-0000-4000-8000-000000000012`]));
+  for (const [i, n] of names.entries()) {
+    await q(`insert into auth.users values ($1)`, [V[n]]);
+    await q(`insert into profiles (id, tg_id, display_name) values ($1, $2, $3)`, [V[n], 12000 + i, n]);
+  }
+  const gid = (await row(`insert into gyms (name, invite_code) values ('Медресе 12', 'GPW121') returning id`)).id;
+  const gid2 = (await row(`insert into gyms (name, invite_code) values ('Группа 12б', 'GPW122') returning id`)).id;
+  const STU = ['aibek', 'bakyt', 'nurlan', 'emir', 'xx', 'tie', 'off', 'edge', 'ret', 'gone'];
+  for (const [n, role, g] of [['own', 'owner', gid], ['ust', 'ustaz', gid], ...STU.map((n) => [n, 'student', gid]),
+    ['own2', 'owner', gid2], ['ust2', 'ustaz', gid2], ['z', 'student', gid2]]) {
+    await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, $3)`, [g, V[n], role]);
+  }
+  const W = '2026-12-13';
+  // Страницы 517/518 и своя 433 — чтобы искать их в ответе ученику (AC-53)
+  await q(`insert into group_week_pages (gym_id, week_start, page_a, page_b, auto) values ($1, $2, 517, 518, false)`, [gid, W]);
+  await q(`insert into group_week_pages (gym_id, week_start, page_a, page_b, auto) values ($1, $2, 10, 11, false)`, [gid2, W]);
+  for (const n of STU.filter((n) => n !== 'ret')) {
+    await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 517, 518, 30)`, [gid, V[n], W]);
+  }
+  await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps, personal, auto) values ($1, $2, $3, 433, 434, 20, true, false)`, [gid, V.ret, W]);
+  await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, $3, 10, 11, 30)`, [gid2, V.z, W]);
+  let rid = 0;
+  const read = async (n, cnt, at, o = {}) => {
+    for (let i = 0; i < cnt; i++) {
+      rid++;
+      await q(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at, created_at, undone_at)
+               values ($1, $2, $3, 'page', $4, $5, $6, $7, $8)`,
+        [V[n], `00000000-0000-4000-9000-${String(1200000 + rid).padStart(12, '0')}`, o.g ?? gid, o.week ?? W, o.part ?? 'A',
+         at, o.created ?? at, o.undone ?? null]);
+    }
+  };
+  // Пример AC-48
+  await read('aibek', 30, '2026-12-16T05:00:00Z');                                   // Ср 16.12 → Вовремя
+  await read('aibek', 30, '2026-12-18T05:00:00Z', { part: 'B' });                    // B — урок ещё не начался
+  await read('bakyt', 22, '2026-12-15T05:00:00Z');                                   // к уроку 22
+  await read('bakyt', 7, '2026-12-18T04:00:00Z');                                    // Пт 18.12 10:00
+  await read('bakyt', 1, '2026-12-18T04:00:00Z', { undone: '2026-12-19T04:00:00Z' }); // отменено в Сб 19.12 10:00
+  await read('nurlan', 29, '2026-12-14T05:00:00Z');
+  await read('nurlan', 1, '2026-12-17T15:30:00Z');                                   // Чт 21:30 — на уроке
+  await read('emir', 23, '2026-12-14T05:00:00Z');
+  await read('xx', 29, '2026-12-14T05:00:00Z');
+  await read('xx', 1, '2026-12-16T05:00:00Z', { undone: '2026-12-17T10:00:00Z' });   // 30-е до урока, отменено до запроса
+  await read('xx', 1, '2026-12-18T03:00:00Z');                                       // новое 30-е — Пт 18.12 09:00
+  await read('tie', 28, '2026-12-14T05:00:00Z');
+  await read('tie', 1, '2026-12-17T14:00:00Z', { created: '2026-12-17T14:00:02Z' }); // одинаковый read_at — по created_at
+  await read('tie', 1, '2026-12-17T14:00:00Z', { created: '2026-12-17T14:00:01Z' });
+  await read('off', 30, '2026-12-16T05:00:00Z', { created: '2026-12-18T05:00:00Z' }); // офлайн: нажато до урока, пришло после
+  await read('edge', 29, '2026-12-14T05:00:00Z');
+  await read('edge', 1, '2026-12-17T15:00:00Z');                                     // ровно в начало урока
+  await read('ret', 20, '2026-12-18T05:00:00Z');                                     // своя цель 20, после урока
+  await read('gone', 30, '2026-12-14T05:00:00Z');
+  await read('z', 30, '2026-12-14T05:00:00Z', { g: gid2 });
+  await q(`delete from gym_members where user_id = $1`, [V.gone]);
+
+  const wk = async (iso, week = null, viewer = V.aibek, staff = false, g = gid) =>
+    (await row(`select hifz_group_progress_week($1, $2::date, $3::timestamptz, $4, $5) r`, [g, week, iso, viewer, staff])).r;
+  const gp = async (iso, week, part, viewer = V.aibek, staff = false) =>
+    (await row(`select hifz_group_progress($1, $2::date, $3, $4::timestamptz, $5, $6) r`, [gid, week, part, iso, viewer, staff])).r;
+  const reach = async (iso) => (await q(`select * from hifz_part_reach($1, $2::date, $2::date, $3::timestamptz)`, [gid, W, iso])).rows;
+  const by = (r, n) => r.students.find((s) => s.name === n);
+  const FRI = '2026-12-18T06:00:00Z';   // Пт 12:00 Бишкек
+  const SAT = '2026-12-19T06:00:00Z';   // Сб 12:00
+
+  // ----- Безопасность функций -----
+  for (const f of ['hifz_part_reach', 'hifz_group_progress_week', 'group_progress_week', 'hifz_group_progress']) {
+    const sd = await row(`select prosecdef, proconfig from pg_proc where proname = $1`, [f]);
+    ok(`${f} — security definer с search_path`, sd?.prosecdef === true && String(sd.proconfig).includes('search_path=public'));
+  }
+
+  // ----- AC-48: статусы на Пт 18.12 12:00 -----
+  const rF = await wk(FRI);
+  const A = (n) => by(rF, n).parts.A, B = (n) => by(rF, n).parts.B;
+  ok('AC-48: Айбек — on_time, 2026-12-16, 30', A('aibek').status === 'on_time' && A('aibek').reached_on === '2026-12-16' && A('aibek').n === 30);
+  ok(`AC-48: Бакыт — late, 2026-12-18, 30 (${JSON.stringify(A('bakyt'))})`, A('bakyt').status === 'late' && A('bakyt').reached_on === '2026-12-18' && A('bakyt').n === 30);
+  ok('AC-48: Нурлан (на уроке) — late, 2026-12-17', A('nurlan').status === 'late' && A('nurlan').reached_on === '2026-12-17');
+  ok('AC-48: Эмир — missed, reached_on null, 23', A('emir').status === 'missed' && A('emir').reached_on === null && A('emir').n === 23);
+  ok(`AC-48: дошёл, отменил до урока, дочитал после — late с датой нового 30-го (${JSON.stringify(A('xx'))})`,
+    A('xx').status === 'late' && A('xx').reached_on === '2026-12-18' && A('xx').n === 30);
+  ok('часть B (урок ещё не начался) — running у всех, reached_on null',
+    rF.students.every((s) => s.parts.B.status === 'running' && s.parts.B.reached_on === null) && B('aibek').n === 30);
+  ok('одинаковый read_at — момент тот же, on_time', A('tie').status === 'on_time' && A('tie').n === 30);
+  const tieRow = (await reach(FRI)).find((x) => x.user_id === V.tie && x.part === 'A');
+  ok('hifz_part_reach: момент — read_at 30-го прочтения', new Date(tieRow.reached_at).toISOString() === '2026-12-17T14:00:00.000Z' && tieRow.n === 30 && tieRow.reps === 30);
+  ok('офлайн: нажато до урока, пришло после — on_time по read_at', A('off').status === 'on_time' && A('off').reached_on === '2026-12-16');
+  ok('решение 17: 30-е ровно в начало урока — on_time', A('edge').status === 'on_time' && A('edge').reached_on === '2026-12-17');
+  ok('своя цель 20 — статус от 20 (late, 20/20)', by(rF, 'ret').reps === 20 && A('ret').status === 'late' && A('ret').n === 20);
+  // ----- Отмена после -----
+  const rS = await wk(SAT);
+  ok(`AC-48: Бакыт отменил в Сб — на Сб 29, missed (${JSON.stringify(by(rS, 'bakyt').parts.A)})`,
+    by(rS, 'bakyt').parts.A.n === 29 && by(rS, 'bakyt').parts.A.status === 'missed' && by(rS, 'bakyt').parts.A.reached_on === null);
+  ok('снимок: на Пт тот же Бакыт по-прежнему late', (await wk(FRI)).students.find((s) => s.name === 'bakyt').parts.A.status === 'late');
+  ok('до урока A (Ср) — running у всех', (await wk('2026-12-16T06:00:00Z')).students.every((s) => s.parts.A.status === 'running' && s.parts.B.status === 'running'));
+
+  // ----- AC-47: в «Итоге части» те же статусы -----
+  const pA = await gp(FRI, W, 'A');
+  const same = rF.students.every((s) => {
+    const l = pA.students.find((x) => x.user_id === s.user_id)?.lesson;
+    return l && l.status === s.parts.A.status && l.reached_on === s.parts.A.reached_on && l.read === s.parts.A.n
+      && l.reached === (l.status === 'on_time' || l.status === 'late');
+  });
+  ok('AC-47: статус, дата и итог в «Итоге части» совпадают с видом «Недели»', same && pA.students.length === rF.students.length);
+  ok('AC-47: Сб — Бакыт в «Итоге части» тоже missed 29', (await gp(SAT, W, 'A')).students.find((s) => s.name === 'bakyt').lesson.status === 'missed');
+
+  // ----- Ответ: состав, ключи, prev/next -----
+  ok('состав: удалённый и ученик другой группы не попадают',
+    rF.students.map((s) => s.name).join() === 'aibek,bakyt,edge,emir,nurlan,off,ret,tie,xx');
+  ok('свой ряд — me', by(rF, 'aibek').me === true && by(rF, 'bakyt').me === false);
+  ok('week_start/week_end/today, части from/to/done', rF.week_start === W && rF.week_end === '2026-12-20' && rF.today === '2026-12-18'
+    && rF.parts.A.to === Date.parse('2026-12-17T15:00:00Z') && rF.parts.B.to === Date.parse('2026-12-20T12:00:00Z')
+    && rF.parts.A.done === true && rF.parts.B.done === false && rF.group_assigned === true && rF.server_now === Date.parse(FRI));
+  ok('текущая неделя: next null, prev — прошлая', rF.next === null && rF.prev === '2026-12-06');
+  const TOP = ['group_assigned', 'next', 'parts', 'prev', 'server_now', 'staff', 'students', 'today', 'week_end', 'week_start'];
+  const keysOk = (r) => Object.keys(r).sort().join() === TOP.join()
+    && r.students.every((s) => Object.keys(s).sort().join() === 'me,name,parts,reps,user_id'
+      && Object.keys(s.parts).sort().join() === 'A,B'
+      && ['A', 'B'].every((p) => Object.keys(s.parts[p]).sort().join() === 'n,reached_on,status'
+        && (s.parts[p].reached_on === null || /^\d{4}-\d{2}-\d{2}$/.test(s.parts[p].reached_on))));
+  const noLeak = (r) => {
+    const j = JSON.stringify({ ...r, server_now: 0, parts: null });
+    return !['page_a', 'page_b', 'personal', 'a_passed', 'b_passed', 'comment', 'tg_id', 'read_at', 'created_at', 'reached_at', '517', '518', '433', '434'].some((x) => j.includes(x))
+      && !/T\d\d:\d\d/.test(j);
+  };
+  ok('AC-53: ученику — точный набор ключей', keysOk(rF) && rF.staff === false);
+  ok('AC-53: ученику — нет страниц, сдачи, tg, времени прочтений', noLeak(rF));
+  const rFu = await wk(FRI, null, V.ust, true);
+  ok('AC-53: устазу — тот же набор, отличается только staff', keysOk(rFu) && rFu.staff === true
+    && JSON.stringify(rFu.students.map((s) => ({ ...s, me: false }))) === JSON.stringify(rF.students.map((s) => ({ ...s, me: false }))));
+
+  // ----- AC-51: глубина -----
+  const r56 = await wk(FRI, '2026-10-18');
+  ok('AC-51: 8 недель назад — ok, prev null, next есть', r56.prev === null && r56.next === '2026-10-25' && r56.group_assigned === false && r56.students.length === 0);
+  await err('AC-51: 9 недель назад → out_of_range', 'out_of_range', wk(FRI, '2026-10-11'));
+  await err('AC-51: будущая неделя → out_of_range', 'out_of_range', wk(FRI, '2026-12-20'));
+  await err('не воскресенье → bad_week', 'bad_week', wk(FRI, '2026-12-14'));
+
+  // ----- AC-52: неделя по умолчанию и progress_views -----
+  const pv = async () => (await row(`select count(*)::int c from progress_views where user_id = $1`, [V.emir])).c;
+  const pv0 = await pv();
+  ok('AC-52: Вс 20.12 17:00 (до урока) → 13.12', (await wk('2026-12-20T11:00:00Z', null, V.emir)).week_start === W);
+  ok('AC-52: Вс 20.12 18:30 (после урока) → 13.12, обе части сданы', ((r) => r.week_start === W && r.parts.B.done === true && r.next === '2026-12-20')(await wk('2026-12-20T12:30:00Z', null, V.emir)));
+  ok('просмотр по умолчанию — одна строка progress_views за день', await pv() === pv0 + 1);
+  // late вступил после этих просмотров: в прошлую неделю не попадает, в текущую — да (GP-15)
+  await q(`insert into gym_members (gym_id, user_id, role) values ($1, $2, 'student')`, [gid, V.late]);
+  const rMon = await wk('2026-12-21T05:00:00Z', null, V.emir);
+  ok('AC-52: Пн 21.12 → 20.12', rMon.week_start === '2026-12-20' && rMon.prev === W && rMon.next === null);
+  ok('GP-15: вступивший позже — в текущей неделе есть', rMon.students.some((s) => s.name === 'late'));
+  const rPast = await wk('2026-12-21T05:00:00Z', W, V.emir);
+  ok('GP-15: …а в прошлой нет; статусы прошлой недели — финальные', !rPast.students.some((s) => s.name === 'late')
+    && rPast.students.find((s) => s.name === 'bakyt').parts.A.status === 'missed' && rPast.students.find((s) => s.name === 'aibek').parts.B.status === 'on_time');
+  ok('явная неделя не пишет progress_views', await pv() === pv0 + 2 && (await wk('2026-12-21T05:00:00Z', W, V.emir), await pv()) === pv0 + 2);
+
+  // ----- Права group_progress_week -----
+  const pub = (who, g = gid, week = null) => asU(who, `select group_progress_week($1, $2::date) r`, [g, week]);
+  const wpCount = async () => (await row(`select count(*)::int c from week_pages`)).c;
+  const pvAll = async () => (await row(`select count(*)::int c from progress_views`)).c;
+  const wp0 = await wpCount(), pva0 = await pvAll();
+  await err('ученик группы 2 → forbidden', 'forbidden', pub(V.z));
+  await err('устаз группы 2 → forbidden', 'forbidden', pub(V.ust2));
+  await err('владелец группы 2 → forbidden', 'forbidden', pub(V.own2));
+  await err('посторонний → forbidden', 'forbidden', pub(V.out));
+  await err('удалённый из группы → forbidden', 'forbidden', pub(V.gone));
+  await err('посторонний с явной неделей → forbidden', 'forbidden', pub(V.out, gid, W));
+  await err('группа null → forbidden', 'forbidden', pub(V.aibek, null));
+  await err('несуществующая группа → forbidden', 'forbidden', pub(V.aibek, '00000000-0000-4000-8000-000000000000'));
+  await err('без sub → not_authenticated', 'not_authenticated', pub(''));
+  await err('аноним → отказ прав', 'denied', pub(null));
+  ok('после отказов week_pages и progress_views не изменились', await wpCount() === wp0 && await pvAll() === pva0);
+  const pS = (await pub(V.aibek)).rows[0].r, pU = (await pub(V.ust)).rows[0].r, pO = (await pub(V.own)).rows[0].r;
+  ok('ученик своей группы — ok, ключи как у ученика', keysOk(pS) && pS.staff === false && noLeak(pS));
+  ok('устаз и владелец своей группы — ok, staff', keysOk(pU) && pU.staff === true && keysOk(pO) && pO.staff === true);
+  ok('устаз группы 2 видит свою группу', (await pub(V.ust2, gid2)).rows[0].r.staff === true);
+  for (const [label, sql] of [['hifz_part_reach', `select * from hifz_part_reach('${gid}', '${W}', '${W}', now())`],
+    ['hifz_group_progress_week', `select hifz_group_progress_week('${gid}', null, now(), null, true)`],
+    ['hifz_part_status', `select hifz_part_status(now(), now(), now())`]]) {
+    await err(`${label}: ученик → отказ прав`, 'denied', asU(V.aibek, sql));
+    await err(`${label}: устаз → отказ прав`, 'denied', asU(V.ust, sql));
+    await err(`${label}: посторонний → отказ прав`, 'denied', asU(V.out, sql));
+    await err(`${label}: аноним → отказ прав`, 'denied', asU(null, sql));
+  }
+
+  // ----- Нагрузка: 40 учеников × 9 недель × 2 части × 35 прочтений -----
+  const L = (await row(`insert into gyms (name, invite_code) values ('Нагрузка 12', 'GPW12L') returning id`)).id;
+  await q(`insert into auth.users select ('d0000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid from generate_series(1, 40) g`);
+  await q(`insert into profiles (id, tg_id, display_name) select ('d0000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 1250000 + g, 'n' || g from generate_series(1, 40) g`);
+  await q(`insert into gym_members (gym_id, user_id, role) select $1, ('d0000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'student' from generate_series(1, 40) g`, [L]);
+  await q(`insert into group_week_pages (gym_id, week_start, page_a, page_b, auto) select $1, date '2026-10-18' + w * 7, w * 2 + 1, w * 2 + 2, false from generate_series(0, 8) w`, [L]);
+  await q(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps)
+           select $1, ('d0000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, date '2026-10-18' + w * 7, w * 2 + 1, w * 2 + 2, 30
+           from generate_series(1, 40) g, generate_series(0, 8) w`, [L]);
+  // created_at = read_at: снимок на FRI не должен зависеть от того, когда запущены тесты
+  await q(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at, created_at)
+           select g.uid, gen_random_uuid(), $1, 'page', g.ws, g.p, g.t, g.t
+           from (select ('d0000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid uid, date '2026-10-18' + w * 7 ws, p,
+                        timestamptz '2026-10-19T05:00:00Z' + (w * 7 + case p when 'B' then 4 else 0 end) * interval '1 day' + k * interval '1 minute' t
+           from generate_series(1, 40) g, generate_series(0, 8) w, (values ('A'), ('B')) pp(p), generate_series(1, 35) k) g`, [L]);
+  await q(`analyze`);
+  const timeIt = async (fn) => { await fn(); const t = Date.now(); const r = await fn(); return [Date.now() - t, r]; };
+  const [msW, rLW] = await timeIt(() => wk(FRI, '2026-12-06', null, true, L));
+  const [msP, rLP] = await timeIt(() => row(`select hifz_group_progress($1, '2026-12-06', 'A', $2::timestamptz, null, true) r`, [L, FRI]).then((x) => x.r));
+  console.log(`     нагрузка: hifz_group_progress_week ${msW} мс, hifz_group_progress (прошлая часть) ${msP} мс; прочтений ${(await row(`select count(*)::int c from readings where gym_id = $1`, [L])).c}`);
+  ok(`нагрузка: неделя < 300 мс (${msW} мс), 40 учеников, у всех A и B on_time`, msW < 300 && rLW.students.length === 40
+    && rLW.students.every((s) => s.parts.A.status === 'on_time' && s.parts.B.status === 'on_time' && s.parts.A.n === 35));
+  ok(`нагрузка: часть < 300 мс (${msP} мс)`, msP < 300 && rLP.students.length === 40 && rLP.students.every((s) => s.lesson.status === 'on_time'));
+
+  // ----- Миграция 29 поверх данных прода -----
+  const before29 = (f) => f < '20261220000029';
+  const lg12 = await freshDb();
+  await applyMigrations(lg12, before29);
+  const pid = 'e0000000-0000-4000-8000-000000000029';
+  await lg12.query(`insert into auth.users values ($1)`, [pid]);
+  await lg12.query(`insert into profiles (id, tg_id, display_name) values ($1, 12900, 'p')`, [pid]);
+  const pgx = (await lg12.query(`insert into gyms (name, invite_code) values ('Прод 29', 'PROD29') returning id`)).rows[0].id;
+  await lg12.query(`insert into gym_members (gym_id, user_id, role) values ($1, $2, 'student')`, [pgx, pid]);
+  await lg12.query(`insert into week_pages (gym_id, user_id, week_start, page_a, page_b, reps) values ($1, $2, '2026-03-01', 20, 21, 30)`, [pgx, pid]);
+  await lg12.query(`insert into readings (user_id, id, gym_id, kind, week_start, part, read_at) values ($1, gen_random_uuid(), $2, 'page', '2026-03-01', 'A', '2026-03-02T05:00:00Z')`, [pid, pgx]);
+  const cnt29 = async () => (await lg12.query(`select (select count(*) from readings)::int r, (select count(*) from week_pages)::int w, (select count(*) from progress_views)::int v`)).rows[0];
+  const b29 = await cnt29();
+  try { await applyMigrations(lg12, (f) => !before29(f)); ok('миграция 29 применяется поверх данных прода', true); }
+  catch (e) { ok('миграция 29 применяется поверх данных прода: ' + e.message, false); }
+  ok('миграция 29: readings, week_pages, progress_views целы', JSON.stringify(await cnt29()) === JSON.stringify(b29));
+  await lg12.close();
+  await d12.close();
 }
 
 if (FAILS) { process.exitCode = 1; console.log(`\nЕСТЬ ПАДЕНИЯ: ${FAILS}`); } else console.log('\nВсе проверки БД прошли');
