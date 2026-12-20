@@ -3,15 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import { Chip } from '../../components/ui/Chip';
 import { Segmented } from '../../components/ui/Segmented';
 import { Spinner } from '../../components/ui/Spinner';
-import { useGroupProgress } from '../../lib/api/progress';
+import { useGroupProgress, useGroupProgressWeek } from '../../lib/api/progress';
 import { useQueueOps } from '../../lib/api/reading';
 import { useAuth } from '../../lib/auth';
-import { dayLabel, hhmm, partLabel, resolveView, sortFor, summary, type ProgressView } from '../../lib/group-progress';
+import { dayLabel, hhmm, lessonSummary, partLabel, partToWeek, resolveView, sortFor, summary, weekToPart, type ProgressView } from '../../lib/group-progress';
 import { weekdayTime } from '../../lib/hifz-week';
 import { fmt, useT } from '../../lib/i18n';
 import { isStaff, useMe } from '../../lib/me';
 import { savePrefs, usePrefs } from '../../lib/prefs';
 import { ProgressRow } from './ProgressRow';
+import { WeekProgressView } from './WeekProgressView';
 
 type Sel = { week: string; part: 'A' | 'B' } | null;
 
@@ -21,6 +22,7 @@ type Sel = { week: string; part: 'A' | 'B' } | null;
  * Один экран для ученика, устаза и владельца. Строка любого ученика открывает его прогресс за период /progress/:id
  * у всех ролей (student-progress AC-2, меняет GP-18 и GP-21): одногруппнику там видны только цифры.
  * Порядок «↓ Больше всех / ↑ Меньше всех» хранится на устройстве (prefs.progressOrder, AC-2c), по умолчанию — меньше всех.
+ * Вид «Части / Недели» — тоже на устройстве (prefs.progressView, AC-45); переход между видами сохраняет неделю (AC-52).
  */
 export function ProgressPage() {
   const t = useT();
@@ -32,14 +34,20 @@ export function ProgressPage() {
   const gid = me.data?.group?.id;
   const [sel, setSel] = useState<Sel>(null);
   const [picked, setPicked] = useState<ProgressView | null>(null);
-  const { progressOrder } = usePrefs();
-  const q = useGroupProgress(gid, sel);
+  const [weekSel, setWeekSel] = useState<string | null>(null);
+  const { progressOrder, progressView } = usePrefs();
+  const weeks = progressView === 'weeks';
+  // Запрос идёт только у видимого вида: невидимый не дёргает сервер раз в минуту
+  const q = useGroupProgress(gid, sel, !weeks);
+  const qw = useGroupProgressWeek(gid, weekSel, weeks);
   const ops = useQueueOps(staff ? undefined : uid);
   const pending = ops.filter((o) => !o.ackedAt).length;
   const p = q.data;
   const view = p ? resolveView(p, picked) : null;
   const rows = useMemo(() => (p && view ? sortFor(p.students, view, progressOrder) : []), [p, view, progressOrder]);
-  const sum = p && view ? summary(p.students, view) : null;
+  const sum = p && view && view !== 'lesson' ? summary(p.students, view) : null;
+  // «Итог части» — строка статусов (AC-47, AC-49) вместо «Дошли до цели»
+  const lsum = p && view === 'lesson' ? lessonSummary(p.students) : null;
   const dayT = { today: t.time.today, yesterday: t.progress.yesterday, days: t.time.days };
   // Нет сети (запрос на паузе) или сервер не ответил: на экране — сохранённые данные или «Не удалось загрузить» (GP-16)
   const failed = q.isError || q.fetchStatus === 'paused';
@@ -63,6 +71,15 @@ export function ProgressPage() {
     setPicked(null); // новая часть открывается на своём последнем дне или на итоге (GP-14)
   };
 
+  // AC-52: «Части» → «Недели» — неделя выбранной части; «Недели» → «Части» — часть B этой недели, если её урок
+  // начался, иначе A. Пока данных нет — вид по умолчанию на сервере.
+  const switchView = (v: 'parts' | 'weeks') => {
+    if (v === progressView) return;
+    if (v === 'weeks') setWeekSel(p ? partToWeek(p) : null);
+    else goPart(qw.data ? weekToPart(qw.data) : null);
+    savePrefs({ progressView: v });
+  };
+
   return (
     <>
       <div className="mb-3 flex flex-wrap items-end gap-2.5">
@@ -72,7 +89,22 @@ export function ProgressPage() {
         </div>
       </div>
 
-      {!p ? (
+      <div className="mb-3">
+        <Segmented
+          value={progressView}
+          onChange={switchView}
+          ariaLabel={t.progress.viewLabel}
+          testId="progress-view"
+          options={[
+            { value: 'parts', label: t.progress.viewParts },
+            { value: 'weeks', label: t.progress.viewWeeks },
+          ]}
+        />
+      </div>
+
+      {weeks ? (
+        <WeekProgressView q={qw} pending={pending} onWeek={setWeekSel} />
+      ) : !p ? (
         failed ? (
           <div className="card text-center" data-testid="progress-fail">
             <p className="mb-3">{t.progress.loadFail}</p>
@@ -171,7 +203,12 @@ export function ProgressPage() {
             <>
               {sum && (
                 <div className="num mb-2 text-[15px] font-bold" data-testid="progress-summary">
-                  {fmt(view === 'lesson' ? t.progress.reachedCount : t.progress.normDone, sum)}
+                  {fmt(t.progress.normDone, sum)}
+                </div>
+              )}
+              {lsum && (
+                <div className="num mb-2 text-[15px] font-bold" data-testid="progress-summary">
+                  {fmt(t.progress.statusLine, lsum)}
                 </div>
               )}
               <div className="mb-2">

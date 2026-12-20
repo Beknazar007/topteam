@@ -120,8 +120,8 @@ export function useQueueRunner(uid: string | undefined, enabled: boolean) {
       },
       onFlushed: () => {
         // Фрагменты заучивания (этап 4) — те же нажатия, счётчики в student_goals / goal_detail;
-        // group_progress — своя строка в «Прогрессе группы» после отправки нажатий (GP-16)
-        for (const k of [WEEK_KEY, STATS_KEY, 'student_goals', 'goal_detail', 'group_progress']) void qc.invalidateQueries({ queryKey: [k] });
+        // group_progress(_week) — своя строка в «Прогрессе группы» (части и недели) после отправки нажатий (GP-16)
+        for (const k of [WEEK_KEY, STATS_KEY, 'student_goals', 'goal_detail', 'group_progress', 'group_progress_week']) void qc.invalidateQueries({ queryKey: [k] });
       },
     });
     const flush = () => void q.flush();

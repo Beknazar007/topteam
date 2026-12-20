@@ -217,7 +217,8 @@ export function statusLabel(cell: { status: PartStatus; reached_on: string | nul
     case 'on_time':
       return t.onTime;
     case 'late':
-      return fmt(t.late, { day: cell.reached_on ? `${t.days[dowOf(cell.reached_on)]} ${ddmm(cell.reached_on)}` : '' }).replace(/ · $/, '');
+      // День и дата — через неразрывный пробел: при переносе «Пт 18.12» не разрывается между строками
+      return fmt(t.late, { day: cell.reached_on ? `${t.days[dowOf(cell.reached_on)]}\u00a0${ddmm(cell.reached_on)}` : '' }).replace(/ · $/, '');
     case 'missed':
       return t.missed;
     default:

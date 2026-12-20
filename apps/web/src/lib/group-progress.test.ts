@@ -242,20 +242,21 @@ describe('statusSummary (AC-49)', () => {
 });
 
 describe('statusLabel (AC-46, AC-47)', () => {
+  // между днём и датой — неразрывный пробел (\u00a0), чтобы «Пт 18.12» переносился целиком
   it('четыре вида подписи', () => {
     expect(statusLabel(cell('on_time', 30, '2026-12-16'), 30, tS)).toBe('✓ Вовремя');
-    expect(statusLabel(cell('late', 30, '2026-12-18'), 30, tS)).toBe('⏱ Позже · Пт 18.12');
+    expect(statusLabel(cell('late', 30, '2026-12-18'), 30, tS)).toBe('⏱ Позже · Пт\u00a018.12');
     expect(statusLabel(cell('missed', 23), 30, tS)).toBe('✗ Не дошёл');
     expect(statusLabel(cell('running', 12), 30, tS)).toBe('Идёт · 12/30');
   });
   it('день недели — по дате из ответа, пояс телефона не важен', () => {
     // dowOf считает от полуночи Бишкека; дата — строка, поэтому результат не зависит от TZ процесса
-    expect(statusLabel(cell('late', 30, '2026-12-17'), 30, tS)).toBe('⏱ Позже · Чт 17.12');
-    expect(statusLabel(cell('late', 30, '2026-12-20'), 30, tS)).toBe('⏱ Позже · Вс 20.12');
+    expect(statusLabel(cell('late', 30, '2026-12-17'), 30, tS)).toBe('⏱ Позже · Чт\u00a017.12');
+    expect(statusLabel(cell('late', 30, '2026-12-20'), 30, tS)).toBe('⏱ Позже · Вс\u00a020.12');
   });
   it('ky', () => {
     const k: StatusDict = { onTime: DICTS.ky.progress.stOnTime, late: DICTS.ky.progress.stLate, missed: DICTS.ky.progress.stMissed, running: DICTS.ky.progress.stRunning, days: DICTS.ky.time.days };
-    expect(statusLabel(cell('late', 30, '2026-12-18'), 30, k)).toBe('⏱ Кечигип · Жм 18.12');
+    expect(statusLabel(cell('late', 30, '2026-12-18'), 30, k)).toBe('⏱ Кечигип · Жм\u00a018.12');
   });
   it('цвет статуса — классы темы', () => {
     expect([statusTone('on_time'), statusTone('late'), statusTone('missed'), statusTone('running')]).toEqual(['text-ok', 'text-gold', 'text-err', 'text-muted']);
