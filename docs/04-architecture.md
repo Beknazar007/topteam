@@ -59,6 +59,13 @@ webhook и отправки — чистые модули `_shared/webhook-core.
 `hifz_plan_tick()`: ежедневное напоминание о плане (`hifz_plan_day`, окно 3 ч от `remind_at`, переключатель
 `profiles.notify_plan`) и недельный отчёт `chat_reports.kind = 'plan'` (Вс 23:59 … Пн 00:15, имена с упоминанием).
 
+**«Прогресс группы» по неделям (этап 1b, миграция 029).** Два вида на `/progress` — «Части» (`group_progress`) и
+«Недели» (`group_progress_week(p_gym, p_week)`, 8 недель назад; части — 16 назад), выбор в `kz.prefs.progressView`.
+Статус части «Вовремя / Позже / Не дошёл» считает одна функция `hifz_part_reach` — оконная выборка
+`row_number()` по прочтениям группы (`read_at`, затем `created_at`): n-е прочтение, где n — цель недели, и есть момент
+«дошёл»; сравнение с началом урока — `hifz_part_status`. Ученику по одногруппнику отдаются только число, цель, статус и
+дата «дошёл» без времени.
+
 **Фронтенд.** `apps/web/src/features/`: `reading` (Чтение, Неделя), `hifz` (Заучивание), `mushaf`, `errors`,
 `students` (устаз), `progress` (прогресс группы и ученика), `plan` (план группы), `group`, `more` (настройки, импорт), `guide` (сторис «Как пользоваться»), `auth`, `onboarding`.
 Мусхаф — статика `public/mushaf/mushaf-data.js` (SHA-256 проверяется в vitest и `postbuild`), кеш Workbox CacheFirst.
