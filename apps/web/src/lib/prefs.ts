@@ -13,12 +13,13 @@ export interface Prefs {
   guideSeen: number[]; // просмотренные главы «Как пользоваться» (gseen в reference)
   guideAuto: boolean; // «Как пользоваться» уже показан сам при первом входе ученика (один раз)
   partsOpen: boolean; // «Чтение»: карточки частей A/B развёрнуты (по умолчанию — одна тонкая строка, reading-compact)
+  progressView: 'parts' | 'weeks'; // вид «Прогресса группы»: «Части» (привычный, по умолчанию) или «Недели» (student-progress AC-45)
   progressOrder: 'least' | 'most'; // порядок «Прогресса группы» и «Учеников» плана: «Меньше всех» сверху по умолчанию (student-progress AC-2c)
 }
 
 export const PREFS_KEY = 'kz.prefs';
 // Умолчания — как в старом приложении (def() в reference/hifz/app.js)
-export const DEFAULT_PREFS: Prefs = { view: 'frame', flowFs: 32, awake: true, haptic: true, sound: false, mushafPage: 1, studentsSort: 'behind', guideSeen: [], guideAuto: false, partsOpen: false, progressOrder: 'least' };
+export const DEFAULT_PREFS: Prefs = { view: 'frame', flowFs: 32, awake: true, haptic: true, sound: false, mushafPage: 1, studentsSort: 'behind', guideSeen: [], guideAuto: false, partsOpen: false, progressView: 'parts', progressOrder: 'least' };
 export const FLOW_FS_MIN = 22;
 export const FLOW_FS_MAX = 56;
 
@@ -29,6 +30,7 @@ function sanitize(raw: Partial<Prefs>): Prefs {
   p.mushafPage = Math.max(1, Math.min(604, Math.round(Number(p.mushafPage) || 1)));
   if (p.studentsSort !== 'name') p.studentsSort = 'behind';
   if (p.progressOrder !== 'most') p.progressOrder = 'least';
+  if (p.progressView !== 'weeks') p.progressView = 'parts';
   for (const k of ['awake', 'haptic', 'sound', 'guideAuto', 'partsOpen'] as const) p[k] = Boolean(p[k]);
   p.guideSeen = Array.isArray(p.guideSeen) ? [...new Set(p.guideSeen.filter((n) => Number.isInteger(n) && n >= 0 && n < 50))] : [];
   return p;

@@ -1,6 +1,20 @@
 import { DICTS } from './i18n';
+import { fmt } from './i18n/fmt';
 import {
   barPct,
+  lessonStatus,
+  lessonSummary,
+  partToWeek,
+  sortWeek,
+  statusLabel,
+  statusTone,
+  weekLabel,
+  weekSummary,
+  weekToPart,
+  type PartStatus,
+  type StatusDict,
+  type WeekCell,
+  type WeekStudent,
   dayLabel,
   hhmm,
   initialView,
@@ -156,5 +170,110 @@ describe('вид при открытии (GP-9, GP-14)', () => {
     expect(resolveView(p, null)).toBe('2026-12-15');
     expect(resolveView(p, 'lesson')).toBe('2026-12-15'); // итога ещё нет
     expect(resolveView({ ...p, lesson_done: true }, 'lesson')).toBe('lesson');
+  });
+});
+
+// ===== Этап 1b (student-progress AC-47…AC-52) =====
+const cell = (status: PartStatus, n = 30, reached_on: string | null = null): WeekCell => ({ status, n, reached_on });
+const wst = (name: string, A: WeekCell, B: WeekCell): WeekStudent => ({ user_id: `id-${name}`, name, me: false, reps: 30, parts: { A, B } });
+const tS: StatusDict = {
+  onTime: DICTS.ru.progress.stOnTime,
+  late: DICTS.ru.progress.stLate,
+  missed: DICTS.ru.progress.stMissed,
+  running: DICTS.ru.progress.stRunning,
+  days: DICTS.ru.time.days,
+};
+
+describe('sortWeek (AC-50)', () => {
+  // Айбек — A ✓, B ✓; Бакыт — A ⏱, B ✓; Эмир — A ✗, B ⏱; Нурлан — A ✗, B ✗
+  const ex = [
+    wst('Айбек', cell('on_time'), cell('on_time')),
+    wst('Бакыт', cell('late'), cell('on_time')),
+    wst('Эмир', cell('missed', 23), cell('late')),
+    wst('Нурлан', cell('missed', 10), cell('missed', 5)),
+  ];
+  const names = (r: WeekStudent[]) => r.map((s) => s.name).join();
+  it('«Меньше всех» → Нурлан, Эмир, Бакыт, Айбек (по умолчанию)', () => {
+    expect(names(sortWeek(ex))).toBe('Нурлан,Эмир,Бакыт,Айбек');
+    expect(names(sortWeek(ex, 'least'))).toBe('Нурлан,Эмир,Бакыт,Айбек');
+  });
+  it('«Больше всех» → Айбек, Бакыт, Эмир, Нурлан', () => {
+    expect(names(sortWeek(ex, 'most'))).toBe('Айбек,Бакыт,Эмир,Нурлан');
+  });
+  it('«Идёт» не считается в ключах 1–2, но считается в сумме прочтений', () => {
+    const a = wst('А', cell('on_time'), cell('running', 25));
+    const b = wst('Б', cell('on_time'), cell('missed', 10));
+    // по ключам 1–2 равны (1 дошедшая, 1 вовремя), решает сумма: А 55, Б 40
+    expect(names(sortWeek([a, b], 'least'))).toBe('Б,А');
+    expect(names(sortWeek([a, b], 'most'))).toBe('А,Б');
+  });
+  it('при равенстве — имя А→Я в обоих порядках', () => {
+    const x = [wst('Я', cell('missed', 0), cell('running', 0)), wst('А', cell('missed', 0), cell('running', 0))];
+    expect(names(sortWeek(x, 'least'))).toBe('А,Я');
+    expect(names(sortWeek(x, 'most'))).toBe('А,Я');
+  });
+});
+
+describe('statusSummary (AC-49)', () => {
+  it('пример AC-50: «Вовремя: 3 · Позже: 2 · Не дошли: 3»', () => {
+    const w = {
+      students: [
+        wst('Айбек', cell('on_time'), cell('on_time')),
+        wst('Бакыт', cell('late'), cell('on_time')),
+        wst('Эмир', cell('missed'), cell('late')),
+        wst('Нурлан', cell('missed'), cell('missed')),
+      ],
+    };
+    const s = weekSummary(w);
+    expect(s).toEqual({ k: 3, m: 2, x: 3, started: 8 });
+    expect(fmt(DICTS.ru.progress.statusLine, s)).toBe('Вовремя: 3 · Позже: 2 · Не дошли: 3');
+  });
+  it('неделя без начавшихся уроков → started 0', () => {
+    expect(weekSummary({ students: [wst('А', cell('running', 3), cell('running', 0))] }).started).toBe(0);
+  });
+  it('итог части — одна часть; старый кеш без status — по reached', () => {
+    const a = st('a', [10], { lesson: 30 });
+    const b = st('b', [10], { lesson: 20 });
+    const c = { ...st('c', [10], { lesson: 30 }), lesson: { read: 30, reached: true, status: 'late' as const, reached_on: '2026-12-18' } };
+    expect(lessonSummary([a, b, c])).toEqual({ k: 1, m: 1, x: 1, started: 3 });
+    expect(lessonSummary([st('d', [1])]).started).toBe(0);
+    expect(lessonStatus({ read: 3, reached: false })).toBe('missed');
+  });
+});
+
+describe('statusLabel (AC-46, AC-47)', () => {
+  it('четыре вида подписи', () => {
+    expect(statusLabel(cell('on_time', 30, '2026-12-16'), 30, tS)).toBe('✓ Вовремя');
+    expect(statusLabel(cell('late', 30, '2026-12-18'), 30, tS)).toBe('⏱ Позже · Пт 18.12');
+    expect(statusLabel(cell('missed', 23), 30, tS)).toBe('✗ Не дошёл');
+    expect(statusLabel(cell('running', 12), 30, tS)).toBe('Идёт · 12/30');
+  });
+  it('день недели — по дате из ответа, пояс телефона не важен', () => {
+    // dowOf считает от полуночи Бишкека; дата — строка, поэтому результат не зависит от TZ процесса
+    expect(statusLabel(cell('late', 30, '2026-12-17'), 30, tS)).toBe('⏱ Позже · Чт 17.12');
+    expect(statusLabel(cell('late', 30, '2026-12-20'), 30, tS)).toBe('⏱ Позже · Вс 20.12');
+  });
+  it('ky', () => {
+    const k: StatusDict = { onTime: DICTS.ky.progress.stOnTime, late: DICTS.ky.progress.stLate, missed: DICTS.ky.progress.stMissed, running: DICTS.ky.progress.stRunning, days: DICTS.ky.time.days };
+    expect(statusLabel(cell('late', 30, '2026-12-18'), 30, k)).toBe('⏱ Кечигип · Жм 18.12');
+  });
+  it('цвет статуса — классы темы', () => {
+    expect([statusTone('on_time'), statusTone('late'), statusTone('missed'), statusTone('running')]).toEqual(['text-ok', 'text-gold', 'text-err', 'text-muted']);
+  });
+});
+
+describe('переход «Части» ↔ «Недели» (AC-52)', () => {
+  const info = (done: boolean) => ({ from: 0, to: 0, done });
+  it('«Недели» → «Части»: B, если урок B начался, иначе A', () => {
+    expect(weekToPart({ week_start: '2026-12-13', parts: { A: info(true), B: info(true) } })).toEqual({ week: '2026-12-13', part: 'B' });
+    expect(weekToPart({ week_start: '2026-12-13', parts: { A: info(true), B: info(false) } })).toEqual({ week: '2026-12-13', part: 'A' });
+    expect(weekToPart({ week_start: '2026-12-20', parts: { A: info(false), B: info(false) } })).toEqual({ week: '2026-12-20', part: 'A' });
+  });
+  it('«Части» → «Недели»: неделя выбранной части', () => {
+    expect(partToWeek({ week_start: '2026-12-13' })).toBe('2026-12-13');
+  });
+  it('weekLabel — «Неделя 13.12 – 20.12», через год — «Неделя 27.12 – 03.01»', () => {
+    expect(weekLabel('2026-12-13', DICTS.ru.progress.week)).toBe('Неделя 13.12 – 20.12');
+    expect(weekLabel('2026-12-27', DICTS.ru.progress.week)).toBe('Неделя 27.12 – 03.01');
   });
 });

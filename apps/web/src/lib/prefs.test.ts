@@ -17,3 +17,20 @@ describe('prefs: порядок «Прогресса группы» (student-pro
     expect(JSON.parse(localStorage.getItem(PREFS_KEY)!).progressOrder).toBe('most');
   });
 });
+
+describe('prefs: вид «Прогресса группы» (student-progress AC-45)', () => {
+  beforeEach(() => localStorage.clear());
+  it('по умолчанию — «Части»', () => {
+    expect(DEFAULT_PREFS.progressView).toBe('parts');
+    expect(loadPrefs().progressView).toBe('parts');
+  });
+  it('неизвестное значение → «Части»', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ progressView: 'days' }));
+    expect(loadPrefs().progressView).toBe('parts');
+  });
+  it('выбор «Недели» сохраняется и не трогает порядок', () => {
+    savePrefs({ progressView: 'weeks' });
+    expect(loadPrefs().progressView).toBe('weeks');
+    expect(loadPrefs().progressOrder).toBe('least');
+  });
+});

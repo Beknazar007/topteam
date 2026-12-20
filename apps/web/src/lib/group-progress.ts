@@ -16,7 +16,8 @@ export interface ProgressStudent {
   me: boolean;
   reps: number; // цель на ту неделю
   total: number; // живой итог части
-  lesson: { read: number; reached: boolean } | null; // итог к уроку (после начала урока сдачи)
+  /** Итог к уроку (после начала урока сдачи). status и reached_on — этап 1b; в старом офлайн-кеше их может не быть. */
+  lesson: { read: number; reached: boolean; status?: PartStatus; reached_on?: string | null } | null;
   days: ProgressDay[];
   /** У всех ролей: строка открывает прогресс ученика /progress/<id> (student-progress AC-2). */
   user_id: string;
@@ -41,10 +42,47 @@ export interface GroupProgress {
   _fetchedAt: number;
 }
 
+/**
+ * Статус части (student-progress, этап 1b): «on_time» — дошёл до цели до начала урока сдачи, «late» — в начале урока
+ * или позже, «missed» — неотменённых прочтений меньше цели, «running» — урок ещё не начался (статуса нет).
+ */
+export type PartStatus = 'on_time' | 'late' | 'missed' | 'running';
+export interface WeekCell {
+  n: number; // неотменённые прочтения части на момент запроса
+  status: PartStatus;
+  reached_on: string | null; // день «дошёл» по Бишкеку, только у on_time / late
+}
+export interface WeekStudent {
+  user_id: string;
+  name: string;
+  me: boolean;
+  reps: number; // цель на ту неделю
+  parts: { A: WeekCell; B: WeekCell };
+}
+export interface WeekPartInfo {
+  from: number; // мс эпохи
+  to: number; // начало урока сдачи
+  done: boolean; // урок уже начался
+}
+/** Ответ group_progress_week (AC-46). */
+export interface WeekProgress {
+  week_start: string;
+  week_end: string;
+  today: string;
+  server_now: number;
+  prev: string | null;
+  next: string | null;
+  parts: { A: WeekPartInfo; B: WeekPartInfo };
+  group_assigned: boolean;
+  staff: boolean;
+  students: WeekStudent[];
+  _fetchedAt: number;
+}
+
 /** Выбранный вид: дата дня части или «Итог части». */
 export type ProgressView = string | 'lesson';
 
-const byName = (a: ProgressStudent, b: ProgressStudent) => a.name.localeCompare(b.name);
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 export const dayOf = (s: ProgressStudent, date: string) => s.days.find((d) => d.date === date);
 
 /**
@@ -121,4 +159,85 @@ export function resolveView(p: Pick<GroupProgress, 'focus' | 'lesson_done' | 'da
 export function hhmm(ms: number): string {
   const d = new Date(ms + 6 * 3_600_000);
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}
+
+// ===== Этап 1b: статусы частей и вид «Недели» =====
+
+const reached = (s: PartStatus) => s === 'on_time' || s === 'late';
+
+/** Статус строки «Итога части»; у старого кеша без status — по reached (только дошёл / не дошёл). */
+export function lessonStatus(l: NonNullable<ProgressStudent['lesson']>): PartStatus {
+  return l.status ?? (l.reached ? 'on_time' : 'missed');
+}
+
+/**
+ * AC-50: «Меньше всех» — (1) дошедших частей ↑, (2) «Вовремя» ↑, (3) сумма прочтений ↑, (4) имя А→Я;
+ * «Больше всех» — ключи 1–3 ↓. Часть «Идёт» в ключах 1–2 не считается (у неё ещё нет статуса), в ключе 3 — считается.
+ */
+export function sortWeek(students: readonly WeekStudent[], order: ProgressOrder = 'least'): WeekStudent[] {
+  const k = dir(order);
+  const key = (s: WeekStudent) => {
+    const cells = [s.parts.A, s.parts.B];
+    return [cells.filter((c) => reached(c.status)).length, cells.filter((c) => c.status === 'on_time').length, cells.reduce((a, c) => a + c.n, 0)];
+  };
+  return [...students].sort((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    return k * (ka[0] - kb[0]) || k * (ka[1] - kb[1]) || k * (ka[2] - kb[2]) || byName(a, b);
+  });
+}
+
+/** AC-49: k — «Вовремя», m — «Позже», x — «Не дошли»; started — частей с начавшимся уроком (0 → «Неделя идёт…»). */
+export function statusSummary(statuses: readonly PartStatus[]): { k: number; m: number; x: number; started: number } {
+  const k = statuses.filter((s) => s === 'on_time').length;
+  const m = statuses.filter((s) => s === 'late').length;
+  const x = statuses.filter((s) => s === 'missed').length;
+  return { k, m, x, started: k + m + x };
+}
+
+/** Строка итога вида «Недели» — обе части у всех учеников списка. */
+export const weekSummary = (w: Pick<WeekProgress, 'students'>) =>
+  statusSummary(w.students.flatMap((s) => [s.parts.A.status, s.parts.B.status]));
+
+/** Строка итога «Итога части» — одна часть. */
+export const lessonSummary = (students: readonly ProgressStudent[]) =>
+  statusSummary(students.flatMap((s) => (s.lesson ? [lessonStatus(s.lesson)] : [])));
+
+export interface StatusDict {
+  onTime: string; // «✓ Вовремя»
+  late: string; // «⏱ Позже · {day}»
+  missed: string; // «✗ Не дошёл»
+  running: string; // «Идёт · {n}/{reps}»
+  days: string[]; // короткие дни недели, Вс = 0
+}
+
+/** «✓ Вовремя», «⏱ Позже · Пт 18.12», «✗ Не дошёл», «Идёт · 12/30». День — по дате Бишкека из ответа, без пояса телефона. */
+export function statusLabel(cell: { status: PartStatus; reached_on: string | null; n: number }, reps: number, t: StatusDict): string {
+  switch (cell.status) {
+    case 'on_time':
+      return t.onTime;
+    case 'late':
+      return fmt(t.late, { day: cell.reached_on ? `${t.days[dowOf(cell.reached_on)]} ${ddmm(cell.reached_on)}` : '' }).replace(/ · $/, '');
+    case 'missed':
+      return t.missed;
+    default:
+      return fmt(t.running, { n: cell.n, reps });
+  }
+}
+
+/** Класс цвета статуса (классы темы). */
+export const statusTone = (s: PartStatus) =>
+  s === 'on_time' ? 'text-ok' : s === 'late' ? 'text-gold' : s === 'missed' ? 'text-err' : 'text-muted';
+
+/** AC-52 «Части» → «Недели»: неделя выбранной части. */
+export const partToWeek = (sel: { week_start: string }) => sel.week_start;
+
+/** AC-52 «Недели» → «Части»: часть B этой недели, если её урок уже начался, иначе A. */
+export function weekToPart(w: Pick<WeekProgress, 'week_start' | 'parts'>): { week: string; part: 'A' | 'B' } {
+  return { week: w.week_start, part: w.parts.B.done ? 'B' : 'A' };
+}
+
+/** «Неделя 13.12 – 20.12»: от воскресенья начала до воскресенья следующего урока. */
+export function weekLabel(week: string, word: string): string {
+  return fmt(word, { a: ddmm(week), b: ddmm(addDays(week, 7)) });
 }
