@@ -145,7 +145,8 @@ test.describe(`student-progress · ${ROLE}`, () => {
       [seed.g1],
     );
     if (next > addDays(c.today, 1)) await expectRpcError(backend, ROLE, 'create_group_plan', { ...base, p_due: addDays(c.today, 1) }, 'invalid_due');
-    else expect((await rpc(backend, ROLE, 'group_plan_preview', { p_gym: seed.g1, p_start: c.week, p_page: null, p_due: next })).error).toBeNull();
+    // Урок сегодня или завтра: «завтра» — самая ранняя допустимая дата (сегодня — invalid_due), и урок до неё есть
+    else expect((await rpc(backend, ROLE, 'group_plan_preview', { p_gym: seed.g1, p_start: c.week, p_page: null, p_due: addDays(c.today, 1) })).error).toBeNull();
     expect(await backend.sql(`select 1 from group_plans`)).toHaveLength(0);
     // Второй действующий план — plan_exists
     await createPlan(backend, seed.g1);

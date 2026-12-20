@@ -52,12 +52,13 @@ test.describe(`hifz · ${ROLE}`, () => {
     expect(rows).toHaveLength(0);
   });
 
-  test('AC-4: по ссылке /join/<КОД> после входа становится учеником и попадает на «Чтение»', async ({ page, backend }) => {
+  test('AC-4: по ссылке /join/<КОД> после входа становится учеником и попадает на «Чтение»', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, `/join/${GROUP.code}`);
     await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
     // group-page: у группы уже есть страница — новый ученик сразу на ней, с кнопкой +1
     await expect(page.getByRole('button', { name: /^Прочитал страницу: \+1/ })).toBeVisible();
-    await expect(page.getByText(`Стр. ${PAGE_A}`).first()).toBeVisible();
+    // «Чтение» открывает текущую часть: до урока в Чт — A (64), после — B (65)
+    await expect(page.getByText(`Стр. ${seed.part === 'A' ? PAGE_A : PAGE_A + 1}`).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Чтение' })).toBeVisible();
     const [m] = await backend.sql<{ role: string }>(`select role from gym_members where user_id = $1`, [PEOPLE[ROLE].id]);
     expect(m.role).toBe('student');
