@@ -222,3 +222,55 @@ describe('rollWeek: урок прошёл, а сети нет (ревью эта
     expect(rollWeek(legacy, after).page_a).toBe(66);
   });
 });
+
+describe('progress-catchup: очередь на нескольких неделях (AC-14)', () => {
+  const now = Date.parse('2026-12-22T12:00:00+06:00');
+  const part = (count: number) => ({ from: 0, to: 0, count, on_time: count, before_today: count, today: 0 });
+  const wk = (week: string, a: number, b: number): StudentWeek => ({
+    week_start: week, assigned: true, page_a: 64, page_b: 65, reps: 30, lesson_sun: '18:00', lesson_thu: '21:00',
+    parts: { A: part(a), B: part(b) }, days: [],
+    verdicts: { a_passed: null, a_comment: null, b_passed: null, b_comment: null },
+    server_now: now, _fetchedAt: 100, past: true,
+  });
+  const queue = [
+    ...[1, 2, 3].map((n) => ({ ...op(n, { week: '2026-12-13', part: 'A' }), at: now + n }) as QueueOp),
+    ...[4, 5].map((n) => ({ ...op(n, { week: '2026-12-20', part: 'B' }), at: now + n }) as QueueOp),
+  ];
+
+  it('очередь 13.12 A ×3 и 20.12 B ×2: экран 13.12 — A +3, экран 20.12 — B +2; чужие нажатия не учитываются', () => {
+    const w13 = applyPending(wk('2026-12-13', 22, 30), queue, now);
+    const w20 = applyPending(wk('2026-12-20', 10, 4), queue, now);
+    expect([w13.parts.A.count, w13.parts.B.count]).toEqual([25, 30]);
+    expect([w20.parts.A.count, w20.parts.B.count]).toEqual([10, 6]);
+  });
+
+  it('pendingCount считает нажатия всех недель; prune по неделе не трогает другую', async () => {
+    let t = 5000;
+    const send: Sender = async (ops) => ({ results: ops.map((o) => ({ id: o.id, status: 'ok' })) });
+    const q = new OfflineQueue('k2', send, { now: () => t });
+    queue.forEach((o) => q.enqueue(o));
+    expect(q.pendingCount()).toBe(5);
+    await q.flush();
+    expect(q.pendingCount()).toBe(0);
+    t = 6000;
+    q.prune(5500, (o) => o.kind === 'page' && o.week === '2026-12-13');
+    expect(q.snapshot().map((o) => o.week)).toEqual(['2026-12-20', '2026-12-20']);
+    // Экран 20.12, загруженный до ответа сервера, по-прежнему видит свои 2 нажатия: счётчик не падает
+    expect(applyPending({ ...wk('2026-12-20', 10, 4), _fetchedAt: 4000 }, q.snapshot(), now).parts.B.count).toBe(6);
+  });
+
+  it('pruneAcked убирает только доставленные раньше порога; недоставленные остаются', async () => {
+    let t = 1000;
+    const send: Sender = async (ops) => ({ results: ops.map((o) => ({ id: o.id, status: 'ok' })) });
+    const q = new OfflineQueue('k3', send, { now: () => t });
+    q.enqueue(op(1));
+    await q.flush();
+    t = 9000;
+    q.enqueue(op(2));
+    await q.flush();
+    q.enqueue(op(3));
+    q.pruneAcked(5000);
+    expect(q.snapshot().map((o) => o.id)).toEqual(['id-2', 'id-3']);
+    expect(JSON.parse(localStorage.getItem('k3')!).map((o: QueueOp) => o.id)).toEqual(['id-2', 'id-3']);
+  });
+});

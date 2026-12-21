@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chip } from '../../components/ui/Chip';
 import { Segmented } from '../../components/ui/Segmented';
+import { OrderButton } from './OrderButton';
 import { Spinner } from '../../components/ui/Spinner';
 import { useGroupProgress, useGroupProgressWeek } from '../../lib/api/progress';
 import { useQueueOps } from '../../lib/api/reading';
@@ -80,30 +81,34 @@ export function ProgressPage() {
     savePrefs({ progressView: v });
   };
 
+  // AC-2a: кнопка порядка видна, когда виден список
+  const listShown = weeks ? (qw.data?.students.length ?? 0) > 0 : (p?.students.length ?? 0) > 0;
+
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-end gap-2.5">
+      {/* progress-catchup AC-1: заголовок 22px без подзаголовка, «Части | Недели» и кнопка порядка — один ряд 44px */}
+      <h1 className="mb-2 text-[22px] font-black leading-tight tracking-tight" data-testid="progress-title">
+        {t.progress.title}
+      </h1>
+      <div className="mb-2 flex items-center gap-2" data-testid="progress-head">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[28px] font-black leading-tight tracking-tight">{t.progress.title}</h1>
-          <div className="text-sm text-muted">{t.progress.subtitle}</div>
+          <Segmented
+            compact
+            value={progressView}
+            onChange={switchView}
+            ariaLabel={t.progress.viewLabel}
+            testId="progress-view"
+            options={[
+              { value: 'parts', label: t.progress.viewParts },
+              { value: 'weeks', label: t.progress.viewWeeks },
+            ]}
+          />
         </div>
-      </div>
-
-      <div className="mb-3">
-        <Segmented
-          value={progressView}
-          onChange={switchView}
-          ariaLabel={t.progress.viewLabel}
-          testId="progress-view"
-          options={[
-            { value: 'parts', label: t.progress.viewParts },
-            { value: 'weeks', label: t.progress.viewWeeks },
-          ]}
-        />
+        {listShown && <OrderButton />}
       </div>
 
       {weeks ? (
-        <WeekProgressView q={qw} pending={pending} onWeek={setWeekSel} />
+        <WeekProgressView q={qw} pending={pending} onWeek={setWeekSel} staff={staff} />
       ) : !p ? (
         failed ? (
           <div className="card text-center" data-testid="progress-fail">
@@ -144,7 +149,7 @@ export function ProgressPage() {
           </div>
 
           {/* Лента дней прокручивается сама; страница по горизонтали — нет (GP-3) */}
-          <div ref={chipsRef} className="-mx-1 mb-2 overflow-x-auto px-1 pb-1" data-testid="day-chips">
+          <div ref={chipsRef} className="-mx-1 mb-1.5 overflow-x-auto px-1 pb-1" data-testid="day-chips">
             <div className="flex w-max gap-2">
               {p.days.map((d) => (
                 <button
@@ -175,7 +180,7 @@ export function ProgressPage() {
             </div>
           </div>
           {!p.lesson_done && (
-            <p className="mb-2 text-[13px] text-muted" data-testid="lesson-soon">
+            <p className="mb-1.5 text-[13px] leading-snug text-muted" data-testid="lesson-soon">
               {fmt(t.progress.lessonSoon, { when: weekdayTime(p.lesson_at, t.time) })}
             </p>
           )}
@@ -201,28 +206,17 @@ export function ProgressPage() {
             </div>
           ) : (
             <>
+              {/* AC-4: строка итога 13px в одну строку; порядок — кнопка в шапке (AC-2) */}
               {sum && (
-                <div className="num mb-2 text-[15px] font-bold" data-testid="progress-summary">
+                <div className="num mb-2 text-[13px] font-bold leading-snug" data-testid="progress-summary">
                   {fmt(t.progress.normDone, sum)}
                 </div>
               )}
               {lsum && (
-                <div className="num mb-2 text-[15px] font-bold" data-testid="progress-summary">
-                  {fmt(t.progress.statusLine, lsum)}
+                <div className="num mb-2 text-[13px] font-bold leading-snug" data-testid="progress-summary">
+                  {fmt(t.progress.statusLineShort, lsum)}
                 </div>
               )}
-              <div className="mb-2">
-                <Segmented
-                  value={progressOrder}
-                  onChange={(v) => savePrefs({ progressOrder: v })}
-                  ariaLabel={t.progress.orderLabel}
-                  testId="progress-order"
-                  options={[
-                    { value: 'most', label: t.progress.orderMost },
-                    { value: 'least', label: t.progress.orderLeast },
-                  ]}
-                />
-              </div>
               <ul className="grid grid-cols-1 gap-2" data-testid="progress-list">
                 {rows.map((s, i) => (
                   <ProgressRow

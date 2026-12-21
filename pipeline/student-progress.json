@@ -4,7 +4,7 @@
   "branch": "feature/student-progress",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/19",
   "next": "publisher",
-  "waiting_for": "tag_confirm",
+  "waiting_for": null,
   "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
@@ -172,6 +172,12 @@
       "at": "2026-12-21T18:45+06:00",
       "result": "деплой мержей PR #10 и #11 зелёный (web, supabase); тегов не было, в CHANGELOG только 1.0.0 → v2.0.0 (MAJOR: переделка в «Kazyk · Хифз» после 1.0.0 удалила CrossFit-экраны и данные, пользователям нужно заново войти); секция 2.0.0 охватывает PR #3–#11, включая student-progress и chat-report-counts; версия 2.0.0 в apps/web/package.json и package-lock.json; изменения не закоммичены, коммит, пуш и тег ждут «да» человека; ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ — тексты бота о плане и ky-строки",
       "next": "tag_confirm → publisher (режим 2), затем docs"
+    },
+    {
+      "agent": "human",
+      "at": "2026-12-21T19:20+06:00",
+      "result": "tag_confirm открыты: человек «запушь как релиз»; коммит 8667eae, тег v2.0.0, Deploy web success",
+      "next": "publisher"
     }
   ]
 }

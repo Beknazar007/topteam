@@ -8,7 +8,8 @@ const PEER = PEOPLE.nopage.id;
 test.describe(`student-progress · ${ROLE}`, () => {
   test('AC-2, AC-2a: строка ученика → /progress/<id> с «Карточкой ученика»; переключатель порядка есть', async ({ page }) => {
     await loginAs(page, ROLE, '/progress');
-    await expect(page.getByTestId('progress-order').getByRole('button', { name: '↑ Меньше всех' })).toHaveAttribute('aria-pressed', 'true');
+    // Одна кнопка порядка с текущим порядком (progress-catchup AC-2)
+    await expect(page.getByTestId('progress-order')).toHaveText('↑ Меньше всех');
     await rowOf(page, NP).getByRole('button').click();
     await expect(page).toHaveURL(new RegExp(`/progress/${PEER}$`));
     await expect(page.getByTestId('sprog-title')).toHaveText(`Прогресс · ${NP}`);
@@ -74,7 +75,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await goToWeek(page, w.week);
     await expect(page.getByTestId('week-row')).toHaveCount(2);
     await expect(page.getByTestId('week-row').filter({ hasText: NP }).getByTestId('week-cell-A')).toHaveAttribute('data-status', 'missed');
-    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 1 · Позже: 1 · Не дошли: 2');
+    await expect(page.getByTestId('week-summary')).toHaveText('✓ Вовремя 1 · ⏱ Позже 1 · ✗ Не дошли 2');
     await expectNoHScroll(page);
   });
 });

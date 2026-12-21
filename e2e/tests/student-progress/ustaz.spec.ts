@@ -17,10 +17,12 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/progress');
     await showCurrentPart(page, backend, ROLE, seed.g1);
     const order = page.getByTestId('progress-order');
-    await expect(order.getByRole('button', { name: '↑ Меньше всех' })).toHaveAttribute('aria-pressed', 'true');
+    // Одна кнопка порядка с текущим порядком; нажатие — другой порядок (progress-catchup AC-2)
+    await expect(order).toHaveText('↑ Меньше всех');
     const rows = page.getByTestId('progress-row');
     await expect(rows.nth(0)).toContainText(NP);
-    await order.getByRole('button', { name: '↓ Больше всех' }).click();
+    await order.click();
+    await expect(order).toHaveText('↓ Больше всех');
     await expect(rows.nth(0)).toContainText(ST);
     await rowOf(page, ST).getByRole('button').click();
     await expect(page).toHaveURL(new RegExp(`/progress/${STU}$`));
@@ -459,7 +461,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await expect(page.getByTestId('progress-view').getByRole('button', { name: 'Части' })).toHaveAttribute('aria-pressed', 'true');
     await openWeeks(page);
     await goToWeek(page, w.week);
-    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 1 · Позже: 1 · Не дошли: 2');
+    await expect(page.getByTestId('week-summary')).toHaveText('✓ Вовремя 1 · ⏱ Позже 1 · ✗ Не дошли 2');
     await expect(page.getByTestId('me-badge')).toHaveCount(0);
     await expectNoHScroll(page);
     await page.getByTestId('week-row').filter({ hasText: ST }).getByRole('button').click();

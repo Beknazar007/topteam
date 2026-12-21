@@ -8,9 +8,22 @@
 // Отчёт 23:59 и урочное сообщение — один список «Имя — x/цель», сверху прочитавшие меньше всех, внизу больше всех,
 // без деления на «выполнили / не выполнили», без похвалы и совета (решение человека 2026-12-21: на уроке видно,
 // кто сколько прочитал до урока). Не дошедшие до цели — с упоминанием. Отчёт плана — по-прежнему только имена.
+// После списка отчёта 23:59 — блок дочитавших прошлые недели (progress-catchup AC-22…AC-24): похвала одной строкой и
+// «⏱ Өткөн апталарды бүтүргөндөр: Имя (63, 65-бет), …» — без упоминаний, чисел и дат. Нет дочитавших — блока нет.
 
 export type ChatPerson = { user_id?: string; name: string; tg_id?: number | string | null; read?: number; target?: number };
-export type DailyPayload = { kind: 'daily'; date: string; dow: number; total: number; done: ChatPerson[]; missed: ChatPerson[] };
+/** Дочитал прошлые недели с прошлого отчёта 23:59 (AC-22): страницы — по возрастанию недели, как пришли из БД. */
+export type CaughtUp = { user_id?: string; name: string; pages: number[] };
+export type DailyPayload = {
+  kind: 'daily';
+  date: string;
+  dow: number;
+  total: number;
+  done: ChatPerson[];
+  missed: ChatPerson[];
+  /** Нет поля (старые строки журнала) или пусто — блока нет. */
+  caught_up?: CaughtUp[];
+};
 export type LessonPayload = {
   kind: 'lesson';
   week: string;
@@ -71,6 +84,15 @@ const T = {
   lessonGoal: (reps: number) => `Бул бөлүктүн максаты — ${reps} жолу.`,
   // Хвост списка (дошедшие до цели) свёрнут в число, когда иначе не уложиться в 3 сообщения (CR-20)
   reachedMore: (n: number) => `✅ Дагы ${n} шакирт максатка жетти.`,
+  // ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ: ky-похвала дочитавшим и заголовок блока (progress-catchup AC-23, решение человека 7) —
+  // черновик перевода слов человека. ru для справки, в группу не уходит:
+  //   «🌟 Молодцы! Вы закрываете прошлые недели своего плана — отлично, так держать! Но не отставайте от этой недели и от других.»
+  //   «⏱ Дочитали прошлые недели: Айбек (стр. 64), Бакыт (стр. 63, 65)» / свёрнуто — «⏱ Дочитали прошлые недели: <n>»
+  caughtPraise:
+    '🌟 Баракелде! Планыңыздын өткөн апталарын жаап жатасыздар — абдан жакшы, ушундай уланта бериңиздер! ' +
+    'Бирок бул аптадан жана башкалардан артта калбаңыздар.',
+  caughtHead: '⏱ Өткөн апталарды бүтүргөндөр:',
+  caughtCollapsed: (n: number) => `⏱ Өткөн апталарды бүтүргөндөр: ${n} шакирт`,
   // ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ: формулировки отчёта по плану (student-progress AC-37) написал developer
   planHead: (p: PlanPayload) => `📅 ${escapeHtml(p.title)} · ${p.first ?? '?'} → ${p.last ?? '?'}-бет`,
   planDone: 'Пландын бардык беттерин окугандар:',
@@ -116,7 +138,13 @@ function pack(segs: Seg[], limit = TG_LIMIT): string[] {
   return parts;
 }
 
-type Mode = { collapseReached: boolean; shortNames: boolean };
+type Mode = { collapseCaught: boolean; collapseReached: boolean; shortNames: boolean };
+
+/** «Имя (63, 65-бет)»: страницы без повторов (одна страница в двух частях — один раз), в порядке недель. */
+export function caughtEntry(c: CaughtUp): string {
+  const pages = [...new Set(c.pages)];
+  return `${escapeHtml(c.name)} (${pages.join(', ')}-бет)`;
+}
 
 /** «Имя — x/цель»; без чисел в payload — только имя. */
 const withCount = (x: ChatPerson, label: string) =>
@@ -140,6 +168,19 @@ function segments(p: DailyPayload | LessonPayload, m: Mode): Seg[] {
   if (shown.length) segs.push({ items: shown.map((r) => withCount(r.p, label(r))), lines: true });
   const hidden = list.length - shown.length;
   if (hidden) segs.push({ line: T.reachedMore(hidden) });
+  // Блок дочитавших — только в 23:59 (урочное — снимок на начало урока, AC-21). Имена без упоминаний, по алфавиту.
+  // Похвала склеена с началом списка в один элемент: pack не оторвёт её в другое сообщение (AC-24).
+  const caught = p.kind === 'daily' ? [...(p.caught_up ?? [])].filter((c) => c.pages?.length) : [];
+  if (caught.length) {
+    segs.push({ line: '' });
+    if (m.collapseCaught) {
+      segs.push({ line: T.caughtPraise }, { line: T.caughtCollapsed(caught.length) });
+    } else {
+      const items = caught.sort((a, b) => collator.compare(a.name, b.name)).map(caughtEntry);
+      items[0] = `${T.caughtPraise}\n${T.caughtHead} ${items[0]}`;
+      segs.push({ items });
+    }
+  }
   return segs;
 }
 
@@ -164,15 +205,17 @@ export function renderPlanReport(p: PlanPayload): string[] {
 
 /**
  * Снимок отчёта → 1–3 сообщения HTML (CR-14, CR-20).
- * Не помещается в 3 сообщения по 4096 — сначала дошедшие до цели сворачиваются в число, затем имена в упоминаниях
- * сокращаются до 32 символов. Упоминания не выбрасываются никогда.
+ * Не помещается в 3 сообщения по 4096 — по порядку: список дочитавших прошлые недели сворачивается в число (похвала
+ * остаётся, AC-24), затем дошедшие до цели — в «✅ Дагы N…», затем имена в упоминаниях сокращаются до 32 символов.
+ * Упоминания не выбрасываются никогда.
  */
 export function renderChatReport(p: ChatPayload): string[] {
   if (p.kind === 'plan') return renderPlanReport(p);
   const modes: Mode[] = [
-    { collapseReached: false, shortNames: false },
-    { collapseReached: true, shortNames: false },
-    { collapseReached: true, shortNames: true },
+    { collapseCaught: false, collapseReached: false, shortNames: false },
+    { collapseCaught: true, collapseReached: false, shortNames: false },
+    { collapseCaught: true, collapseReached: true, shortNames: false },
+    { collapseCaught: true, collapseReached: true, shortNames: true },
   ];
   let parts: string[] = [];
   for (const m of modes) {

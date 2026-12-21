@@ -32,7 +32,9 @@ describe('i18n (AC-37)', () => {
     const SAME = ['app.name', 'tabs.mushaf', 'tabs.progress', 'onboarding.hello', 'roles.ustaz', 'errors.ustaz', 'more.theme', 'more.ru', 'more.ky',
       'more.secNotify', 'students.groupPages',
       // «Прогресс · <имя>» и названия месяцев в кыргызском обиходе — те же слова (student-progress)
-      'sprog.titleOf', 'sprog.months[12]', 'plan.button'];
+      'sprog.titleOf', 'sprog.months[12]', 'plan.button',
+      // «✓ 1 · ⏱ 0 · ✗ 3» рядом с «⏱ Дочитать» — только значки и числа (progress-catchup AC-4)
+      'progress.statusLineTiny'];
     const flat = (o: unknown, p = ''): [string, unknown][] =>
       o && typeof o === 'object' && !Array.isArray(o)
         ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k))
