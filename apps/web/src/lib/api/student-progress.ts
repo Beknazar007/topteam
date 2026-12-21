@@ -16,6 +16,9 @@ export interface ProgressPart {
   on_time: boolean;
   passed: boolean | null;
   comment: string | null;
+  /** progress-catchup AC-18: «Вовремя / Позже / Не дошёл»; у импортированной недели и в старом кеше — нет. */
+  status?: 'on_time' | 'late' | 'missed' | null;
+  reached_on?: string | null;
 }
 export interface ProgressGoal {
   id: string;

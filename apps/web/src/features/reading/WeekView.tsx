@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ProgressRing } from '../../components/ui/ProgressRing';
 import { Chip } from '../../components/ui/Chip';
-import type { StudentStats, StudentWeek } from '../../lib/api/reading';
+import type { PastWeek, StudentStats, StudentWeek } from '../../lib/api/reading';
 import type { WeekRow } from '../../lib/api/group';
-import { useT } from '../../lib/i18n';
+import { catchUpHref } from '../../lib/catchup';
+import { statusLabel, statusTone, type PartStatus, type StatusDict } from '../../lib/group-progress';
+import { fmt, useT } from '../../lib/i18n';
 import { dateKey, ddmm, dowOf, fmtLeft, pace, paceChip, partStroke, weekdayTime, type Part } from '../../lib/hifz-week';
 import { pageTitle, useMushaf } from '../../lib/mushaf';
 
@@ -41,8 +44,46 @@ export function WeekView({
   weekRows?: WeekRow[];
 }) {
   const t = useT();
+  const nav = useNavigate();
   const { mushaf } = useMushaf();
   const today = dateKey(now);
+  const dict: StatusDict = { onTime: t.progress.stOnTime, late: t.progress.stLate, missed: t.progress.stMissed, running: t.progress.stRunning, days: t.time.days };
+
+  /**
+   * «Прошлые недели» (progress-catchup AC-17): статус каждой части вместо одного чипа на неделю; у ученика у части
+   * «✗ Не дошёл» — «Дочитать A». Импортированная неделя и старый кеш без статусов — прежний чип «вовремя / не успел».
+   */
+  const pastStatus = (x: PastWeek) => {
+    if (x.imported || !x.a_status || !x.b_status) {
+      return <Chip kind={x.on_time ? 'ok' : 'warn'}>{x.on_time ? `✓ ${t.week.weeksOn}` : t.week.late}</Chip>;
+    }
+    const cells: [Part, PartStatus, string | null | undefined, number][] = [
+      ['A', x.a_status, x.a_reached_on, x.a],
+      ['B', x.b_status, x.b_reached_on, x.b],
+    ];
+    return (
+      <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="past-parts">
+        {cells.map(([g, st, on, n]) => (
+          <span key={g} className="inline-flex flex-wrap items-center gap-2">
+            <span className={`num text-[13.5px] font-bold ${statusTone(st)}`} data-testid={`past-status-${g}`} data-status={st}>
+              {g} {statusLabel({ status: st, reached_on: on ?? null, n }, x.reps, dict)}
+              {st === 'missed' && ` · ${n}/${x.reps}`}
+            </span>
+            {st === 'missed' && !readOnly && (
+              <button
+                type="button"
+                onClick={() => nav(catchUpHref(x.week_start, g))}
+                className="h-11 rounded-full border border-gold/50 bg-gold/10 px-3.5 text-[13.5px] font-bold text-gold"
+                data-testid={`catch-up-${g}`}
+              >
+                {fmt(t.week.catchUpPart, { p: g })}
+              </button>
+            )}
+          </span>
+        ))}
+      </div>
+    );
+  };
   const autoPart: Part = now >= w.parts.A.to ? 'B' : 'A';
   const pa = (g: Part) => pace({ count: w.parts[g].count, beforeToday: w.parts[g].before_today, reps: w.reps, from: w.parts[g].from, to: w.parts[g].to, now });
   const pcs = pa(autoPart);
@@ -233,7 +274,7 @@ export function WeekView({
                         {ddmm(x.week_start)} · A {x.a}/{x.reps} · B {x.b}/{x.reps}
                       </div>
                     </div>
-                    <Chip kind={x.on_time ? 'ok' : 'warn'}>{x.on_time ? `✓ ${t.week.weeksOn}` : t.week.late}</Chip>
+                    {pastStatus(x)}
                     {/* Сдача прошлой недели (AC-16): часть B сдаётся уже в следующую неделю, поэтому отметки — и здесь */}
                     {verdictRow(x.week_start)}
                   </div>

@@ -26,7 +26,14 @@ export function ProgressTasks({ tasks }: { tasks: Tasks }) {
                 <span className={`num font-extrabold ${p.count >= p.reps ? 'text-ok' : 'text-gold'}`}>
                   {p.count}/{p.reps}
                 </span>
-                <Chip kind={p.on_time ? 'ok' : 'warn'}>{p.on_time ? t.sprog.onTime : t.sprog.late}</Chip>
+                {/* progress-catchup AC-18: три статуса; старый ответ без status — по on_time */}
+                {p.status === 'late' ? (
+                  <Chip kind="warn">{fmt(t.sprog.lateOn, { date: p.reached_on ? ddmm(p.reached_on) : '' }).replace(/ · $/, '')}</Chip>
+                ) : p.status === 'missed' ? (
+                  <Chip kind="bad">{t.sprog.missed}</Chip>
+                ) : (
+                  <Chip kind={p.on_time ? 'ok' : 'warn'}>{p.on_time ? t.sprog.onTime : t.sprog.late}</Chip>
+                )}
                 {p.passed !== null && <Chip kind={p.passed ? 'ok' : 'bad'}>{p.passed ? t.sprog.passedChip : t.sprog.failedChip}</Chip>}
               </div>
               {p.comment && <p className="mt-1 truncate text-[13px] text-muted">{p.comment}</p>}
