@@ -41,7 +41,7 @@ export const test = base.extend<Opts & { backend: Backend; seed: SeedInfo }>({
         if (sessionStorage.getItem('e2e.init')) return; // только при первом открытии: тест может менять настройки
         sessionStorage.setItem('e2e.init', '1');
         if (th) localStorage.setItem('kz.theme', th as string);
-        if (gs && !localStorage.getItem('kz.prefs')) localStorage.setItem('kz.prefs', JSON.stringify({ guideAuto: true }));
+        if (gs && !localStorage.getItem('kz.prefs')) localStorage.setItem('kz.prefs', JSON.stringify({ guideAuto: true, readingChrome: true }));
       },
       [theme, guideSeen] as const,
     );

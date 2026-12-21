@@ -477,6 +477,13 @@ html.tg-fullscreen .page-chip-mask {
 .dock-pos {
   bottom: calc(62px + var(--safe-bottom) + 10px);
 }
+/* Чистый лист «Чтения» (решение 2026-12-22, как в приложениях мусхафа): нижнее меню уезжает вниз, остаётся маленькая +1 */
+html[data-immersive] .bottom-nav {
+  transform: translateY(110%);
+}
+.dock-pos-low {
+  bottom: calc(var(--safe-bottom) + 14px);
+}
 @media (min-width: 768px) {
   .dock-pos {
     bottom: 24px;

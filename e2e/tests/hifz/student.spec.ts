@@ -14,6 +14,13 @@ const ME = PEOPLE[ROLE].id;
 const plus = (page: Page) => page.getByRole('button', { name: /^Прочитал страницу: \+1/ });
 const undo = (page: Page) => page.getByRole('button', { name: 'Отменить последнее прочтение' });
 const word = (page: Page, key: string) => page.locator(`[data-k="${key}"]`).first(); // слово листа: у слов нет текста-подписи, только ключ «сура:аят:слово»
+// На «Чтении» шторка слова открывается удержанием (решение 2026-12-22), короткое нажатие показывает / прячет меню
+const hold = async (page: Page, loc: ReturnType<Page['locator']>) => {
+  await loc.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+};
 const stat = (page: Page, label: string) => page.getByTestId('summary').locator('div', { hasText: label }).locator('b');
 const pageReads = async (b: Backend) =>
   (await b.sql<{ n: number }>(`select count(*)::int n from readings where user_id = $1 and kind = 'page' and undone_at is null`, [ME]))[0].n;
@@ -282,7 +289,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/');
     if (seed.part !== 'A') await pickPart(page, 'A');
     // Своя отметка
-    await word(page, WORDS.own.key).click();
+    await hold(page, word(page, WORDS.own.key));
     const note = page.getByRole('textbox', { name: 'Заметка или замечание устаза' });
     await expect(note).toHaveValue(WORDS.own.note);
     await expect(page.getByText(/Аль Имран · 3:109 · Стр\. 64/)).toBeVisible();
@@ -291,7 +298,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await expect.poll(async () => (await backend.sql<{ note: string }>(`select note from word_marks where id = $1`, [seed.markOwn]))[0].note).toBe('Повторить мадд');
     // Замечание устаза: только чтение, «Исправлено» можно, «Удалить» нет
-    await word(page, WORDS.ustaz.key).click();
+    await hold(page, word(page, WORDS.ustaz.key));
     await expect(page.getByRole('textbox', { name: 'Заметка или замечание устаза' })).toHaveValue(WORDS.ustaz.note);
     await expect(page.getByRole('textbox', { name: 'Заметка или замечание устаза' })).not.toBeEditable();
     await expect(page.getByRole('button', { name: 'Удалить' })).toHaveCount(0);
@@ -300,12 +307,12 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expectRpcError(backend, ROLE, 'delete_mark', { p_mark: seed.markUstaz }, 'forbidden');
     await expectRpcError(backend, ROLE, 'mark_word', { p_user: null, p_word_key: WORDS.ustaz.key, p_page: PAGE_A, p_word: WORDS.ustaz.word, p_note: 'моё' }, 'forbidden');
     // Новая отметка на свободном слове
-    await word(page, WORDS.free.key).click();
+    await hold(page, word(page, WORDS.free.key));
     await page.getByRole('textbox', { name: 'Заметка или замечание устаза' }).fill('харакат');
     await page.getByRole('button', { name: 'Отметить ошибку' }).click();
     await expect.poll(async () => (await backend.sql(`select 1 from word_marks where user_id = $1 and word_key = $2 and author = 'student'`, [ME, WORDS.free.key])).length).toBe(1);
     // Свою — удалить
-    await word(page, WORDS.own.key).click();
+    await hold(page, word(page, WORDS.own.key));
     await page.getByRole('button', { name: 'Удалить' }).click();
     await expect.poll(async () => (await backend.sql(`select 1 from word_marks where id = $1`, [seed.markOwn])).length).toBe(0);
   });
@@ -742,6 +749,8 @@ test.describe(`hifz · ${ROLE} · первый вход`, () => {
     await page.reload();
     await expect(plus(page)).toBeVisible();
     await expect(guide).toHaveCount(0);
+    // Первый вход — чистый лист «Чтения»: нижнее меню появляется по нажатию на лист (решение 2026-12-22)
+    await page.locator('[data-p] [data-k]').first().click();
     await page.getByRole('link', { name: 'Ещё' }).click();
     await page.getByText('Как пользоваться', { exact: true }).click();
     await expect(guide).toBeVisible();
@@ -858,7 +867,7 @@ test.describe(`hifz · ${ROLE} · тема «Ночь»`, () => {
     }
     // Шторка слова
     await page.goto(`/mushaf?p=${PAGE_A}`);
-    await word(page, WORDS.own.key).click();
+    await word(page, WORDS.own.key).click(); // в «Мусхафе» — по-прежнему нажатием
     await expect(page.getByTestId('word-big')).toBeVisible();
     expect(await whiteOrLight(page, { lightBg: true }), 'шторка слова').toEqual([]);
   });

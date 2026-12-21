@@ -13,6 +13,7 @@ export function PlusButton({
   label,
   onPress,
   glowKey,
+  small = false,
 }: {
   part: 'A' | 'B';
   count: number;
@@ -21,6 +22,8 @@ export function PlusButton({
   onPress: () => void;
   /** Меняется при достижении цели — запускает свечение. */
   glowKey: number;
+  /** Маленькая +1 в режиме чистого листа «Чтения» (нижнее меню и док скрыты). */
+  small?: boolean;
 }) {
   const done = count >= reps;
   const [pop, setPop] = useState(0);
@@ -44,15 +47,15 @@ export function PlusButton({
         setPop((x) => x + 1);
         onPress();
       }}
-      className={`relative -mb-1 -mt-7 h-[100px] w-[100px] select-none rounded-full [touch-action:manipulation] ${glow ? 'plus-glow' : ''}`}
+      className={`relative select-none rounded-full [touch-action:manipulation] ${small ? 'h-[76px] w-[76px]' : '-mb-1 -mt-7 h-[100px] w-[100px]'} ${glow ? 'plus-glow' : ''}`}
       data-testid="plus"
     >
       <ProgressRing value={count / reps} colorClass={partStroke(part, done)} className="absolute inset-0 h-full w-full" />
       <span
         key={pop}
-        className={`absolute inset-[9px] flex flex-col items-center justify-center rounded-full border shadow-lg transition-transform active:scale-[0.93] ${inner} ${pop ? 'plus-pop' : ''}`}
+        className={`absolute ${small ? 'inset-[7px]' : 'inset-[9px]'} flex flex-col items-center justify-center rounded-full border shadow-lg transition-transform active:scale-[0.93] ${inner} ${pop ? 'plus-pop' : ''}`}
       >
-        <span className="plus-n num text-[34px] font-bold leading-none tracking-tight">{count}</span>
+        <span className={`plus-n num font-bold leading-none tracking-tight ${small ? 'text-[26px]' : 'text-[34px]'}`}>{count}</span>
         <span className="mt-0.5 text-[11px] text-muted">{done ? '✓' : `/ ${reps}`}</span>
       </span>
     </button>

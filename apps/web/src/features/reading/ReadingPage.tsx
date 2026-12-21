@@ -10,7 +10,7 @@ import { PlusButton } from '../../components/ui/PlusButton';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
 import { enqueueRep, useMyWeek, usePastWeek, useReadingWeeks, type StudentWeek } from '../../lib/api/reading';
-import { defaultPastPart, lateCount, remain, resolveWeekParam, stepWeek } from '../../lib/catchup';
+import { defaultPastPart, lateCount, remain, resolveWeekParam, stepWeek, debts, swipeSpot } from '../../lib/catchup';
 import { statusLabel, statusTone, weekRangeLabel, type StatusDict } from '../../lib/group-progress';
 import { fmt, useT } from '../../lib/i18n';
 import { fmtLeft, pace, paceChip, weekdayTime, type Part } from '../../lib/hifz-week';
@@ -106,8 +106,8 @@ export function ReadingPage() {
   const now = useNow();
   const week = useMyWeek(now);
   const [sp, setSp] = useSearchParams();
-  // Список недель нужен для ‹ › и проверки ссылки: грузится, только когда карточки раскрыты или открыта ссылка
-  const weeksQ = useReadingWeeks(prefs.partsOpen || sp.has('week'));
+  // Список недель нужен для строки «⏱ Долг», свайпа, ‹ › и проверки ссылки — грузится всегда (один лёгкий RPC, кэш)
+  const weeksQ = useReadingWeeks(true);
   const weekList = weeksQ.data?.weeks.map((x) => x.week_start);
   const cur = week.data?.week_start ?? weeksQ.data?.current;
   const sel = resolveWeekParam(sp, weekList, cur);
@@ -130,6 +130,17 @@ export function ReadingPage() {
   const [manual, setManual] = useState<Part | null>(() => (loc.state as { part?: Part } | null)?.part ?? null);
   const [view, setView] = useState(false);
   const [glowKey, setGlowKey] = useState(0);
+  const [turn, setTurn] = useState(0);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  // Чистый лист (решение 2026-12-22): нижнее меню и док — по нажатию на лист; выбор запоминается на устройстве
+  const chrome = prefs.readingChrome;
+  useEffect(() => {
+    if (chrome) return;
+    document.documentElement.dataset.immersive = '1';
+    return () => {
+      delete document.documentElement.dataset.immersive;
+    };
+  }, [chrome]);
   const lastTap = useRef(0);
   const cw = week.data;
   const isPast = Boolean(sel.week);
@@ -214,6 +225,20 @@ export function ReadingPage() {
   const prevW = weekList ? stepWeek(weekList, cur ?? null, sel.week, -1) : undefined;
   const nextW = isPast ? (weekList ? stepWeek(weekList, cur ?? null, sel.week, 1) : null) : undefined;
   const pickPart = (g: Part) => (isPast ? goWeek(w.week_start, g) : setManual(g));
+  // Свайп по листу — соседняя страница ученика (решение 2026-12-22, как в мусхафе: вправо — следующая)
+  const swipe = (dir: -1 | 1) => {
+    const to = swipeSpot(weeksQ.data, { page_a: cw?.page_a ?? null, page_b: cw?.page_b ?? null }, { week: sel.week, part }, dir);
+    if (!to) return;
+    setTurn(dir);
+    if (to.week) goWeek(to.week, to.part);
+    else {
+      goWeek(null);
+      setManual(to.part);
+    }
+    window.scrollTo({ top: 0 });
+  };
+  const allDebts = debts(weeksQ.data).filter((d) => !(isPast && d.week_start === w.week_start && d.part === part));
+  const debtRow = allDebts.length ? { d: allDebts[0], more: allDebts.length - 1 } : null;
 
   const add = () => {
     const ts = Date.now();
@@ -281,6 +306,25 @@ export function ReadingPage() {
           <Chip kind="warn">{fmt(t.reading.pending, { n: week.pending })}</Chip>
         </div>
       )}
+      {/* «⏱ Долг» (решение человека 2026-12-22): первая недочитанная часть прошлых недель — одно нажатие вместо
+          листания недель. В прошлой неделе — следующий долг, кроме открытого сейчас. */}
+      {debtRow && (
+        <button
+          type="button"
+          onClick={() => goWeek(debtRow.d.week_start, debtRow.d.part)}
+          aria-label={fmt(t.reading.debtAria, { page: debtRow.d.page, n: debtRow.d.count, reps: debtRow.d.reps })}
+          className="mt-2 flex h-11 w-full items-center gap-2 rounded-full border border-err/40 bg-err/10 px-4 text-left text-[13.5px] font-bold text-err active:scale-[0.98]"
+          data-testid="debt-row"
+        >
+          <span className="num min-w-0 flex-1 truncate">
+            {fmt(isPast ? t.reading.debtNext : t.reading.debt, { page: debtRow.d.page, n: debtRow.d.count, reps: debtRow.d.reps })}
+          </span>
+          {debtRow.more > 0 && <span className="num flex-none text-[12.5px] font-semibold">{fmt(t.reading.debtMore, { n: debtRow.more })}</span>}
+          <span aria-hidden className="flex-none">
+            ›
+          </span>
+        </button>
+      )}
       {/* AC-9: прошлая неделя — плашка над листом и кнопка назад к текущей */}
       {isPast && (
         <div className="mt-2 flex items-center gap-2 rounded-2xl border border-gold/40 bg-gold/10 py-1.5 pl-3 pr-1.5" data-testid="past-banner">
@@ -345,18 +389,49 @@ export function ReadingPage() {
         </div>
       )}
 
-      <div className="mt-2 pb-[150px]">
+      <div
+        className="mt-2 pb-[150px]"
+        data-testid="reading-sheet"
+        onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+        onTouchEnd={(e) => {
+          const s0 = touch.current;
+          touch.current = null;
+          if (!s0) return;
+          const dx = e.changedTouches[0].clientX - s0.x;
+          const dy = e.changedTouches[0].clientY - s0.y;
+          // Порог и направление — как на экране «Мусхаф»: вертикальная прокрутка листа свайпом не считается
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) swipe(dx > 0 ? 1 : -1);
+        }}
+      >
         {mushaf ? (
           <>
             <PageChip mushaf={mushaf} page={page} action={t.mushaf.open} onClick={() => nav(`/mushaf?p=${page}`)} />
-            <MushafSheet mushaf={mushaf} page={page} marks={words.marks} onWordTap={words.onWordTap} />
+            {/* Нажатие на лист — показать / скрыть меню и док; шторка слова — удержанием (решение 2026-12-22) */}
+            <MushafSheet
+              mushaf={mushaf}
+              page={page}
+              turn={turn}
+              marks={words.marks}
+              onWordTap={words.onWordTap}
+              holdToMark
+              onSheetTap={() => savePrefs({ readingChrome: !chrome })}
+            />
           </>
         ) : (
           <MushafStatus error={mError} retry={retry} />
         )}
       </div>
 
+      {/* Чистый лист: только маленькая +1 у нижнего края; док и меню — по нажатию на лист */}
+      {!chrome && (
+        <div className="dock-pos-low pointer-events-none fixed inset-x-0 z-20 flex justify-center md:left-64" data-testid="plus-small">
+          <div className="pointer-events-auto">
+            <PlusButton part={part} count={pt.count} reps={w.reps} label={t.reading.plus} onPress={add} glowKey={glowKey} small />
+          </div>
+        </div>
+      )}
       {/* Док с +1 (#dock в reference): отмена слева, норма на сегодня справа */}
+      {chrome && (
       <div className="dock-pos fixed inset-x-3 z-20 mx-auto grid max-w-[520px] grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-[32px] border border-line bg-surface/90 px-4 pb-3 pt-2.5 shadow-2xl backdrop-blur-xl md:left-64">
         <div className="flex">
           <button
@@ -395,6 +470,7 @@ export function ReadingPage() {
           </div>
         )}
       </div>
+      )}
       <ViewSheet open={view} onClose={() => setView(false)} />
       {words.node}
     </>

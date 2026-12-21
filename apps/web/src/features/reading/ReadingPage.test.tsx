@@ -77,7 +77,7 @@ const renderPage = (url = '/') =>
 describe('ReadingPage (reading-compact)', () => {
   beforeEach(() => {
     localStorage.clear();
-    savePrefs({ partsOpen: false });
+    savePrefs({ partsOpen: false, readingChrome: true });
   });
 
   it('по умолчанию — одна строка «A · Стр. 64 · 30/30 ✓», карточек A/B нет; «Неделя» и «Aa» — иконки', () => {
@@ -105,7 +105,7 @@ describe('ReadingPage (reading-compact)', () => {
   });
 
   it('развёрнутое состояние сохраняется между запусками', () => {
-    savePrefs({ partsOpen: true });
+    savePrefs({ partsOpen: true, readingChrome: true });
     renderPage();
     expect(screen.getByRole('button', { name: /^A\s*Стр\. 64/ })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -121,7 +121,7 @@ describe('ReadingPage (reading-compact)', () => {
 describe('ReadingPage: прошлая неделя (progress-catchup AC-8…AC-11)', () => {
   beforeEach(() => {
     localStorage.clear();
-    savePrefs({ partsOpen: true });
+    savePrefs({ partsOpen: true, readingChrome: true });
     enqueueRep.mockClear();
     pastState = { data: PAST };
   });
