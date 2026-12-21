@@ -209,6 +209,35 @@ test.describe(`progress-catchup · ${ROLE}`, () => {
     await expect(page).toHaveURL(new RegExp(`/progress/${fake.students[1].user_id}$`));
   });
 
+  test('AC-4: на ru полный итог рядом с «⏱ Дочитать» не помещается (двузначные числа) — короткий «✓ k · ⏱ m · ✗ x» в одну строку, полный — для диктора', async ({ page, backend, seed }) => {
+    const { week } = await clock(backend, seed.g1);
+    const fw = addDays(week, -7);
+    const fake = fakeWeek(fw, 40, { name: ST, missed: true });
+    const all = fake.students.flatMap((s) => [s.parts.A.status, s.parts.B.status]);
+    const [k, m, x] = ['on_time', 'late', 'missed'].map((st) => all.filter((v) => v === st).length);
+    expect(Math.min(k, m, x)).toBeGreaterThanOrEqual(10); // все три числа двузначные
+    await page.route('**/rest/v1/rpc/group_progress_week', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fake) }));
+    await loginAs(page, ROLE, '/progress');
+    await openWeeks(page);
+    await expect(page.getByTestId('catch-up-week')).toHaveText('⏱ Дочитать');
+    const sum = page.getByTestId('week-summary');
+    await expect(sum).toHaveAttribute('data-short', '1');
+    await expect(sum.locator('[aria-hidden]')).toHaveText(`✓ ${k} · ⏱ ${m} · ✗ ${x}`);
+    await expect(sum.locator('.sr-only')).toHaveText(`✓ Вовремя ${k} · ⏱ Позже ${m} · ✗ Не дошли ${x}`);
+    expect((await sum.boundingBox())!.height, 'короткий итог — одна строка').toBeLessThan(24);
+    const t0 = (await page.getByTestId('progress-title').boundingBox())!.y;
+    expect((await page.getByTestId('week-row').first().boundingBox())!.y - t0).toBeLessThanOrEqual(180);
+    await expectNoHScroll(page);
+    // Без кнопки (устаз видит ту же неделю иначе — здесь: своя строка без «✗») — полный итог
+    const fake2 = fakeWeek(fw, 40, { name: ST, missed: false });
+    await page.unroute('**/rest/v1/rpc/group_progress_week');
+    await page.route('**/rest/v1/rpc/group_progress_week', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fake2) }));
+    await page.reload();
+    await expect(page.getByTestId('catch-up-week')).toHaveCount(0);
+    await expect(page.getByTestId('week-summary')).toHaveText(/^✓ Вовремя \d+ · ⏱ Позже \d+ · ✗ Не дошли \d+$/);
+    await expect(page.getByTestId('week-summary')).not.toHaveAttribute('data-short', '1');
+  });
+
   // ---------- Часть 2: дочитывание на «Чтении» ----------
   test('AC-8: «‹ Эта неделя ›» в раскрытых карточках — листает по неделям ученика, пропуская неделю до вступления и импортированную', async ({ page, backend, seed }) => {
     const w = await seedPast(backend, seed.g1);
