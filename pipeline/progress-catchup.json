@@ -3,15 +3,15 @@
   "title": "Компактный «Прогресс группы» и дочитывание прошлых недель",
   "branch": "feature/progress-catchup",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/22",
-  "next": "release",
-  "waiting_for": "pr_merge",
+  "next": "publisher",
+  "waiting_for": null,
   "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
     "video-producer": 0
   },
-  "version": null,
+  "version": "2.1.0",
   "artifacts": {
     "spec": "specs/progress-catchup.md",
     "plan": "specs/progress-catchup.plan.md",
@@ -39,6 +39,20 @@
         "apps/web/src/lib/group-progress.test.ts",
         "apps/web/src/features/reading/ReadingPage.test.tsx",
         "apps/web/src/features/progress/WeekProgressView.test.tsx"
+      ]
+    },
+    "changelog": "CHANGELOG.md",
+    "release": {
+      "version": "v2.1.0",
+      "previous": "v2.0.0",
+      "files": [
+        "CHANGELOG.md",
+        "apps/web/package.json",
+        "apps/web/package-lock.json"
+      ],
+      "includes_prs": [
+        12,
+        13
       ]
     }
   },
@@ -142,6 +156,24 @@
       "at": "2026-12-21T20:00+06:00",
       "result": "подтверждено: e2e 237 passed, 0 failed; progress-catchup 34 теста",
       "next": "человек (ворота: мерж PR)"
+    },
+    {
+      "agent": "human",
+      "at": "2026-12-21T23:30+06:00",
+      "result": "pr_merge открыты: «yes»; PR #13 смержен, Deploy web и Deploy supabase success",
+      "next": "release"
+    },
+    {
+      "agent": "release",
+      "at": "2026-12-21T23:45+06:00",
+      "result": "деплой мержа PR #13: web ✓, supabase ✓; v2.1.0 (MINOR, было v2.0.0) — дочитывание прошлых недель, компактный «Прогресс группы», отчёты в группу одним списком (PR #12); CHANGELOG и версия обновлены, не закоммичено",
+      "next": "человек (ворота: tag_confirm) → publisher (режим 2) → docs"
+    },
+    {
+      "agent": "human",
+      "at": "2026-12-22T00:00+06:00",
+      "result": "tag_confirm открыты: «yes» на коммит и тег v2.1.0",
+      "next": "publisher"
     }
   ]
 }
