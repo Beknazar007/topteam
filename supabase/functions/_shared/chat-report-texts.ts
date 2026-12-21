@@ -5,8 +5,9 @@
 // Отчёты уходят с parse_mode: HTML — только так упоминание <a href="tg://user?id=…"> присылает ученику уведомление
 // (CR-13). Поэтому каждое имя экранируется: имя «<b>Ali</b>» выводится как текст и не ломает разметку.
 // Ответы на команды привязки — простым текстом (без parse_mode), экранировать там нечего.
-// Отчёт 23:59: у каждого ученика «x/норма» — сколько прочитал сегодня (решение человека 2026-12-21, заменяет решение 1:
-// «отправлять в группу, кто сколько прочитал, всех»). Урочное сообщение и отчёт плана — по-прежнему только имена.
+// Отчёт 23:59 и урочное сообщение — один список «Имя — x/цель», сверху прочитавшие меньше всех, внизу больше всех,
+// без деления на «выполнили / не выполнили», без похвалы и совета (решение человека 2026-12-21: на уроке видно,
+// кто сколько прочитал до урока). Не дошедшие до цели — с упоминанием. Отчёт плана — по-прежнему только имена.
 
 export type ChatPerson = { user_id?: string; name: string; tg_id?: number | string | null; read?: number; target?: number };
 export type DailyPayload = { kind: 'daily'; date: string; dow: number; total: number; done: ChatPerson[]; missed: ChatPerson[] };
@@ -66,19 +67,10 @@ const sorted = (xs: ChatPerson[]) => [...xs].sort((a, b) => collator.compare(a.n
 // ===== Шаблоны =====
 const T = {
   dailyHead: (p: DailyPayload) => `📖 Бүгүнкү окуу · ${ddmm(p.date)}, ${KY_DAYS[p.dow] ?? ''}`,
-  dailyDone: (n: number) => `✅ Нормасын аткаргандар (${n}):`,
-  dailyDonePraise: 'Баракелде! Машаллах, Аллах кабыл кылсын 🤲',
-  dailyMissed: (n: number) => `⏳ Бүгүн нормага жете электер (${n}):`,
-  dailyMissedAdvice:
-    'Куранга көбүрөөк убакыт бөлүп коюңуздар — ошондо сабакка чейин максатка жетесиздер, ин шаа Аллах. Эртең нормасын толук окуйлу!',
-  dailyAll: (n: number) => `🌟 Машаллах! Бүгүн баары бүгүнкү планды аткарды (${n}/${n}).\nБаракелде, Аллах кабыл кылсын 🤲 Эртең да ушундай улантабыз!`,
   lessonHead: (p: LessonPayload) => `🕘 Сабак убактысы · ${KY_DAYS[p.dow] ?? ''}, ${p.time}`,
   lessonGoal: (reps: number) => `Бул бөлүктүн максаты — ${reps} жолу.`,
-  lessonDone: (n: number) => `✅ Максатка жеткендер (${n}):`,
-  lessonDonePraise: 'Машаллах, баракелде!',
-  lessonMissed: (n: number) => `⏳ Максатка жете албагандар (${n}):`,
-  lessonMissedAdvice: 'Кийинки бөлүккө Куранга көбүрөөк убакыт бөлүп окуйлу — ошондо максатка жетебиз, ин шаа Аллах!',
-  lessonAll: (n: number) => `🕘 Сабак убактысы\n🌟 Машаллах! Баары максатка жетти (${n}/${n}). Баракелде!`,
+  // Хвост списка (дошедшие до цели) свёрнут в число, когда иначе не уложиться в 3 сообщения (CR-20)
+  reachedMore: (n: number) => `✅ Дагы ${n} шакирт максатка жетти.`,
   // ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ: формулировки отчёта по плану (student-progress AC-37) написал developer
   planHead: (p: PlanPayload) => `📅 ${escapeHtml(p.title)} · ${p.first ?? '?'} → ${p.last ?? '?'}-бет`,
   planDone: 'Пландын бардык беттерин окугандар:',
@@ -124,36 +116,30 @@ function pack(segs: Seg[], limit = TG_LIMIT): string[] {
   return parts;
 }
 
-type Mode = { collapseDone: boolean; shortNames: boolean };
+type Mode = { collapseReached: boolean; shortNames: boolean };
 
-/** «Имя — x/норма» для отчёта 23:59; без чисел в payload — только имя. */
+/** «Имя — x/цель»; без чисел в payload — только имя. */
 const withCount = (x: ChatPerson, label: string) =>
   x.read == null || x.target == null ? label : `${label} — ${x.read}/${x.target}`;
 
-/** Отчёт 23:59: каждый ученик отдельной строкой со своим «x/норма» (так легче найти себя в длинном списке). */
-const dailyItems = (xs: ChatPerson[], label: (x: ChatPerson) => string): Seg => ({ items: xs.map((x) => withCount(x, label(x))), lines: true });
+type Row = { p: ChatPerson; missed: boolean };
+
+/** Один список: меньше всех прочитавшие сверху, больше всех — внизу; при равенстве — по алфавиту. */
+function rows(p: DailyPayload | LessonPayload): Row[] {
+  const all: Row[] = [...p.missed.map((x) => ({ p: x, missed: true })), ...p.done.map((x) => ({ p: x, missed: false }))];
+  return all.sort((a, b) => (a.p.read ?? -1) - (b.p.read ?? -1) || collator.compare(a.p.name, b.p.name));
+}
 
 function segments(p: DailyPayload | LessonPayload, m: Mode): Seg[] {
-  const daily = p.kind === 'daily';
-  const done = sorted(p.done);
-  const missed = sorted(p.missed);
-  const segs: Seg[] = daily ? [{ line: T.dailyHead(p) }] : [{ line: T.lessonHead(p) }, { line: T.lessonGoal(p.reps) }];
-  // Если не выполнил никто, блок «аткаргандар» не выводится (CR-10)
-  if (done.length) {
-    segs.push({ line: '' }, { line: daily ? T.dailyDone(done.length) : T.lessonDone(done.length) });
-    // Выполнивших хвалим именами без упоминания (решение 4 по открытым вопросам)
-    if (!m.collapseDone)
-      segs.push(daily ? dailyItems(done, (x) => escapeHtml(x.name)) : { items: done.map((x) => escapeHtml(x.name)) });
-    segs.push({ line: daily ? T.dailyDonePraise : T.lessonDonePraise });
-  }
-  segs.push(
-    { line: '' },
-    { line: daily ? T.dailyMissed(missed.length) : T.lessonMissed(missed.length) },
-    daily
-      ? dailyItems(missed, (x) => mention(x, m.shortNames ? SHORT_NAME : undefined))
-      : { items: missed.map((x) => mention(x, m.shortNames ? SHORT_NAME : undefined)) },
-    { line: daily ? T.dailyMissedAdvice : T.lessonMissedAdvice },
-  );
+  const segs: Seg[] = p.kind === 'daily' ? [{ line: T.dailyHead(p) }] : [{ line: T.lessonHead(p) }, { line: T.lessonGoal(p.reps) }];
+  segs.push({ line: '' });
+  const list = rows(p);
+  // Не дошедшие идут первыми (у них меньше), поэтому свёртка хвоста не задевает упоминания
+  const shown = m.collapseReached ? list.filter((r) => r.missed) : list;
+  const label = (r: Row) => (r.missed ? mention(r.p, m.shortNames ? SHORT_NAME : undefined) : escapeHtml(r.p.name));
+  if (shown.length) segs.push({ items: shown.map((r) => withCount(r.p, label(r))), lines: true });
+  const hidden = list.length - shown.length;
+  if (hidden) segs.push({ line: T.reachedMore(hidden) });
   return segs;
 }
 
@@ -177,24 +163,16 @@ export function renderPlanReport(p: PlanPayload): string[] {
 }
 
 /**
- * Снимок отчёта → 1–3 сообщения HTML (CR-10, CR-11, CR-14, CR-20).
- * Все выполнили — одно короткое сообщение без списков и упоминаний (Т2 / Т4).
- * Не помещается в 3 сообщения по 4096 — сначала список выполнивших сворачивается до числа, затем имена в упоминаниях
+ * Снимок отчёта → 1–3 сообщения HTML (CR-14, CR-20).
+ * Не помещается в 3 сообщения по 4096 — сначала дошедшие до цели сворачиваются в число, затем имена в упоминаниях
  * сокращаются до 32 символов. Упоминания не выбрасываются никогда.
  */
 export function renderChatReport(p: ChatPayload): string[] {
   if (p.kind === 'plan') return renderPlanReport(p);
-  if (!p.missed.length) {
-    const n = p.total || p.done.length;
-    if (p.kind === 'lesson') return [T.lessonAll(n)];
-    // Выполнили все — та же похвала, а под ней все со своими числами; не влезает — короткая версия без списка
-    const full = pack([{ line: T.dailyAll(n) }, { line: '' }, dailyItems(sorted(p.done), (x) => escapeHtml(x.name))]);
-    return full.length <= MAX_PARTS ? full : [T.dailyAll(n)];
-  }
   const modes: Mode[] = [
-    { collapseDone: false, shortNames: false },
-    { collapseDone: true, shortNames: false },
-    { collapseDone: true, shortNames: true },
+    { collapseReached: false, shortNames: false },
+    { collapseReached: true, shortNames: false },
+    { collapseReached: true, shortNames: true },
   ];
   let parts: string[] = [];
   for (const m of modes) {
