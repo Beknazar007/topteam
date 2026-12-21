@@ -320,7 +320,11 @@ test.describe(`progress-catchup · ${ROLE}`, () => {
     await expect(page.locator('[data-p="63"]')).toBeVisible();
     await expect(page.getByTestId('past-remain')).toHaveText('✓ Готово');
     // Отметка ошибок на словах работает как обычно: шторка слова на стр. 63
-    await page.locator('[data-p="63"] [data-k]').first().click();
+    // Шторка слова на «Чтении» — удержанием (решение 2026-12-22)
+    await page.locator('[data-p="63"] [data-k]').first().hover();
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await page.mouse.up();
     await expect(page.getByRole('textbox', { name: 'Заметка или замечание устаза' })).toBeVisible();
     await expect(page.getByText(/Стр\. 63/).last()).toBeVisible();
     await page.keyboard.press('Escape');
@@ -665,5 +669,108 @@ test.describe(`progress-catchup · ${ROLE} · Ночь, ky`, () => {
     await expect(page.getByTestId('catch-up-week')).toHaveAccessibleName(sp(`${range(w.w1)} аптасын бүтүрүү`));
     await expect(page.getByTestId('progress-order')).toHaveText('↑ Эң аз');
     await expectNoHScroll(page);
+  });
+});
+
+// Строка «⏱ Долг» на «Чтении» (решение человека 2026-12-22: листать недели стрелками было сложно)
+test.describe(`progress-catchup · ${ROLE} · строка «Долг»`, () => {
+  test('долг виден над листом сразу, одно нажатие открывает самую старую недочитанную страницу; там — следующий долг', async ({ page, backend, seed }) => {
+    const w = await seedPast(backend, seed.g1);
+    await loginAs(page, ROLE, '/');
+    const row = page.getByTestId('debt-row');
+    // Долги: w3 B 10/30 (самая старая), затем w1 A 22/30; карточки частей раскрывать не нужно
+    await expect(row).toContainText(sp('⏱ Долг: стр. 59 — 10/30'));
+    await expect(row).toContainText('ещё 1');
+    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expectNoHScroll(page);
+    await page.screenshot({ path: 'test-results/debt-row-current.png' });
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`week=${w.w3}&part=B`));
+    await expect(page.getByTestId('past-banner')).toBeVisible();
+    await expect(row).toContainText(sp('⏱ Следующий долг: стр. 62 — 22/30'));
+    await expect(row).not.toContainText('ещё');
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`week=${w.w1}&part=A`));
+    // На w1 A следующий долг — снова самый старый, w3 B
+    await expect(row).toContainText(sp('⏱ Следующий долг: стр. 59 — 10/30'));
+  });
+
+  test('свайп по листу листает страницы ученика: влево — предыдущая (B → A → прошлые недели), вправо — обратно', async ({ page, backend, seed }) => {
+    const w = await seedPast(backend, seed.g1);
+    await loginAs(page, ROLE, '/');
+    const toggle = page.getByTestId('parts-toggle');
+    await expect(toggle).toContainText('Стр. 64');
+    // Свайп пальцем: touchstart → touchend по листу со сдвигом dx (как на экране «Мусхаф»)
+    const swipe = async (dx: number) => {
+      await page.getByTestId('reading-sheet').evaluate((el, d) => {
+        const mk = (x: number) => new Touch({ identifier: 1, target: el, clientX: x, clientY: 400 });
+        el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [mk(200)], changedTouches: [mk(200)] }));
+        el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [mk(200 + d)] }));
+      }, dx);
+    };
+    await swipe(-120);
+    await expect(page).toHaveURL(new RegExp(`week=${w.w1}&part=B`));
+    await expect(toggle).toContainText('Стр. 63');
+    await expect(page.getByTestId('past-banner')).toBeVisible();
+    await swipe(-120);
+    await expect(page).toHaveURL(new RegExp(`week=${w.w1}&part=A`));
+    await expect(toggle).toContainText('Стр. 62');
+    // w2 — до вступления: сразу w3 B
+    await swipe(-120);
+    await expect(page).toHaveURL(new RegExp(`week=${w.w3}&part=B`));
+    await swipe(120);
+    await swipe(120);
+    await swipe(120);
+    await expect(page).not.toHaveURL(/week=/);
+    await expect(toggle).toContainText('Стр. 64');
+    await expect(page.getByTestId('past-banner')).toHaveCount(0);
+    // Короткий или вертикальный жест — не листает
+    await swipe(30);
+    await expect(toggle).toContainText('Стр. 64');
+  });
+
+  test('чистый лист: по умолчанию меню и док скрыты, видна маленькая +1; нажатие на лист показывает и прячет их; удержание слова — шторка', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('kz.prefs', JSON.stringify({ guideAuto: true })));
+    await loginAs(page, ROLE, '/');
+    const nav = page.locator('nav.bottom-nav');
+    const small = page.getByTestId('plus-small');
+    await expect(small).toBeVisible();
+    await expect(undoBtn(page)).toHaveCount(0);
+    await expect.poll(async () => (await nav.boundingBox())?.y ?? 0).toBeGreaterThanOrEqual(844);
+    const box = (await small.getByTestId('plus').boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(70);
+    expect(box.width).toBeLessThan(100);
+    // +1 работает и в маленьком виде
+    const before = Number((await small.getByTestId('plus').getAttribute('aria-label'))!.match(/(\d+) \//)![1]);
+    await small.getByTestId('plus').click();
+    await expect(small.getByTestId('plus')).toHaveAttribute('aria-label', new RegExp(` ${before + 1} /`));
+    await page.screenshot({ path: 'test-results/reading-immersive.png' });
+    // Нажатие на лист — меню и док
+    const w0 = page.locator('[data-p] [data-k]').first();
+    await w0.click();
+    await expect(undoBtn(page)).toBeVisible();
+    await expect(small).toHaveCount(0);
+    await expect.poll(async () => (await nav.boundingBox())!.y).toBeLessThan(844);
+    await page.screenshot({ path: 'test-results/reading-chrome.png' });
+    // Короткое нажатие на слово шторку не открывает; удержание — открывает, меню при этом не переключается
+    await expect(page.getByRole('textbox', { name: 'Заметка или замечание устаза' })).toHaveCount(0);
+    await w0.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(600);
+    await page.mouse.up();
+    await expect(page.getByRole('textbox', { name: 'Заметка или замечание устаза' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(undoBtn(page)).toBeVisible();
+    // Ещё нажатие — снова чистый лист; выбор запоминается
+    await w0.click();
+    await expect(small).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('plus-small')).toBeVisible();
+  });
+
+  test('долгов нет — строки нет', async ({ page }) => {
+    await loginAs(page, ROLE, '/');
+    await expect(page.getByTestId('parts-toggle')).toBeVisible();
+    await expect(page.getByTestId('debt-row')).toHaveCount(0);
   });
 });

@@ -16,7 +16,7 @@ export function BottomNav() {
   const t = useT();
   const openErrors = useOpenMarksCount();
   return (
-    <nav className="pb-safe fixed inset-x-0 bottom-0 z-10 border-t border-line bg-bg/90 backdrop-blur-md md:hidden">
+    <nav className="bottom-nav pb-safe fixed inset-x-0 bottom-0 z-10 transition-transform duration-200 border-t border-line bg-bg/90 backdrop-blur-md md:hidden">
       <div className="mx-auto flex h-[62px] max-w-md items-stretch px-1">
         {navItems(me.data?.role, t, openErrors).map((i) => (
           <NavLink key={i.to} to={i.to} end={i.end} className={tab}>

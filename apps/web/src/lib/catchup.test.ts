@@ -1,5 +1,5 @@
 // Дочитывание прошлых недель (progress-catchup): выбор недели, ссылка ?week, «Отмена», «Осталось», «Дочитать».
-import { catchUpHref, defaultPastPart, firstMissedPart, lateCount, remain, resolveWeekParam, stepWeek } from './catchup';
+import { catchUpHref, debts, swipeSpot, defaultPastPart, firstMissedPart, lateCount, remain, resolveWeekParam, stepWeek } from './catchup';
 
 describe('stepWeek (AC-8)', () => {
   // Недели ученика: без 29.11 (страницы не было) — она пропускается сама
@@ -58,5 +58,55 @@ describe('lateCount, remain, firstMissedPart (AC-6, AC-9, AC-11, AC-17)', () => 
     expect(defaultPastPart({ A: { count: 30 }, B: { count: 12 } }, 30)).toBe('B');
     expect(defaultPastPart({ A: { count: 30 }, B: { count: 30 } }, 30)).toBe('A');
     expect(catchUpHref('2026-12-13', 'A')).toBe('/?week=2026-12-13&part=A');
+  });
+});
+
+describe('debts — строка «⏱ Долг» на «Чтении» (решение 2026-12-22)', () => {
+  const rw = {
+    current: '2026-12-20',
+    weeks: [
+      { week_start: '2026-12-13', page_a: 62, page_b: 63, reps: 30, count_a: 22, count_b: 30 },
+      { week_start: '2026-12-06', page_a: 59, page_b: 60, reps: 30, count_a: 4, count_b: 0 },
+      { week_start: '2026-11-29', page_a: 57, page_b: 58, reps: 30, count_a: 30, count_b: 31 },
+    ],
+  };
+  it('недочитанные части — от самой старой недели к новой, A раньше B', () => {
+    expect(debts(rw).map((d) => `${d.week_start}:${d.part}:${d.page}:${d.count}/${d.reps}`)).toEqual([
+      '2026-12-06:A:59:4/30',
+      '2026-12-06:B:60:0/30',
+      '2026-12-13:A:62:22/30',
+    ]);
+  });
+  it('всё дочитано, нет ответа или старый ответ без чисел — долгов нет', () => {
+    expect(debts({ current: '2026-12-20', weeks: [rw.weeks[2]] })).toEqual([]);
+    expect(debts(undefined)).toEqual([]);
+    expect(debts({ current: '2026-12-20', weeks: [{ week_start: '2026-12-13', page_a: 62, page_b: 63, reps: 30 }] })).toEqual([]);
+  });
+  it('часть без страницы пропускается', () => {
+    expect(debts({ current: '2026-12-20', weeks: [{ week_start: '2026-12-13', page_a: 62, page_b: null, reps: 30, count_a: 30, count_b: 0 }] })).toEqual([]);
+  });
+});
+
+describe('swipeSpot — свайп по листу «Чтения» (решение 2026-12-22)', () => {
+  const rw = {
+    current: '2026-12-20',
+    weeks: [
+      { week_start: '2026-12-13', page_a: 62, page_b: 63, reps: 30 },
+      { week_start: '2026-11-29', page_a: 58, page_b: 59, reps: 30 },
+    ],
+  };
+  const cur = { page_a: 64, page_b: 65 };
+  it('вправо — следующая страница ученика, влево — предыдущая; через границу недель', () => {
+    expect(swipeSpot(rw, cur, { week: null, part: 'A' }, 1)).toEqual({ week: null, part: 'B' });
+    expect(swipeSpot(rw, cur, { week: null, part: 'A' }, -1)).toEqual({ week: '2026-12-13', part: 'B' });
+    expect(swipeSpot(rw, cur, { week: '2026-12-13', part: 'B' }, 1)).toEqual({ week: null, part: 'A' });
+    expect(swipeSpot(rw, cur, { week: '2026-12-13', part: 'A' }, -1)).toEqual({ week: '2026-11-29', part: 'B' });
+  });
+  it('края ленты и неизвестное место — null; без списка недель — только A ↔ B текущей', () => {
+    expect(swipeSpot(rw, cur, { week: null, part: 'B' }, 1)).toBeNull();
+    expect(swipeSpot(rw, cur, { week: '2026-11-29', part: 'A' }, -1)).toBeNull();
+    expect(swipeSpot(rw, cur, { week: '2026-12-06', part: 'A' }, 1)).toBeNull();
+    expect(swipeSpot(undefined, cur, { week: null, part: 'B' }, -1)).toEqual({ week: null, part: 'A' });
+    expect(swipeSpot(undefined, cur, { week: null, part: 'A' }, -1)).toBeNull();
   });
 });

@@ -3527,7 +3527,11 @@ console.log('\n===== Этап 13: дочитывание прошлых неде
   const rwS = (await asU(V.st, `select student_reading_weeks() r`)).rows[0].r;
   ok(`AC-8: недели ученика — прошлые со строкой, новые сверху, без импортированной (${rwS.weeks.map((w) => w.week_start)})`,
     rwS.current === cur && JSON.stringify(rwS.weeks.map((w) => w.week_start)) === JSON.stringify([P1, P2, OLD])
-    && rwS.weeks[0].page_a === 66 && rwS.weeks[0].reps === 30 && Object.keys(rwS.weeks[0]).sort().join() === 'page_a,page_b,reps,week_start');
+    && rwS.weeks[0].page_a === 66 && rwS.weeks[0].reps === 30
+    // Миграция 031 (строка «⏱ Долг» на «Чтении»): у каждой недели ещё число прочтений частей
+    && Object.keys(rwS.weeks[0]).sort().join() === 'count_a,count_b,page_a,page_b,reps,week_start');
+  ok(`031: count_a / count_b — неотменённые прочтения частей (${JSON.stringify(rwS.weeks.map((w) => [w.count_a, w.count_b]))})`,
+    JSON.stringify(rwS.weeks.map((w) => [w.count_a, w.count_b])) === JSON.stringify([[30, 29], [31, 0], [1, 0]]));
   await err('student_week_at: текущая неделя → invalid_week', 'invalid_week', weekAt('st', cur));
   await err('student_week_at: будущая → invalid_week', 'invalid_week', weekAt('st', addDays(cur, 7)));
   await err('student_week_at: не воскресенье → bad_week', 'bad_week', weekAt('st', addDays(cur, -6)));

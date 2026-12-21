@@ -6,7 +6,32 @@ import type { PartStatus } from './group-progress';
 /** Ответ student_reading_weeks: текущая неделя группы и прошлые недели ученика (новые сверху). */
 export interface ReadingWeeks {
   current: string;
-  weeks: { week_start: string; page_a: number; page_b: number; reps: number }[];
+  // count_a / count_b — прочтения частей той недели (миграция 031); у старого кэша на устройстве их может не быть
+  weeks: { week_start: string; page_a: number; page_b: number | null; reps: number; count_a?: number; count_b?: number }[];
+}
+
+/** Недочитанная часть прошлой недели — для строки «⏱ Долг» на «Чтении». */
+export interface Debt {
+  week_start: string;
+  part: Part;
+  page: number;
+  count: number;
+  reps: number;
+}
+
+/**
+ * Долги ученика (решение человека 2026-12-22: листать недели стрелками было сложно): части прошлых недель, где цель
+ * не набрана, — от самой старой к новой, чтобы закрывать по порядку. Без чисел (старый ответ) — долгов не показываем.
+ */
+export function debts(rw: ReadingWeeks | undefined): Debt[] {
+  if (!rw) return [];
+  const out: Debt[] = [];
+  for (const w of [...rw.weeks].sort((a, b) => a.week_start.localeCompare(b.week_start))) {
+    const parts: [Part, number | null, number | undefined][] = [['A', w.page_a, w.count_a], ['B', w.page_b, w.count_b]];
+    for (const [part, page, count] of parts)
+      if (page != null && count != null && count < w.reps) out.push({ week_start: w.week_start, part, page, count, reps: w.reps });
+  }
+  return out;
 }
 
 /**
@@ -79,3 +104,32 @@ export function defaultPastPart(parts: { A: { count: number }; B: { count: numbe
 
 /** Ссылка «Дочитать»: «Чтение» на этой неделе и части (AC-6, AC-17). */
 export const catchUpHref = (week: string, part: Part) => `/?week=${week}&part=${part}`;
+
+/** Место в ленте страниц ученика: week null — текущая неделя. */
+export interface PageSpot {
+  week: string | null;
+  part: Part;
+}
+
+/**
+ * Свайп по листу на «Чтении» (решение человека 2026-12-22: «листать как в мусхафе»): лента — только страницы ученика,
+ * от самой старой прошлой недели к текущей (A, затем B), без недель до вступления и импортированных (их нет в rw).
+ * dir +1 — следующая (свайп вправо, книга справа налево), −1 — предыдущая. Нет соседа — null.
+ */
+export function swipeSpot(
+  rw: ReadingWeeks | undefined,
+  cur: { page_a: number | null; page_b: number | null },
+  at: PageSpot,
+  dir: -1 | 1,
+): PageSpot | null {
+  const seq: PageSpot[] = [];
+  for (const w of [...(rw?.weeks ?? [])].sort((a, b) => a.week_start.localeCompare(b.week_start))) {
+    if (w.page_a != null) seq.push({ week: w.week_start, part: 'A' });
+    if (w.page_b != null) seq.push({ week: w.week_start, part: 'B' });
+  }
+  if (cur.page_a != null) seq.push({ week: null, part: 'A' });
+  if (cur.page_b != null) seq.push({ week: null, part: 'B' });
+  const i = seq.findIndex((s) => s.week === at.week && s.part === at.part);
+  if (i < 0) return null;
+  return seq[i + dir] ?? null;
+}

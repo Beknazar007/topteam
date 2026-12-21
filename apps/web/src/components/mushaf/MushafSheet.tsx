@@ -134,6 +134,8 @@ export function MushafSheet({
   marks,
   turn = 0,
   onWordTap,
+  holdToMark = false,
+  onSheetTap,
 }: {
   mushaf: Mushaf;
   page: number;
@@ -143,11 +145,19 @@ export function MushafSheet({
   /** Анимация перелистывания: 1 — вперёд, −1 — назад. */
   turn?: number;
   onWordTap?: (key: string, page: number) => void;
+  /**
+   * «Чтение» (решение 2026-12-22): короткое нажатие на лист — onSheetTap (показать / скрыть меню), шторка слова —
+   * по удержанию слова 0,45 с. На остальных экранах — как раньше: нажатие на слово открывает шторку.
+   */
+  holdToMark?: boolean;
+  onSheetTap?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const prefs = usePrefs();
   const tapRef = useRef(onWordTap);
   tapRef.current = onWordTap;
+  const sheetTapRef = useRef(onSheetTap);
+  sheetTapRef.current = onSheetTap;
 
   useLayoutEffect(() => {
     const el = host.current;
@@ -171,13 +181,65 @@ export function MushafSheet({
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const onClick = (e: MouseEvent) => {
-      const w = (e.target as HTMLElement).closest<HTMLElement>('.wd');
-      if (w?.dataset.k) tapRef.current?.(w.dataset.k, page);
+    if (!holdToMark) {
+      const onClick = (e: MouseEvent) => {
+        const w = (e.target as HTMLElement).closest<HTMLElement>('.wd');
+        if (w?.dataset.k) tapRef.current?.(w.dataset.k, page);
+      };
+      el.addEventListener('click', onClick);
+      return () => el.removeEventListener('click', onClick);
+    }
+    // Удержание слова: таймер с pointerdown; сдвиг пальца (прокрутка, свайп) или отпускание раньше — отмена.
+    // Сработавшее удержание гасит следующий click, чтобы меню не мигнуло.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let start: { x: number; y: number } | null = null;
+    let fired = false;
+    const clear = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      start = null;
     };
+    const onDown = (e: PointerEvent) => {
+      clear();
+      fired = false;
+      const w = (e.target as HTMLElement).closest<HTMLElement>('.wd');
+      if (!w?.dataset.k || !tapRef.current) return;
+      const key = w.dataset.k;
+      start = { x: e.clientX, y: e.clientY };
+      timer = setTimeout(() => {
+        fired = true;
+        clear();
+        tapRef.current?.(key, page);
+      }, 450);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) clear();
+    };
+    const onClick = () => {
+      if (fired) {
+        fired = false;
+        return;
+      }
+      sheetTapRef.current?.();
+    };
+    const noMenu = (e: Event) => e.preventDefault(); // Android: долгое нажатие не открывает системное меню
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', clear);
+    el.addEventListener('pointercancel', clear);
     el.addEventListener('click', onClick);
-    return () => el.removeEventListener('click', onClick);
-  }, [page]);
+    el.addEventListener('contextmenu', noMenu);
+    return () => {
+      clear();
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', clear);
+      el.removeEventListener('pointercancel', clear);
+      el.removeEventListener('click', onClick);
+      el.removeEventListener('contextmenu', noMenu);
+    };
+  }, [page, holdToMark]);
 
-  return <div ref={host} data-testid="mushaf-sheet" />;
+  // iOS: при удержании не выделять текст и не показывать лупу
+  return <div ref={host} data-testid="mushaf-sheet" className={holdToMark ? 'select-none [-webkit-touch-callout:none]' : undefined} />;
 }

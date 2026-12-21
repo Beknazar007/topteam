@@ -21,7 +21,7 @@ describe('Stories', () => {
     expect(screen.getByText('Смотреть всё подряд')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Отмечай ошибки'));
     const story = screen.getByTestId('story');
-    expect(story).toHaveTextContent('Нажми пальцем на это слово');
+    expect(story).toHaveTextContent('Нажми на это слово на листе и подержи палец');
     // Нажатие справа — следующий слайд (быстрое касание без сдвига)
     const tap = () => {
       fireEvent.pointerDown(story, { clientX: 300, clientY: 300 });
