@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
 import { PageChip } from '../../components/mushaf/PageChip';
@@ -9,7 +9,9 @@ import { useMe } from '../../lib/me';
 import { PlusButton } from '../../components/ui/PlusButton';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
-import { enqueueRep, useMyWeek, type StudentWeek } from '../../lib/api/reading';
+import { enqueueRep, useMyWeek, usePastWeek, useReadingWeeks, type StudentWeek } from '../../lib/api/reading';
+import { defaultPastPart, lateCount, remain, resolveWeekParam, stepWeek } from '../../lib/catchup';
+import { statusLabel, statusTone, weekRangeLabel, type StatusDict } from '../../lib/group-progress';
 import { fmt, useT } from '../../lib/i18n';
 import { fmtLeft, pace, paceChip, weekdayTime, type Part } from '../../lib/hifz-week';
 import { useMushaf } from '../../lib/mushaf';
@@ -42,10 +44,14 @@ const UndoIcon = () => (
   </svg>
 );
 
-/** Карточка части недели (.sg в reference): «A Стр. 64 12/30 Чт 21:00» и полоса прогресса. */
-function PartCard({ w, part, active, onClick }: { w: StudentWeek; part: Part; active: boolean; onClick: () => void }) {
+/**
+ * Карточка части недели (.sg в reference): «A Стр. 64 12/30 Чт 21:00» и полоса прогресса. В прошлой неделе вместо
+ * дня урока — статус части «✗ Не дошёл / ⏱ Позже · Пт 18.12 / ✓ Вовремя» (progress-catchup AC-9).
+ */
+function PartCard({ w, part, active, onClick, dict }: { w: StudentWeek; part: Part; active: boolean; onClick: () => void; dict: StatusDict }) {
   const t = useT();
   const p = w.parts[part];
+  const st = w.past && p.status ? p.status : null;
   const page = part === 'A' ? w.page_a : w.page_b;
   const done = p.count >= w.reps;
   const tone = part === 'A' ? 'gold' : 'teal';
@@ -72,7 +78,13 @@ function PartCard({ w, part, active, onClick }: { w: StudentWeek; part: Part; ac
         <span className={`num font-semibold ${done ? 'text-ok' : ''}`}>
           {p.count}/{w.reps}
         </span>
-        <em className="ml-1.5 text-xs not-italic text-dim">{weekdayTime(p.to, t.time)}</em>
+        {st ? (
+          <em className={`mt-0.5 block text-xs font-bold not-italic ${statusTone(st)}`} data-testid="part-status">
+            {statusLabel({ status: st, reached_on: p.reached_on ?? null, n: p.count }, w.reps, dict)}
+          </em>
+        ) : (
+          <em className="ml-1.5 text-xs not-italic text-dim">{weekdayTime(p.to, t.time)}</em>
+        )}
       </span>
       <span className="absolute inset-x-0 bottom-0 h-1 bg-line/60">
         <i className={`block h-full rounded-r ${done ? 'bg-ok' : tone === 'gold' ? 'bg-gold' : 'bg-teal'}`} style={{ width: `${Math.min(100, (p.count / w.reps) * 100)}%` }} />
@@ -84,6 +96,8 @@ function PartCard({ w, part, active, onClick }: { w: StudentWeek; part: Part; ac
 /**
  * «Чтение» — главный экран ученика (AC-21…25, 27, 28): карточки частей A/B, темп и «До урока», лист текущей страницы,
  * +1 и отмена. Нажатия сразу видны на экране и уходят на сервер через офлайн-очередь (lib/api/reading.ts).
+ * Дочитывание (progress-catchup AC-8…AC-14): в раскрытых карточках — «‹ неделя ›», прошлая неделя открывается
+ * ссылкой /?week=…&part=… и не запоминается на устройстве (AC-9): без параметра — всегда текущая.
  */
 export function ReadingPage() {
   const t = useT();
@@ -91,6 +105,22 @@ export function ReadingPage() {
   const prefs = usePrefs();
   const now = useNow();
   const week = useMyWeek(now);
+  const [sp, setSp] = useSearchParams();
+  // Список недель нужен для ‹ › и проверки ссылки: грузится, только когда карточки раскрыты или открыта ссылка
+  const weeksQ = useReadingWeeks(prefs.partsOpen || sp.has('week'));
+  const weekList = weeksQ.data?.weeks.map((x) => x.week_start);
+  const cur = week.data?.week_start ?? weeksQ.data?.current;
+  const sel = resolveWeekParam(sp, weekList, cur);
+  const past = usePastWeek(sel.week, now);
+  const bad = sel.invalid || Boolean(past.codeError);
+  // Ссылка не на неделю ученика (или сервер ответил no_page) — текущая неделя и тост (AC-8)
+  useEffect(() => {
+    if (!bad) return;
+    toast(t.reading.noPastPage);
+    setSp({}, { replace: true });
+  }, [bad, setSp, t.reading.noPastPage]);
+  const goWeek = (wk: string | null, p?: Part) => setSp(wk ? { week: wk, ...(p ? { part: p } : {}) } : {}, { replace: true });
+  const dict: StatusDict = { onTime: t.progress.stOnTime, late: t.progress.stLate, missed: t.progress.stMissed, running: t.progress.stRunning, days: t.time.days };
   const { mushaf, error: mError, retry } = useMushaf();
   const me = useMe();
   // AC-32: нажатие на слово — шторка ошибки; свои ошибки красным на листе
@@ -101,11 +131,13 @@ export function ReadingPage() {
   const [view, setView] = useState(false);
   const [glowKey, setGlowKey] = useState(0);
   const lastTap = useRef(0);
-  const w = week.data;
+  const cw = week.data;
+  const isPast = Boolean(sel.week);
+  const w = isPast ? past.data : cw;
   useWakeLock(Boolean(w?.assigned), prefs.awake);
 
-  const autoPart: Part = w && now >= w.parts.A.to ? 'B' : 'A';
-  const autoKey = w ? w.week_start + autoPart : '';
+  const autoPart: Part = cw && now >= cw.parts.A.to ? 'B' : 'A';
+  const autoKey = cw ? cw.week_start + autoPart : '';
   // Сменилась неделя или часть — ручной выбор карточки сбрасывается (renderedKey в reference)
   const [seenKey, setSeenKey] = useState(autoKey);
   if (seenKey !== autoKey) {
@@ -119,6 +151,26 @@ export function ReadingPage() {
   useEffect(() => {
     if (local) void refetch();
   }, [local, refetch]);
+
+  if (isPast && !w) {
+    // Без сети открывается только прошлая неделя, уже загруженная на этом устройстве (AC-14)
+    const offline = (past.isError && !past.codeError) || past.fetchStatus === 'paused';
+    return offline ? (
+      <div className="card mt-2 text-center" data-testid="week-not-loaded">
+        <p className="mb-3">{t.reading.weekNotLoaded}</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button type="button" className="h-12 rounded-2xl border border-line bg-surface2 px-5 font-bold" onClick={() => void past.refetch()}>
+            {t.common.retry}
+          </button>
+          <button type="button" className="h-12 rounded-2xl border border-line bg-surface px-5 font-bold" onClick={() => goWeek(null)}>
+            {t.reading.toThisWeek}
+          </button>
+        </div>
+      </div>
+    ) : (
+      <Spinner />
+    );
+  }
 
   if (!w) {
     if (week.isError)
@@ -149,12 +201,19 @@ export function ReadingPage() {
     );
   }
 
-  const part = manual ?? autoPart;
+  // Прошлая неделя: часть из ссылки, иначе первая недочитанная; темпа и нормы дня там нет (AC-9)
+  const part = isPast ? (sel.part ?? defaultPastPart(w.parts, w.reps)) : (manual ?? autoPart);
   const pt = w.parts[part];
   const page = (part === 'A' ? w.page_a : w.page_b)!;
   const p = pace({ count: pt.count, beforeToday: pt.before_today, reps: w.reps, from: pt.from, to: pt.to, now });
-  const chip = paceChip(p, true, t.time);
+  const chip = isPast ? null : paceChip(p, true, t.time);
   const goal = p.started && p.rem > 0 && p.daysLeft > 0;
+  const rem = remain(pt.count, w.reps);
+  // AC-11: в прошлой неделе «Отмена» — только для прочтений после урока
+  const canUndo = isPast ? lateCount(pt.count, pt.on_time) > 0 : pt.count > 0;
+  const prevW = weekList ? stepWeek(weekList, cur ?? null, sel.week, -1) : undefined;
+  const nextW = isPast ? (weekList ? stepWeek(weekList, cur ?? null, sel.week, 1) : null) : undefined;
+  const pickPart = (g: Part) => (isPast ? goWeek(w.week_start, g) : setManual(g));
 
   const add = () => {
     const ts = Date.now();
@@ -170,7 +229,7 @@ export function ReadingPage() {
     }
   };
   const undo = () => {
-    if (pt.count === 0) return;
+    if (!canUndo) return;
     enqueueRep(week.uid!, 'undo', w.week_start, part);
     haptic();
   };
@@ -222,22 +281,67 @@ export function ReadingPage() {
           <Chip kind="warn">{fmt(t.reading.pending, { n: week.pending })}</Chip>
         </div>
       )}
+      {/* AC-9: прошлая неделя — плашка над листом и кнопка назад к текущей */}
+      {isPast && (
+        <div className="mt-2 flex items-center gap-2 rounded-2xl border border-gold/40 bg-gold/10 py-1.5 pl-3 pr-1.5" data-testid="past-banner">
+          <div className="min-w-0 flex-1 text-[13px] leading-tight">
+            <b className="num block">{fmt(t.reading.pastWeek, { range: weekRangeLabel(w.week_start) })}</b>
+            <span className="text-muted">{t.reading.pastHint}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => goWeek(null)}
+            className="h-11 flex-none rounded-full border border-line bg-surface px-3 text-[13px] font-bold text-gold"
+            data-testid="to-this-week"
+          >
+            {t.reading.toThisWeek}
+          </button>
+        </div>
+      )}
       {prefs.partsOpen && (
         <div id="parts" className="pt-2">
+          {/* AC-8: «‹ Эта неделя ›» — листание по неделям ученика (недели без страницы сервер не отдаёт) */}
+          <div className="mb-2 flex h-11 items-center gap-2" data-testid="week-nav">
+            <button
+              type="button"
+              disabled={prevW === undefined}
+              onClick={() => prevW !== undefined && goWeek(prevW)}
+              aria-label={t.reading.prevWeek}
+              className="h-11 w-11 flex-none rounded-full border border-line bg-surface text-xl font-black text-gold disabled:opacity-35"
+              data-testid="week-nav-prev"
+            >
+              ‹
+            </button>
+            <div className="num min-w-0 flex-1 truncate text-center text-[15px] font-extrabold" data-testid="week-nav-label">
+              {isPast ? weekRangeLabel(w.week_start) : t.reading.thisWeek}
+            </div>
+            <button
+              type="button"
+              disabled={nextW === undefined}
+              onClick={() => nextW !== undefined && goWeek(nextW)}
+              aria-label={t.reading.nextWeek}
+              className="h-11 w-11 flex-none rounded-full border border-line bg-surface text-xl font-black text-gold disabled:opacity-35"
+              data-testid="week-nav-next"
+            >
+              ›
+            </button>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             {(['A', 'B'] as const).map((g) => (
-              <PartCard key={g} w={w} part={g} active={g === part} onClick={() => setManual(g)} />
+              <PartCard key={g} w={w} part={g} active={g === part} onClick={() => pickPart(g)} dict={dict} />
             ))}
           </div>
-          <div className="flex min-h-[40px] flex-wrap items-center gap-2 pt-2 text-[13.5px] text-muted">
-            {chip && <Chip kind={chip.kind}>{chip.text}</Chip>}
-            {p.rem > 0 && p.left > 0 && (
-              <span className="num inline-flex items-center gap-1.5">
-                <ClockIcon />
-                {t.reading.toLesson}: {fmtLeft(p.left, t.time)}
-              </span>
-            )}
-          </div>
+          {!isPast && (
+            <div className="flex min-h-[40px] flex-wrap items-center gap-2 pt-2 text-[13.5px] text-muted">
+              {chip && <Chip kind={chip.kind}>{chip.text}</Chip>}
+              {p.rem > 0 && p.left > 0 && (
+                <span className="num inline-flex items-center gap-1.5">
+                  <ClockIcon />
+                  {t.reading.toLesson}: {fmtLeft(p.left, t.time)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -258,7 +362,7 @@ export function ReadingPage() {
           <button
             type="button"
             onClick={undo}
-            disabled={pt.count === 0}
+            disabled={!canUndo}
             aria-label={t.reading.undo}
             className="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-line bg-surface2 text-muted active:scale-95 disabled:opacity-35"
             data-testid="undo"
@@ -267,20 +371,29 @@ export function ReadingPage() {
           </button>
         </div>
         <PlusButton part={part} count={pt.count} reps={w.reps} label={t.reading.plus} onPress={add} glowKey={glowKey} />
-        <div className="flex flex-col items-end text-right" data-testid="today">
-          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-dim">{t.time.today}</span>
-          <b className="num text-2xl leading-tight tracking-tight">
-            {goal ? (
-              <>
-                {p.doneToday}
-                <i className="text-[15px] font-semibold not-italic text-muted">/{p.target}</i>
-              </>
-            ) : (
-              p.doneToday
-            )}
-          </b>
-          <span className="mt-0.5 text-[11.5px] font-semibold text-gold">{p.rem ? `${t.reading.remain} ${p.rem}` : `✓ ${t.time.done}`}</span>
-        </div>
+        {isPast ? (
+          // AC-9: в прошлой неделе нормы дня нет — только сколько осталось до цели той недели
+          <div className="flex flex-col items-end text-right" data-testid="past-remain">
+            <b className={`num text-[17px] leading-tight ${rem.done ? 'text-ok' : 'text-gold'}`}>
+              {rem.done ? t.reading.doneShort : fmt(t.reading.left, { k: rem.k })}
+            </b>
+          </div>
+        ) : (
+          <div className="flex flex-col items-end text-right" data-testid="today">
+            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-dim">{t.time.today}</span>
+            <b className="num text-2xl leading-tight tracking-tight">
+              {goal ? (
+                <>
+                  {p.doneToday}
+                  <i className="text-[15px] font-semibold not-italic text-muted">/{p.target}</i>
+                </>
+              ) : (
+                p.doneToday
+              )}
+            </b>
+            <span className="mt-0.5 text-[11.5px] font-semibold text-gold">{p.rem ? `${t.reading.remain} ${p.rem}` : `✓ ${t.time.done}`}</span>
+          </div>
+        )}
       </div>
       <ViewSheet open={view} onClose={() => setView(false)} />
       {words.node}
