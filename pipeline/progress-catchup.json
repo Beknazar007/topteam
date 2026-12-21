@@ -3,7 +3,7 @@
   "title": "Компактный «Прогресс группы» и дочитывание прошлых недель",
   "branch": "feature/progress-catchup",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/22",
-  "next": "developer",
+  "next": "verifier",
   "waiting_for": null,
   "review_iteration": 0,
   "verify_attempt": {
@@ -20,7 +20,19 @@
     "user_guide": [],
     "scenario": null,
     "videos": null,
-    "verify": null
+    "verify": null,
+    "code": {
+      "branch": "feature/progress-catchup",
+      "migration": "supabase/migrations/20261221000030_progress_catchup.sql",
+      "tests": [
+        "supabase/tests/db.test.mjs",
+        "apps/web/src/lib/catchup.test.ts",
+        "apps/web/src/lib/chat-report-texts.test.ts",
+        "apps/web/src/lib/offline-queue.test.ts",
+        "apps/web/src/lib/group-progress.test.ts",
+        "apps/web/src/features/reading/ReadingPage.test.tsx"
+      ]
+    }
   },
   "history": [
     {
@@ -52,6 +64,12 @@
       "at": "2026-12-21T20:40+06:00",
       "result": "план specs/progress-catchup.plan.md: одна миграция 20261221000030_progress_catchup.sql (индекс readings_gym_read_idx; sync_reps — запись в существующие прошлые строки week_pages без ensure_week, отмена только on_time=false; новые RPC student_reading_weeks, student_week_at; статусы частей в student_stats и hifz_student_progress; hifz_chat_caught_up + поле caught_up в payload daily hifz_chat_reports); фронтенд — ReadingPage (‹ неделя ›, ?week&part, режим прошлой недели), prune очереди по неделе, WeekView/ProgressTasks статусы, компактная шапка ProgressPage + OrderButton, WeekRow одной строкой; chat-report-texts — блок похвалы и свёртка первым. Объём L",
       "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-21T20:50+06:00",
+      "result": "шаги плана 1–10 в feature/progress-catchup: миграция 030 (sync_reps — дочитывание прошлых недель, student_reading_weeks, student_week_at, статусы в student_stats/hifz_student_progress, caught_up в отчёте 23:59 — разница снимков с прошлого отчёта группы по уточнению AC-22 от 2026-12-21; индекс по created_at вместо read_at), тексты похвалы (⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ — ky), «Чтение» с ‹ неделя › и режимом прошлой недели, «Дочитать» на «Неделе» и в «Прогрессе группы», компактная шапка и строки «Недель», три статуса в «Заданиях»; db tests, lint, vitest, build — зелёные; не пушено",
+      "next": "verifier (режим developer)"
     }
   ]
 }
