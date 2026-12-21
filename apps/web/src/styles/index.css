@@ -478,8 +478,16 @@ html.tg-fullscreen .page-chip-mask {
   bottom: calc(62px + var(--safe-bottom) + 10px);
 }
 /* Чистый лист «Чтения» (решение 2026-12-22, как в приложениях мусхафа): нижнее меню уезжает вниз, остаётся маленькая +1 */
-html[data-immersive] .bottom-nav {
+html[data-immersive] .bottom-nav,
+html[data-navhidden] .bottom-nav {
   transform: translateY(110%);
+}
+/* Меню спряталось при прокрутке (lib/nav-gestures.ts) — док с +1 опускается следом */
+.dock-pos {
+  transition: bottom 0.2s;
+}
+html[data-navhidden] .dock-pos {
+  bottom: calc(var(--safe-bottom) + 14px);
 }
 .dock-pos-low {
   bottom: calc(var(--safe-bottom) + 14px);

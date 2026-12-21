@@ -5,7 +5,8 @@ import { SideNav } from '../components/ui/SideNav';
 import { Toaster } from '../components/ui/Toast';
 import { Spinner } from '../components/ui/Spinner';
 import { useAuth } from '../lib/auth';
-import { useMe } from '../lib/me';
+import { homePath, useMe } from '../lib/me';
+import { useNavGestures } from '../lib/nav-gestures';
 import { useT } from '../lib/i18n';
 import { FONT_URL, loadMushaf } from '../lib/mushaf';
 import { useQueueRunner } from '../lib/api/reading';
@@ -36,6 +37,8 @@ export function AppLayout() {
   const me = useMe();
   const t = useT();
   usePreloadMushaf();
+  // Свайп «назад» и меню, которое прячется при прокрутке (lib/nav-gestures.ts)
+  useNavGestures(me.data?.role === 'student', homePath(me.data?.role));
   // Очередь нажатий +1 есть только у ученика (решение 8: у устаза счётчиков нет)
   useQueueRunner(session?.user.id, me.data?.role === 'student');
   return (
