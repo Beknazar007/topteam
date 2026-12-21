@@ -2,6 +2,7 @@
 // Deno в CI нет — чистый модуль проверяется здесь: шаблоны Т1–Т4, экранирование, упоминания, разбиение (CR-10…CR-20).
 import {
   KY_DAYS,
+  caughtEntry,
   MAX_PARTS,
   TG_LIMIT,
   ddmm,
@@ -181,6 +182,95 @@ describe('chat-report-texts', () => {
     expect(linkReplies.not_staff).toBe('Топту байланыштырууга устаз гана укуктуу.');
     expect(linkReplies.not_group).toBe('Бул буйрукту шакирттердин тобуна жөнөтүңүз.');
     expect(linkReplies.chat_taken).toBe('Бул чат башка топко байланган.');
+  });
+});
+
+describe('chat-report-texts: дочитавшие прошлые недели (progress-catchup AC-23, AC-24)', () => {
+  const PRAISE = '🌟 Баракелде! Планыңыздын өткөн апталарын жаап жатасыздар';
+  const HEAD = '⏱ Өткөн апталарды бүтүргөндөр:';
+  const C = (name: string, pages: number[]) => ({ user_id: name, name, pages });
+  const R = (name: string, read: number, tg = 0, target = 6) => ({ user_id: name, name, tg_id: tg || null, read, target });
+
+  it('нет дочитавших (пусто или поля нет) — ни похвалы, ни заголовка, ни пустой строки после списка', () => {
+    for (const p of [daily(), daily({ caught_up: [] })]) {
+      const all = renderChatReport(p).join('\n');
+      expect(all).not.toContain(PRAISE);
+      expect(all).not.toContain(HEAD);
+      expect(all.endsWith('Эмир — 1/6')).toBe(true);
+    }
+  });
+
+  it('один дочитавший — после списка, через пустую строку: похвала и «Айбек (64-бет)»', () => {
+    const [m] = renderChatReport(daily({ caught_up: [C('Айбек', [64])] }));
+    const lines = m.split('\n');
+    expect(lines.slice(-3)).toEqual([
+      '',
+      '🌟 Баракелде! Планыңыздын өткөн апталарын жаап жатасыздар — абдан жакшы, ушундай уланта бериңиздер! Бирок бул аптадан жана башкалардан артта калбаңыздар.',
+      `${HEAD} Айбек (64-бет)`,
+    ]);
+    expect(lines[lines.length - 4]).toBe('Эмир — 1/6');
+  });
+
+  it('несколько с несколькими страницами — по алфавиту, через запятую, одна похвала', () => {
+    const all = renderChatReport(daily({ caught_up: [C('Бакыт', [63, 65]), C('Айбек', [64])] })).join('\n');
+    expect(all).toContain(`${HEAD} Айбек (64-бет), Бакыт (63, 65-бет)`);
+    expect(all.split(PRAISE)).toHaveLength(2);
+  });
+
+  it('одна и та же страница в двух частях пишется один раз', () => {
+    expect(caughtEntry(C('Айбек', [64, 64, 65]))).toBe('Айбек (64, 65-бет)');
+  });
+
+  it('имена без упоминаний, экранированы; чисел x/30 и дат в блоке нет', () => {
+    const parts = renderChatReport(daily({ missed: [], done: [], total: 0, caught_up: [C('<b>Ali</b> & Co', [10])] }));
+    const block = parts.join('\n').split(PRAISE)[1];
+    expect(block).toContain('&lt;b&gt;Ali&lt;/b&gt; &amp; Co (10-бет)');
+    expect(block).not.toContain('tg://');
+    expect(block).not.toMatch(/\d+\/\d+|\d\d\.\d\d/);
+  });
+
+  it('урочное сообщение блока не получает (AC-21)', () => {
+    const p = { ...lesson(), caught_up: [C('Айбек', [64])] } as LessonPayload;
+    expect(renderChatReport(p).join('\n')).not.toContain(HEAD);
+  });
+
+  it('похвала — в том же сообщении, что начало списка дочитавших', () => {
+    const missed = Array.from({ length: 70 }, (_, i) => P(`Ученик ${i} ${'Ы'.repeat(30)}`, 700 + i));
+    const parts = renderChatReport(daily({ missed, done: [], total: 70, caught_up: [C('Айбек', [64]), C('Бакыт', [65])] }));
+    const withHead = parts.find((x) => x.includes(HEAD))!;
+    expect(withHead).toContain(`${PRAISE}`);
+    expect(withHead.indexOf(PRAISE)).toBeLessThan(withHead.indexOf(HEAD));
+  });
+
+  it('40 учеников с длинными именами: сначала сворачиваются дочитавшие, затем дошедшие; упоминания целы', () => {
+    const long = (i: number) => `Абдурахмангазы${i} Мамыткожоев Нурбекович-Узакбаев ${'Ж'.repeat(30)}`;
+    const missed = Array.from({ length: 40 }, (_, i) => P(long(i), 2_000_000_000 + i));
+    const done = Array.from({ length: 40 }, (_, i) => R(long(100 + i), 6));
+    const caught = Array.from({ length: 40 }, (_, i) => C(long(200 + i), [i + 1, i + 2, i + 3]));
+    // Шаг 1: свернуть одних дочитавших хватает — дошедшие остаются списком
+    const p1 = renderChatReport(daily({ missed, done, total: 80, caught_up: caught }));
+    const a1 = p1.join('\n');
+    expect(p1.length).toBeLessThanOrEqual(MAX_PARTS);
+    for (const x of p1) expect(x.length).toBeLessThanOrEqual(TG_LIMIT);
+    expect(a1).toContain(`${HEAD} 40 шакирт`);
+    expect(a1).toContain(PRAISE);
+    expect(a1).not.toContain('Дагы');
+    expect(mentions(a1)).toBe(40);
+    // Шаг 2: при ещё более длинном списке сворачиваются и дошедшие
+    const more = Array.from({ length: 120 }, (_, i) => R(`${long(300 + i)} ${'Ө'.repeat(20)}`, 6));
+    const p2 = renderChatReport(daily({ missed, done: more, total: 160, caught_up: caught }));
+    const a2 = p2.join('\n');
+    expect(p2.length).toBeLessThanOrEqual(MAX_PARTS);
+    for (const x of p2) expect(x.length).toBeLessThanOrEqual(TG_LIMIT);
+    expect(a2).toContain(`${HEAD} 40 шакирт`);
+    expect(a2).toContain('✅ Дагы 120 шакирт максатка жетти.');
+    expect(mentions(a2)).toBe(40);
+  });
+
+  it('короткий отчёт с дочитавшими не сворачивается', () => {
+    const parts = renderChatReport(daily({ caught_up: [C('Айбек', [64])] }));
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).not.toContain('шакирт');
   });
 });
 
