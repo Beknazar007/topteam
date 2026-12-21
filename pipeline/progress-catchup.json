@@ -1,0 +1,57 @@
+{
+  "feature": "progress-catchup",
+  "title": "Компактный «Прогресс группы» и дочитывание прошлых недель",
+  "branch": "feature/progress-catchup",
+  "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/22",
+  "next": "developer",
+  "waiting_for": null,
+  "review_iteration": 0,
+  "verify_attempt": {
+    "developer": 0,
+    "qa": 0,
+    "video-producer": 0
+  },
+  "version": null,
+  "artifacts": {
+    "spec": "specs/progress-catchup.md",
+    "plan": "specs/progress-catchup.plan.md",
+    "review": null,
+    "e2e": [],
+    "user_guide": [],
+    "scenario": null,
+    "videos": null,
+    "verify": null
+  },
+  "history": [
+    {
+      "agent": "pm",
+      "at": "2026-12-21T12:00+06:00",
+      "result": "спека-черновик specs/progress-catchup.md: компактная шапка и строки «Недель» в «Прогрессе группы» (AC-1…AC-7), дочитывание любых прошлых недель через выбор недели на «Чтении» со статусом «Позже · дата» (AC-8…AC-21); 3 открытых вопроса (бот, окно «Сдал», отмена в прошлой неделе)",
+      "next": "architect"
+    },
+    {
+      "agent": "pm",
+      "at": "2026-12-21T12:30+06:00",
+      "result": "внесены ответы человека (решения 4–6): блок «Дочитали прошлые недели» в отчёте 23:59 (AC-22…AC-24), окно «Сдал» не продлевается (AC-20), отмена в прошлой неделе только после урока (AC-11); открытых вопросов нет; статус — черновик",
+      "next": "architect"
+    },
+    {
+      "agent": "pm",
+      "at": "2026-12-21T13:00+06:00",
+      "result": "решение 7: похвала дочитавшим в отчёте 23:59 (AC-23, ky помечен ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ); AC-21…AC-24 приведены к формату отчёта PR #12 (один список «Имя — x/цель», блок дочитавших после списка, сворачивается первым, до «✅ Дагы N шакирт…»); статус — черновик",
+      "next": "architect"
+    },
+    {
+      "agent": "human",
+      "at": "2026-12-21T20:10+06:00",
+      "result": "spec_approval открыты: «goood go»; PR #12 смержен, ветка feature/progress-catchup пересоздана от main",
+      "next": "architect"
+    },
+    {
+      "agent": "architect",
+      "at": "2026-12-21T20:40+06:00",
+      "result": "план specs/progress-catchup.plan.md: одна миграция 20261221000030_progress_catchup.sql (индекс readings_gym_read_idx; sync_reps — запись в существующие прошлые строки week_pages без ensure_week, отмена только on_time=false; новые RPC student_reading_weeks, student_week_at; статусы частей в student_stats и hifz_student_progress; hifz_chat_caught_up + поле caught_up в payload daily hifz_chat_reports); фронтенд — ReadingPage (‹ неделя ›, ?week&part, режим прошлой недели), prune очереди по неделе, WeekView/ProgressTasks статусы, компактная шапка ProgressPage + OrderButton, WeekRow одной строкой; chat-report-texts — блок похвалы и свёртка первым. Объём L",
+      "next": "developer"
+    }
+  ]
+}
