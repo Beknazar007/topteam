@@ -38,7 +38,7 @@ test.describe(`group-progress · ${ROLE}`, () => {
     const prev = await openPrev(page, backend, ROLE, seed.g1);
     expect(prev.lesson_done).toBe(true);
     await expect(page.getByTestId('lesson-chip')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 1 · Позже: 0 · Не дошли: 1');
+    await expect(page.getByTestId('progress-summary')).toHaveText('✓ Вовремя 1 · ⏱ Позже 0 · ✗ Не дошли 1');
     // По умолчанию «↑ Меньше всех» (student-progress AC-2a): Нурлан (5) выше Бакыта (30)
     const rows = page.getByTestId('progress-row');
     await expect(rows.nth(0)).toContainText(NP);

@@ -104,8 +104,8 @@ export async function showCurrentPart(page: Page, backend: Backend, role: Role, 
 // ---------- Этап 1b: «Прогресс группы» по неделям и статусы частей ----------
 export const DAYS_RU = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 export const dowOf = (key: string) => new Date(`${key}T00:00:00Z`).getUTCDay();
-/** «Неделя 06.12 – 13.12»: воскресенье начала → воскресенье следующего урока (AC-46). */
-export const weekTitle = (week: string) => `Неделя ${ddmm(week)} – ${ddmm(addDays(week, 7))}`;
+/** «06.12 – 13.12»: воскресенье начала → воскресенье следующего урока (AC-46); без слова «Неделя» — progress-catchup AC-1. */
+export const weekTitle = (week: string) => `${ddmm(week)} – ${ddmm(addDays(week, 7))}`;
 
 export type WeekCell = { n: number; status: 'on_time' | 'late' | 'missed' | 'running'; reached_on: string | null };
 export type WeekResp = {
@@ -124,7 +124,7 @@ export async function weekOf(backend: Backend, role: Role, gym: string, week: st
 /**
  * Неделя две недели назад (обе части давно сданы при любом дне и времени запуска): страница группы 60/61.
  * Бакыт: A — 30 до урока (✓ Вовремя); B — 22 до урока и 8 на следующий день после урока в 10:00 (⏱ Позже · <день>).
- * Нурлан: A — 5, B — 0 (✗ Не дошёл в обеих). Итог недели: «Вовремя: 1 · Позже: 1 · Не дошли: 2».
+ * Нурлан: A — 5, B — 0 (✗ Не дошёл в обеих). Итог недели: «✓ Вовремя 1 · ⏱ Позже 1 · ✗ Не дошли 2».
  */
 export async function seedStatusWeek(backend: Backend, gym: string) {
   const [w] = await backend.sql<{ week: string; late: string }>(
@@ -152,7 +152,7 @@ export async function seedStatusWeek(backend: Backend, gym: string) {
 /** В виде «Недели» листать «‹» до нужной недели (не больше 9 шагов). */
 export async function goToWeek(page: Page, week: string) {
   const label = page.getByTestId('week-label');
-  await expect(label).toHaveText(/^Неделя /);
+  await expect(label).toHaveText(/^\d\d\.\d\d – \d\d\.\d\d$/);
   for (let i = 0; i < 10 && (await label.textContent()) !== weekTitle(week); i++) {
     const before = await label.textContent();
     await page.getByTestId('week-prev').click();

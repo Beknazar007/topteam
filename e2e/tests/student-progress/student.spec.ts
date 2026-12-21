@@ -67,24 +67,21 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await showCurrentPart(page, backend, ROLE, seed.g1);
     const order = page.getByTestId('progress-order');
     await expect(order).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Порядок списка' })).toBeVisible();
-    const most = order.getByRole('button', { name: '↓ Больше всех' });
-    const least = order.getByRole('button', { name: '↑ Меньше всех' });
-    await expect(least).toHaveAttribute('aria-pressed', 'true');
-    await expect(most).toHaveAttribute('aria-pressed', 'false');
-    // Между строкой итога и списком, на всю ширину
+    // progress-catchup AC-1, AC-2: одна подписанная кнопка с текущим порядком — в ряду «Части | Недели» над итогом
+    await expect(order).toHaveText('↑ Меньше всех');
+    await expect(order).toHaveAttribute('aria-label', 'Порядок списка: меньше всех сверху. Нажмите, чтобы изменить');
     const y = async (id: string) => (await page.getByTestId(id).boundingBox())!;
-    const [sum, sw, list] = [await y('progress-summary'), await y('progress-order'), await y('progress-list')];
-    expect(sum.y).toBeLessThan(sw.y);
-    expect(sw.y).toBeLessThan(list.y);
-    expect(sw.width).toBeGreaterThanOrEqual(list.width - 2);
-    for (const b of [most, least]) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const [sw, sum, list, view] = [await y('progress-order'), await y('progress-summary'), await y('progress-list'), await y('progress-view')];
+    expect(sw.y).toBeLessThan(sum.y);
+    expect(sum.y).toBeLessThan(list.y);
+    expect(Math.abs(sw.y + sw.height / 2 - (view.y + view.height / 2))).toBeLessThan(2);
+    expect(sw.height).toBeGreaterThanOrEqual(44);
     // Текущая часть: у Бакыта 3 прочтения, у Нурлана 0 → «Меньше всех»: Нурлан сверху, «Вы» не закрепляется сверху
     const rows = page.getByTestId('progress-row');
     await expect(rows.nth(0)).toContainText(NP);
     await expect(rows.nth(1)).toContainText(ST);
-    await most.click();
-    await expect(most).toHaveAttribute('aria-pressed', 'true');
+    await order.click();
+    await expect(order).toHaveText('↓ Больше всех');
     await expect(rows.nth(0)).toContainText(ST);
     await expect(rows.nth(1)).toContainText(NP);
     await expectNoHScroll(page);
@@ -105,7 +102,9 @@ test.describe(`student-progress · ${ROLE}`, () => {
     // «за день» — второй ключ: если он тоже равен, порядок по имени (Бакыт раньше Нурлана)
     if (last(ST).read === last(NP).read) {
       await expect(rows.nth(0)).toContainText(ST);
-      await page.getByTestId('progress-order').getByRole('button', { name: '↓ Больше всех' }).click();
+      await expect(page.getByTestId('progress-order')).toHaveText('↑ Меньше всех');
+      await page.getByTestId('progress-order').click();
+      await expect(page.getByTestId('progress-order')).toHaveText('↓ Больше всех');
       await expect(rows.nth(0)).toContainText(ST);
     } else {
       const lessFirst = last(ST).read < last(NP).read ? ST : NP;
@@ -117,13 +116,13 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await seedLastWeek(backend, seed.g1);
     await loginAs(page, ROLE, '/progress');
     const order = page.getByTestId('progress-order');
-    await order.getByRole('button', { name: '↓ Больше всех' }).click();
+    await order.click(); // одна кнопка (progress-catchup AC-2): «↑ Меньше всех» → «↓ Больше всех»
     expect(JSON.parse((await page.evaluate(() => localStorage.getItem('kz.prefs')))!).progressOrder).toBe('most');
     await page.reload();
-    await expect(order.getByRole('button', { name: '↓ Больше всех' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(order).toHaveText('↓ Больше всех');
     // Смена части — выбор тот же (общий для дня и «Итога части»)
     await page.getByTestId('part-prev').click();
-    await expect(order.getByRole('button', { name: '↓ Больше всех' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(order).toHaveText('↓ Больше всех');
     // Тот же выбор — в списке «Ученики» на экране плана (AC-24)
     await createPlan(backend, seed.g1);
     await page.goto('/plan');
@@ -131,7 +130,7 @@ test.describe(`student-progress · ${ROLE}`, () => {
     // Неизвестное значение → «Меньше всех»
     await page.evaluate(() => localStorage.setItem('kz.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('kz.prefs')!), progressOrder: 'zzz' })));
     await page.goto('/progress');
-    await expect(order.getByRole('button', { name: '↑ Меньше всех' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(order).toHaveText('↑ Меньше всех');
   });
 
   test('AC-2a: если списка нет (страница группе не назначена) — переключателя тоже нет', async ({ page }) => {
@@ -264,7 +263,8 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(tile('marks')).toContainText('отмечено 2 · исправлено 0');
     // 2 колонки: первые две плитки на одной строке
     const [a, b] = [(await tile('pages').boundingBox())!, (await tile('goals').boundingBox())!];
-    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+    // У «Позже» под значением — день второй строкой, ячейки разной высоты: сравниваем середины (выровнены по центру строки)
+    expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(2);
     expect(b.x).toBeGreaterThan(a.x);
     // Исправленная отметка считается в «исправлено»
     expect((await rpc(backend, 'student', 'set_mark_fixed', { p_mark: seed.markOwn, p_fixed: true })).error).toBeNull();
@@ -613,11 +613,13 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await expect(parts).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('part-label')).toBeVisible();
     for (const b of [parts, weeks]) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    // Под заголовком, на всю ширину
+    // Под заголовком; по ширине — всё место ряда, кроме кнопки порядка справа (progress-catchup AC-1)
     const h = (await page.getByRole('heading', { name: 'Прогресс группы' }).boundingBox())!;
     const box = (await sw.boundingBox())!;
+    const ob = (await page.getByTestId('progress-order').boundingBox())!;
     expect(box.y).toBeGreaterThan(h.y);
-    expect(box.width).toBeGreaterThanOrEqual(340);
+    expect(box.x + box.width).toBeLessThanOrEqual(ob.x);
+    expect(box.width + ob.width).toBeGreaterThanOrEqual(330);
     await expectNoHScroll(page);
     await weeks.click();
     await expect(weeks).toHaveAttribute('aria-pressed', 'true');
@@ -634,7 +636,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await expect(sw.getByRole('button', { name: 'Части' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('AC-46, AC-49, AC-50: прошлая неделя — «‹ Неделя dd.mm – dd.mm ›», итог статусов, порядок, строки ≥ 64px с ячейками A и B', async ({ page, backend, seed }) => {
+  test('AC-46, AC-49, AC-50: прошлая неделя — «‹ dd.mm – dd.mm ›», итог статусов, порядок, строки 48–56px с ячейками A и B', async ({ page, backend, seed }) => {
     const w = await seedStatusWeek(backend, seed.g1);
     const r = await weekOf(backend, ROLE, seed.g1, w.week);
     expect(r.students.map((s) => [s.name, s.parts.A.status, s.parts.B.status])).toEqual([[ST, 'on_time', 'late'], [NP, 'missed', 'missed']]);
@@ -643,15 +645,15 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await openWeeks(page);
     await goToWeek(page, w.week);
     await expect(page.getByTestId('week-label')).toHaveText(weekTitle(w.week));
-    // Сверху вниз: строка недели, итог, порядок, список
+    // Сверху вниз: порядок (в ряду «Части | Недели», progress-catchup AC-1), строка недели, итог, список
     const y = async (id: string) => (await page.getByTestId(id).boundingBox())!.y;
-    const order = [await y('week-switch'), await y('week-summary'), await y('progress-order'), await y('week-list')];
+    const order = [await y('progress-order'), await y('week-switch'), await y('week-summary'), await y('week-list')];
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     for (const id of ['week-prev', 'week-next']) {
       const b = (await page.getByTestId(id).boundingBox())!;
       expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
     }
-    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 1 · Позже: 1 · Не дошли: 2');
+    await expect(page.getByTestId('week-summary')).toHaveText('✓ Вовремя 1 · ⏱ Позже 1 · ✗ Не дошли 2');
     // «Меньше всех» по умолчанию: Нурлан (0 дошедших частей) выше Бакыта (2); «Больше всех» — наоборот
     const rows = page.getByTestId('week-row');
     await expect(rows).toHaveCount(2);
@@ -659,25 +661,31 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await expect(rows.nth(1)).toContainText(ST);
     const me = page.getByTestId('week-row').filter({ hasText: ST });
     await expect(me.getByTestId('me-badge')).toHaveText('Вы');
-    expect((await me.boundingBox())!.height).toBeGreaterThanOrEqual(64);
+    // progress-catchup AC-5: строка в одну линию 48–56px; в ячейке значок статуса и «n/цель», у «Позже» — день второй строкой
+    const mh = (await me.boundingBox())!.height;
+    expect(mh).toBeGreaterThanOrEqual(48);
+    expect(mh).toBeLessThanOrEqual(56);
     await expect(me.getByTestId('week-cell-A')).toHaveAttribute('data-status', 'on_time');
-    await expect(me.getByTestId('week-cell-A')).toContainText('A 30/30');
-    await expect(me.getByTestId('week-cell-A').getByTestId('week-status')).toHaveText('✓ Вовремя');
+    await expect(me.getByTestId('week-cell-A').getByTestId('week-status')).toHaveText('A ✓ 30/30');
+    await expect(me.getByTestId('week-cell-A')).toHaveAttribute('aria-label', 'Часть A: Вовремя, 30 из 30');
     await expect(me.getByTestId('week-cell-B')).toHaveAttribute('data-status', 'late');
-    await expect(me.getByTestId('week-cell-B')).toContainText('B 30/30');
-    await expect(me.getByTestId('week-cell-B').getByTestId('week-status')).toHaveText(new RegExp(`^⏱ Позже · ${DAYS_RU[dowOf(w.late)]}\\s${ddmm(w.late).replace('.', '\\.')}$`));
+    await expect(me.getByTestId('week-cell-B').getByTestId('week-status')).toHaveText('B ⏱ 30/30');
+    await expect(me.getByTestId('week-cell-B').getByTestId('week-date')).toHaveText(new RegExp(`^${DAYS_RU[dowOf(w.late)]}\\s${ddmm(w.late).replace('.', '\\.')}$`));
+    await expect(me.getByTestId('week-cell-B')).toHaveAttribute('aria-label', `Часть B: Позже, ${DAYS_RU[dowOf(w.late)]} ${ddmm(w.late)}, 30 из 30`);
     const np = page.getByTestId('week-row').filter({ hasText: NP });
-    await expect(np.getByTestId('week-cell-A')).toContainText('A 5/30');
-    await expect(np.getByTestId('week-cell-A').getByTestId('week-status')).toHaveText('✗ Не дошёл');
+    await expect(np.getByTestId('week-cell-A').getByTestId('week-status')).toHaveText('A ✗ 5/30');
+    await expect(np.getByTestId('week-cell-A')).toHaveAttribute('aria-label', 'Часть A: Не дошёл, 5 из 30');
     await expect(np.getByTestId('week-cell-B')).toHaveAttribute('data-status', 'missed');
-    await expect(np.getByTestId('week-cell-B')).toContainText('B 0/30');
-    // Ячейки в одну линию под именем, статус не обрезан (переносится)
+    await expect(np.getByTestId('week-cell-B').getByTestId('week-status')).toHaveText('B ✗ 0/30');
+    // Ячейки в одну линию с именем, статус не обрезан
     const [a, b] = [(await me.getByTestId('week-cell-A').boundingBox())!, (await me.getByTestId('week-cell-B').boundingBox())!];
-    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+    // У «Позже» под значением — день второй строкой, ячейки разной высоты: сравниваем середины (выровнены по центру строки)
+    expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(2);
     for (const st of await page.getByTestId('week-status').all()) {
       expect(await st.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     }
-    await page.getByTestId('progress-order').getByRole('button', { name: '↓ Больше всех' }).click();
+    await page.getByTestId('progress-order').click();
+    await expect(page.getByTestId('progress-order')).toHaveText('↓ Больше всех');
     await expect(rows.nth(0)).toContainText(ST);
     await expectNoHScroll(page);
     // Строка открывает прогресс ученика (AC-53, AC-2)
@@ -685,7 +693,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await expect(page).toHaveURL(new RegExp(`/progress/${PEER}$`));
   });
 
-  test('AC-46, AC-49: текущая неделя — часть, урок которой не начался, — «Идёт · n/цель» без статуса; итог считает только начавшиеся части', async ({ page, backend, seed }) => {
+  test('AC-46, AC-49: текущая неделя — часть, урок которой не начался, — «… n/цель» без статуса; итог считает только начавшиеся части', async ({ page, backend, seed }) => {
     const c = await clock(backend, seed.g1);
     const r = await weekOf(backend, ROLE, seed.g1, c.week);
     await loginAs(page, ROLE, '/progress');
@@ -699,7 +707,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
       for (const pt of ['A', 'B'] as const) {
         const cell = s.parts[pt];
         await expect(row.getByTestId(`week-cell-${pt}`)).toHaveAttribute('data-status', cell.status);
-        if (cell.status === 'running') await expect(row.getByTestId(`week-cell-${pt}`).getByTestId('week-status')).toHaveText(`Идёт · ${cell.n}/${s.reps}`);
+        if (cell.status === 'running') await expect(row.getByTestId(`week-cell-${pt}`).getByTestId('week-status')).toHaveText(`${pt} … ${cell.n}/${s.reps}`); // progress-catchup AC-5: «… 12/30» — Идёт
       }
     }
     // Урок B текущей недели — в будущем всегда
@@ -711,7 +719,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
       const all = r.students.flatMap((s) => (['A', 'B'] as const).filter((pt) => r.parts[pt].done).map((pt) => s.parts[pt].status));
       const k = all.filter((x) => x === 'on_time').length, m = all.filter((x) => x === 'late').length, x = all.filter((v) => v === 'missed').length;
       expect(k + m + x).toBe(r.students.length * started);
-      await expect(page.getByTestId('week-summary')).toHaveText(`Вовремя: ${k} · Позже: ${m} · Не дошли: ${x}`);
+      await expect(page.getByTestId('week-summary')).toHaveText(`✓ Вовремя ${k} · ⏱ Позже ${m} · ✗ Не дошли ${x}`);
     }
     await expectNoHScroll(page);
   });
@@ -724,7 +732,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await page.getByTestId('progress-view').getByRole('button', { name: 'Части' }).click();
     await expect(page.getByTestId('part-label')).toHaveText(new RegExp(`^Часть B · `));
     await expect(page.getByTestId('lesson-chip')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 0 · Позже: 1 · Не дошли: 1');
+    await expect(page.getByTestId('progress-summary')).toHaveText('✓ Вовремя 0 · ⏱ Позже 1 · ✗ Не дошли 1');
     await expect(rowOf(page, ST).getByTestId('lesson-mark')).toHaveAttribute('data-status', 'late');
     await expect(rowOf(page, ST).getByTestId('lesson-mark')).toHaveText(new RegExp(`^⏱ Позже · ${DAYS_RU[dowOf(w.late)]}\\s${ddmm(w.late).replace('.', '\\.')}$`));
     await expect(rowOf(page, ST).getByTestId('part-count')).toHaveText(/^30\/30/);
@@ -734,7 +742,7 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     // Часть A той же недели — «✓ Вовремя»
     await page.getByTestId('part-prev').click();
     await expect(page.getByTestId('part-label')).toHaveText(/^Часть A · /);
-    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 1 · Позже: 0 · Не дошли: 1');
+    await expect(page.getByTestId('progress-summary')).toHaveText('✓ Вовремя 1 · ⏱ Позже 0 · ✗ Не дошли 1');
     await expect(rowOf(page, ST).getByTestId('lesson-mark')).toHaveText('✓ Вовремя');
     // «Части» → «Недели»: та же неделя
     await page.getByTestId('progress-view').getByRole('button', { name: 'Недели' }).click();
@@ -754,8 +762,8 @@ test.describe(`student-progress · ${ROLE} · недели`, () => {
     await goToWeek(page, w.week);
     const me = page.getByTestId('week-row').filter({ hasText: ST });
     await expect(me.getByTestId('week-cell-A')).toHaveAttribute('data-status', 'missed');
-    await expect(me.getByTestId('week-cell-A')).toContainText('A 29/30');
-    await expect(page.getByTestId('week-summary')).toHaveText('Вовремя: 0 · Позже: 1 · Не дошли: 3');
+    await expect(me.getByTestId('week-cell-A').getByTestId('week-status')).toHaveText('A ✗ 29/30');
+    await expect(page.getByTestId('week-summary')).toHaveText('✓ Вовремя 0 · ⏱ Позже 1 · ✗ Не дошли 3');
   });
 
   test('AC-51: недели листаются до 8 назад, на самой ранней «‹» неактивна, на текущей — «›»; RPC — out_of_range', async ({ page, backend, seed }) => {
@@ -830,15 +838,16 @@ test.describe(`student-progress · ${ROLE} · недели · Ночь, ky`, () 
     await loginAs(page, ROLE, '/progress');
     await page.getByTestId('progress-view').getByRole('button', { name: 'Апталар' }).click();
     const label = page.getByTestId('week-label');
-    await expect(label).toHaveText(/^Апта /);
-    const title = `Апта ${ddmm(w.week)} – ${ddmm(addDays(w.week, 7))}`;
+    // Без слова «Апта» (progress-catchup AC-1): вид уже выбран переключателем
+    await expect(label).toHaveText(/^\d\d\.\d\d – \d\d\.\d\d$/);
+    const title = `${ddmm(w.week)} – ${ddmm(addDays(w.week, 7))}`;
     for (let i = 0; i < 4 && (await label.textContent()) !== title; i++) {
       const before = await label.textContent();
       await page.getByTestId('week-prev').click();
       await expect(label).not.toHaveText(before!);
     }
     await expect(label).toHaveText(title);
-    await expect(page.getByTestId('week-summary')).toHaveText('Убагында: 1 · Кечигип: 1 · Жеткен жок: 2');
+    await expect(page.getByTestId('week-summary')).toHaveText('✓ Убагында 1 · ⏱ Кечигип 1 · ✗ Жеткен жок 2');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
     for (const st of await page.getByTestId('week-status').all()) expect(await st.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     await expectNoHScroll(page);

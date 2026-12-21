@@ -80,7 +80,7 @@ test.describe(`group-progress · ${ROLE}`, () => {
     const day = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][new Date(`${today}T00:00:00Z`).getUTCDay()];
     await expect(rowOf(page, NP).getByTestId('lesson-mark')).toHaveText(new RegExp(`^⏱ Позже · ${day}\\s${today.slice(8, 10)}\\.${today.slice(5, 7)}$`));
     await expect(rowOf(page, NP).getByTestId('lesson-mark')).toHaveAttribute('data-status', 'late');
-    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 1 · Позже: 1 · Не дошли: 0');
+    await expect(page.getByTestId('progress-summary')).toHaveText('✓ Вовремя 1 · ⏱ Позже 1 · ✗ Не дошли 0');
   });
 
   test('GP-4, GP-5, GP-6, GP-11, GP-13: текущая часть — «Сегодня», обе цифры, «Вы», сортировка, нет будущих дней, итог неактивен', async ({ page, backend, seed }) => {
@@ -129,7 +129,7 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(page.getByTestId('lesson-chip')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('lesson-soon')).toHaveCount(0);
     // Статусы вместо «Дошёл / Не дошёл» (student-progress AC-47, AC-49)
-    await expect(page.getByTestId('progress-summary')).toHaveText('Вовремя: 1 · Позже: 0 · Не дошли: 1');
+    await expect(page.getByTestId('progress-summary')).toHaveText('✓ Вовремя 1 · ⏱ Позже 0 · ✗ Не дошли 1');
     await expect(rowOf(page, ST).getByTestId('lesson-mark')).toHaveText('✓ Вовремя');
     await expect(rowOf(page, NP).getByTestId('lesson-mark')).toHaveText('✗ Не дошёл');
     await expect(rowOf(page, ST).getByTestId('part-count')).toHaveText('30/30');
@@ -152,7 +152,10 @@ test.describe(`group-progress · ${ROLE}`, () => {
     // Сортировка по выбранному дню: на 1-м дне у Бакыта 6, у Нурлана 0 — «Меньше всех» (по умолчанию): Нурлан выше,
     // «Больше всех» — Бакыт выше (student-progress AC-2b)
     await expect(page.getByTestId('progress-row').first()).toContainText(NP);
-    await page.getByTestId('progress-order').getByRole('button', { name: '↓ Больше всех' }).click();
+    // Одна кнопка порядка (progress-catchup AC-2): показывает текущий порядок, нажатие — другой
+    await expect(page.getByTestId('progress-order')).toHaveText('↑ Меньше всех');
+    await page.getByTestId('progress-order').click();
+    await expect(page.getByTestId('progress-order')).toHaveText('↓ Больше всех');
     await expect(page.getByTestId('progress-row').first()).toContainText(ST);
     await page.getByTestId('part-next').click();
     await expect(page.getByTestId('lesson-chip')).toBeDisabled();
@@ -270,7 +273,7 @@ test.describe(`group-progress · ${ROLE} · Ночь, ky`, () => {
     await page.getByTestId('progress-card').click();
     await expect(page.getByRole('heading', { name: 'Топтун прогресси' })).toBeVisible();
     await expect(page.getByTestId('lesson-chip')).toHaveText('Бөлүктүн жыйынтыгы');
-    await expect(page.getByTestId('progress-summary')).toHaveText(/^(Норманы аткарышты: 2 ичинен \d|Убагында: \d · Кечигип: \d · Жеткен жок: \d)$/);
+    await expect(page.getByTestId('progress-summary')).toHaveText(/^(Норманы аткарышты: 2 ичинен \d|✓ Убагында \d · ⏱ Кечигип \d · ✗ Жеткен жок \d)$/);
     await expect(page.getByText('Прогресс группы')).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
     await expectNoHScroll(page);
