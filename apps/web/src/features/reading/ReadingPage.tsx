@@ -285,7 +285,7 @@ export function ReadingPage() {
       {isPast && (
         <div className="mt-2 flex items-center gap-2 rounded-2xl border border-gold/40 bg-gold/10 py-1.5 pl-3 pr-1.5" data-testid="past-banner">
           <div className="min-w-0 flex-1 text-[13px] leading-tight">
-            <b className="num block">{fmt(t.reading.pastWeek, { range: weekRangeLabel(w.week_start) })}</b>
+            <b className="num block">{fmt(t.reading.pastWeek, { range: weekRangeLabel(w.week_start).replace(/ /g, '\u00a0') })}</b>
             <span className="text-muted">{t.reading.pastHint}</span>
           </div>
           <button
