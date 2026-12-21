@@ -3,9 +3,9 @@
   "title": "Компактный «Прогресс группы» и дочитывание прошлых недель",
   "branch": "feature/progress-catchup",
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/22",
-  "next": "verifier",
+  "next": "qa",
   "waiting_for": null,
-  "review_iteration": 1,
+  "review_iteration": 2,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -16,7 +16,14 @@
     "spec": "specs/progress-catchup.md",
     "plan": "specs/progress-catchup.plan.md",
     "review": "reviews/progress-catchup.md",
-    "e2e": [],
+    "e2e": [
+      "e2e/tests/progress-catchup/student.spec.ts",
+      "e2e/tests/progress-catchup/ustaz.spec.ts",
+      "e2e/tests/progress-catchup/owner.spec.ts",
+      "e2e/tests/progress-catchup/outsider.spec.ts",
+      "e2e/tests/progress-catchup/data.ts",
+      "e2e/playwright-report/"
+    ],
     "user_guide": [],
     "scenario": null,
     "videos": null,
@@ -90,6 +97,38 @@
       "at": "2026-12-21T21:20+06:00",
       "result": "итерация 2 по reviews/progress-catchup.md: №1 — кнопка «Дочитать неделю …» перенесена из ряда над списком в строку итога справа как «⏱ Дочитать» (ky «⏱ Бүтүрүү», полная подпись — aria-label), зона нажатия 44px; стенд 390×844 paper/night × ru/ky: шапка «Недель» 178px с кнопкой (165 без неё), 10 из 10 строк видны, горизонтального скролла нет; vitest на показ/скрытие (5 тестов); №2 — оставлено как есть. Расходится с буквой AC-6 (место «под строкой итога», подпись «Дочитать неделю dd.mm – dd.mm», 48px) — нужна правка спеки pm/человеком. db 1531 OK, lint ok, vitest 326 passed, build ok; не пушено",
       "next": "verifier (режим developer)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-12-21T22:25+06:00",
+      "result": "подтверждено (итерация ревью 2): db 1531 OK, lint, vitest 326, build ok; кнопка «Дочитать» в строке итога",
+      "next": "reviewer"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-21T22:30+06:00",
+      "result": "итерация 2: ОДОБРЕНО — замечание 1 закрыто (кнопка «⏱ Дочитать» в строке итога, шапка 178px); 0 блокеров, 0 важно, 3 мелочи; db 1531, lint, vitest 326, build зелёные",
+      "next": "qa"
+    },
+    {
+      "agent": "qa",
+      "at": "2026-12-21T22:45+06:00",
+      "result": "e2e progress-catchup: 33 теста (student 22, ustaz 6, owner 2, outsider 3), обновлены старые тесты student-progress/group-progress под новую шапку; полный прогон 236: 234 passed, 2 failed — 2 бага: (1) AC-4 ru: итог «Недель» уходит в 2 строки рядом с «⏱ Дочитать» (32.5px); (2) AC-3 ky: шапка «Частей» 261px > 250 (строка «Сабак …» в 2 строки). Коммит d506d24, не пушено",
+      "next": "verifier (режим qa)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "qa",
+      "at": "2026-12-21T20:00+06:00",
+      "result": "подтверждено: 31 passed, 2 failed (баги вёрстки AC-4 ru и AC-3 ky/night воспроизведены)",
+      "next": "developer (исправить 2 бага вёрстки)"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-21T23:30+06:00",
+      "result": "исправлены 2 бага вёрстки из qa: (1) AC-4 ru — «⏱ Дочитать» без собственного места под «таблетку» (подложка выходит в зазор и поле), итог «✓ Вовремя 1 · ⏱ Позже 0 · ✗ Не дошли 3» в одну строку; если на ru не влезает (двузначные) — «✓ 1 · ⏱ 0 · ✗ 19» с полным текстом для диктора; на ky полный итог в 2 строки (AC-4 разрешает), шапка 178px; (2) AC-3 ky — lessonSoon ky сокращён до «Сабак {when} — жыйынтык сабак башталганда» (одна строка). db 1531 OK, lint ok, vitest 328, build ok, e2e весь набор 236 passed; не пушено",
+      "next": "qa"
     }
   ]
 }
