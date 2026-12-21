@@ -287,7 +287,7 @@ describe('progress-catchup: ячейки «Недель» (AC-5)', () => {
   const t = { cellAria: 'Часть {p}: {status}, {n} из {reps}', ariaOnTime: 'Вовремя', ariaLate: 'Позже, {day}', ariaMissed: 'Не дошёл', ariaRunning: 'Идёт', days };
   it('weekCellText: значок, n/цель и у «Позже» — день', () => {
     expect(weekCellText({ n: 30, status: 'on_time', reached_on: '2026-12-16' }, 30, days)).toEqual({ icon: '✓', value: '30/30', date: null });
-    expect(weekCellText({ n: 30, status: 'late', reached_on: '2026-12-18' }, 30, days)).toEqual({ icon: '⏱', value: '30/30', date: 'Пт 18.12' });
+    expect(weekCellText({ n: 30, status: 'late', reached_on: '2026-12-18' }, 30, days)).toEqual({ icon: '⏱', value: '30/30', date: 'Пт\u00a018.12' });
     expect(weekCellText({ n: 23, status: 'missed', reached_on: null }, 30, days)).toEqual({ icon: '✗', value: '23/30', date: null });
     expect(weekCellText({ n: 12, status: 'running', reached_on: null }, 30, days)).toEqual({ icon: '…', value: '12/30', date: null });
   });

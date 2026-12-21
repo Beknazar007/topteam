@@ -251,7 +251,7 @@ export function weekRangeLabel(week: string): string {
 }
 
 /** День «Пт 18.12» — через неразрывный пробел, чтобы не разрывался при переносе. */
-const dayDate = (date: string, days: readonly string[]) => `${days[dowOf(date)]} ${ddmm(date)}`;
+const dayDate = (date: string, days: readonly string[]) => `${days[dowOf(date)]}\u00a0${ddmm(date)}`;
 
 const ICON: Record<PartStatus, string> = { on_time: '✓', late: '⏱', missed: '✗', running: '…' };
 
@@ -279,7 +279,7 @@ export function weekCellAria(part: 'A' | 'B', cell: WeekCell, reps: number, t: C
     cell.status === 'on_time'
       ? t.ariaOnTime
       : cell.status === 'late'
-        ? fmt(t.ariaLate, { day: cell.reached_on ? dayDate(cell.reached_on, t.days).replace(' ', ' ') : '' }).replace(/, $/, '')
+        ? fmt(t.ariaLate, { day: cell.reached_on ? dayDate(cell.reached_on, t.days).replace('\u00a0', ' ') : '' }).replace(/, $/, '')
         : cell.status === 'missed'
           ? t.ariaMissed
           : t.ariaRunning;
