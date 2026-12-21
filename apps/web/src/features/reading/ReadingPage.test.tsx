@@ -113,7 +113,8 @@ describe('ReadingPage (reading-compact)', () => {
   it('чип листа — кнопка: открывает «Мусхаф» на этой странице', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: /^Стр\. 64 · Джуз 4 · Аль Имран\. Открыть в мусхафе$/ }));
-    expect(screen.getAllByTestId('where').at(-1)!.textContent).toBe('/mushaf?p=64');
+    const where = screen.getAllByTestId('where');
+    expect(where[where.length - 1].textContent).toBe('/mushaf?p=64');
   });
 });
 
