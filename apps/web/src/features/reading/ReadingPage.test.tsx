@@ -136,7 +136,7 @@ describe('ReadingPage: прошлая неделя (progress-catchup AC-8…AC-1
 
   it('AC-9: плашка, страница и число той недели, статус части, «Осталось k» вместо нормы дня', () => {
     renderPage('/?week=2026-12-06&part=A');
-    expect(screen.getByTestId('past-banner').textContent).toContain('Прошлая неделя · 06.12 – 13.12');
+    expect(screen.getByTestId('past-banner').textContent!.replace(/\u00a0/g, ' ')).toContain('Прошлая неделя · 06.12 – 13.12');
     expect(screen.getByTestId('past-banner').textContent).toContain('Прочтения засчитаются как «Позже»');
     expect(screen.getByTestId('parts-toggle').textContent).toContain('Стр. 6222/30');
     expect(screen.getByTestId('past-remain').textContent).toBe('Осталось 8');
