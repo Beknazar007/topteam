@@ -12,7 +12,7 @@ import { WeekRow } from './WeekRow';
 /**
  * Вид «Недели» «Прогресса группы» (student-progress AC-46; компактно — progress-catchup AC-1…AC-6): «‹ dd.mm – dd.mm ›»
  * без слова «Неделя», короткая строка итога по статусам (AC-4) и список строк в одну линию. Порядок — кнопка в шапке
- * ProgressPage (AC-2). У ученика с частью «✗ Не дошёл» в прошлой неделе — «Дочитать неделю …» (AC-6).
+ * ProgressPage (AC-2). У ученика с частью «✗ Не дошёл» в прошлой неделе — кнопка «⏱ Дочитать» в строке итога (AC-6).
  * Данные загружает ProgressPage: так переход «Недели» → «Части» знает, начался ли урок B (AC-52).
  */
 export function WeekProgressView({
@@ -102,19 +102,28 @@ export function WeekProgressView({
         </div>
       ) : (
         <>
-          <div className="num mb-2 text-[13px] font-bold leading-snug" data-testid="week-summary">
-            {sum.started === 0 ? t.progress.weekRunning : fmt(t.progress.statusLineShort, sum)}
+          {/* AC-6 + AC-3: кнопка «Дочитать» — справа в строке итога, а не отдельным рядом над списком, иначе шапка
+              ученика с долгом выходит за 180px. Ряд — 32px (видимая «таблетка»), зона нажатия 44px выходит по 6px
+              вверх и вниз в отступы, не задевая «‹ ›» и первую строку. Итог рядом с кнопкой может уйти в две строки
+              (ky, двузначные числа) — поэтому leading-tight и отступ 6px: шапка остаётся около 178px. */}
+          <div className={`flex items-center gap-2 ${missedPart ? 'mb-1.5 min-h-8' : 'mb-2'}`}>
+            <div className={`num min-w-0 flex-1 text-[13px] font-bold ${missedPart ? 'leading-tight' : 'leading-snug'}`} data-testid="week-summary">
+              {sum.started === 0 ? t.progress.weekRunning : fmt(t.progress.statusLineShort, sum)}
+            </div>
+            {missedPart && (
+              <button
+                type="button"
+                onClick={() => nav(catchUpHref(w.week_start, missedPart))}
+                aria-label={fmt(t.progress.catchUpWeek, { range: weekRangeLabel(w.week_start) })}
+                className="-my-1.5 flex h-11 min-w-11 flex-none items-center"
+                data-testid="catch-up-week"
+              >
+                <span className="flex h-8 items-center whitespace-nowrap rounded-full border border-gold/50 bg-gold/10 px-3 text-[13px] font-bold text-gold">
+                  {t.progress.catchUpShort}
+                </span>
+              </button>
+            )}
           </div>
-          {missedPart && (
-            <button
-              type="button"
-              onClick={() => nav(catchUpHref(w.week_start, missedPart))}
-              className="mb-2 h-12 w-full rounded-2xl border border-gold/50 bg-gold/10 px-3 text-[15px] font-bold text-gold"
-              data-testid="catch-up-week"
-            >
-              {fmt(t.progress.catchUpWeek, { range: weekRangeLabel(w.week_start) })}
-            </button>
-          )}
           <ul className="grid grid-cols-1 gap-1.5" data-testid="week-list">
             {rows.map((s) => (
               <WeekRow key={s.user_id} s={s} onOpen={() => nav(`/progress/${s.user_id}`)} />

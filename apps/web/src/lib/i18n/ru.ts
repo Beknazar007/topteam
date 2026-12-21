@@ -299,6 +299,7 @@ export const ru = {
     ariaLate: 'Позже, {day}',
     ariaMissed: 'Не дошёл',
     ariaRunning: 'Идёт',
+    catchUpShort: '⏱ Дочитать',
     catchUpWeek: 'Дочитать неделю {range}',
   },
   sprog: {

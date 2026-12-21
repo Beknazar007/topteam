@@ -301,6 +301,7 @@ export const ky: Dict = {
     ariaLate: 'Кечигип, {day}',
     ariaMissed: 'Жеткен жок',
     ariaRunning: 'Жүрүп жатат',
+    catchUpShort: '⏱ Бүтүрүү',
     catchUpWeek: '{range} аптасын бүтүрүү',
   },
   sprog: {
