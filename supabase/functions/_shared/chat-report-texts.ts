@@ -5,7 +5,8 @@
 // Отчёты уходят с parse_mode: HTML — только так упоминание <a href="tg://user?id=…"> присылает ученику уведомление
 // (CR-13). Поэтому каждое имя экранируется: имя «<b>Ali</b>» выводится как текст и не ломает разметку.
 // Ответы на команды привязки — простым текстом (без parse_mode), экранировать там нечего.
-// Чисел «x/норма» у учеников нет (решение 1): в тексте только имена и общее число в заголовке блока.
+// Отчёт 23:59: у каждого ученика «x/норма» — сколько прочитал сегодня (решение человека 2026-12-21, заменяет решение 1:
+// «отправлять в группу, кто сколько прочитал, всех»). Урочное сообщение и отчёт плана — по-прежнему только имена.
 
 export type ChatPerson = { user_id?: string; name: string; tg_id?: number | string | null; read?: number; target?: number };
 export type DailyPayload = { kind: 'daily'; date: string; dow: number; total: number; done: ChatPerson[]; missed: ChatPerson[] };
@@ -100,7 +101,7 @@ export type LinkError = Exclude<keyof typeof linkReplies, 'ok'>;
 // ===== Сборка и разбиение (CR-20) =====
 // Сообщение — последовательность строк и списков имён. Делим только по целым строкам и целым именам:
 // упоминание никогда не рвётся пополам и не теряется.
-type Seg = { line: string } | { items: string[] };
+type Seg = { line: string } | { items: string[]; lines?: boolean };
 
 function pack(segs: Seg[], limit = TG_LIMIT): string[] {
   const parts: string[] = [];
@@ -117,13 +118,20 @@ function pack(segs: Seg[], limit = TG_LIMIT): string[] {
   };
   for (const s of segs) {
     if ('line' in s) add(s.line, '\n');
-    else s.items.forEach((it, i) => add(it, i === 0 ? '\n' : ', '));
+    else s.items.forEach((it, i) => add(it, i === 0 || s.lines ? '\n' : ', '));
   }
   if (cur.trim()) parts.push(cur.trim());
   return parts;
 }
 
 type Mode = { collapseDone: boolean; shortNames: boolean };
+
+/** «Имя — x/норма» для отчёта 23:59; без чисел в payload — только имя. */
+const withCount = (x: ChatPerson, label: string) =>
+  x.read == null || x.target == null ? label : `${label} — ${x.read}/${x.target}`;
+
+/** Отчёт 23:59: каждый ученик отдельной строкой со своим «x/норма» (так легче найти себя в длинном списке). */
+const dailyItems = (xs: ChatPerson[], label: (x: ChatPerson) => string): Seg => ({ items: xs.map((x) => withCount(x, label(x))), lines: true });
 
 function segments(p: DailyPayload | LessonPayload, m: Mode): Seg[] {
   const daily = p.kind === 'daily';
@@ -134,13 +142,16 @@ function segments(p: DailyPayload | LessonPayload, m: Mode): Seg[] {
   if (done.length) {
     segs.push({ line: '' }, { line: daily ? T.dailyDone(done.length) : T.lessonDone(done.length) });
     // Выполнивших хвалим именами без упоминания (решение 4 по открытым вопросам)
-    if (!m.collapseDone) segs.push({ items: done.map((x) => escapeHtml(x.name)) });
+    if (!m.collapseDone)
+      segs.push(daily ? dailyItems(done, (x) => escapeHtml(x.name)) : { items: done.map((x) => escapeHtml(x.name)) });
     segs.push({ line: daily ? T.dailyDonePraise : T.lessonDonePraise });
   }
   segs.push(
     { line: '' },
     { line: daily ? T.dailyMissed(missed.length) : T.lessonMissed(missed.length) },
-    { items: missed.map((x) => mention(x, m.shortNames ? SHORT_NAME : undefined)) },
+    daily
+      ? dailyItems(missed, (x) => mention(x, m.shortNames ? SHORT_NAME : undefined))
+      : { items: missed.map((x) => mention(x, m.shortNames ? SHORT_NAME : undefined)) },
     { line: daily ? T.dailyMissedAdvice : T.lessonMissedAdvice },
   );
   return segs;
@@ -175,7 +186,10 @@ export function renderChatReport(p: ChatPayload): string[] {
   if (p.kind === 'plan') return renderPlanReport(p);
   if (!p.missed.length) {
     const n = p.total || p.done.length;
-    return [p.kind === 'daily' ? T.dailyAll(n) : T.lessonAll(n)];
+    if (p.kind === 'lesson') return [T.lessonAll(n)];
+    // Выполнили все — та же похвала, а под ней все со своими числами; не влезает — короткая версия без списка
+    const full = pack([{ line: T.dailyAll(n) }, { line: '' }, dailyItems(sorted(p.done), (x) => escapeHtml(x.name))]);
+    return full.length <= MAX_PARTS ? full : [T.dailyAll(n)];
   }
   const modes: Mode[] = [
     { collapseDone: false, shortNames: false },
