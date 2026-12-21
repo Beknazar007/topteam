@@ -42,74 +42,57 @@ const a = (id: number, name: string) => `<a href="tg://user?id=${id}">${name}</a
 const mentions = (s: string) => (s.match(/<a href="tg:\/\/user\?id=\d+">/g) ?? []).length;
 
 describe('chat-report-texts', () => {
-  it('Т1: отчёт 23:59 — есть невыполнившие (дословно по шаблону спеки)', () => {
-    expect(renderChatReport(daily())).toEqual([
+  // Решение человека 2026-12-21: один список «Имя — x/цель», сверху меньше всех, без похвалы и совета
+  const R = (name: string, read: number, tg = 0, target = 6) => ({ user_id: name, name, tg_id: tg || null, read, target });
+
+  it('Т1: отчёт 23:59 — один список от меньшего к большему, не дошедшие с упоминанием', () => {
+    const done = [R('Эмир', 9), R('Адилет', 6), R('Нурлан', 6)];
+    const missed = [R('Улан', 2, 222), R('Азамат', 0, 111)];
+    expect(renderChatReport(daily({ done, missed, total: 5 }))).toEqual([
       [
         '📖 Бүгүнкү окуу · 22.12, шейшемби',
         '',
-        '✅ Нормасын аткаргандар (5):',
-        'Адилет — 1/6',
-        'Айбек — 1/6',
-        'Бекзат — 1/6',
-        'Нурлан — 1/6',
-        'Эмир — 1/6',
-        'Баракелде! Машаллах, Аллах кабыл кылсын 🤲',
-        '',
-        '⏳ Бүгүн нормага жете электер (2):',
-        `${a(111, 'Азамат')} — 1/6`,
-        `${a(222, 'Улан')} — 1/6`,
-        'Куранга көбүрөөк убакыт бөлүп коюңуздар — ошондо сабакка чейин максатка жетесиздер, ин шаа Аллах. Эртең нормасын толук окуйлу!',
+        `${a(111, 'Азамат')} — 0/6`,
+        `${a(222, 'Улан')} — 2/6`,
+        'Адилет — 6/6',
+        'Нурлан — 6/6',
+        'Эмир — 9/6',
       ].join('\n'),
     ]);
   });
 
-  it('Т1: если не выполнил никто — блока «аткаргандар» нет', () => {
-    const [m] = renderChatReport(daily({ done: [], total: 2 }));
-    expect(m).not.toContain('аткаргандар');
-    expect(m).not.toContain('Баракелде');
-    expect(m.split('\n').slice(0, 3)).toEqual(['📖 Бүгүнкү окуу · 22.12, шейшемби', '', '⏳ Бүгүн нормага жете электер (2):']);
+  it('нет деления на два списка, похвалы и совета — ни в 23:59, ни на уроке, ни когда выполнили все', () => {
+    const all = [
+      ...renderChatReport(daily()),
+      ...renderChatReport(daily({ missed: [] })),
+      ...renderChatReport(daily({ done: [] })),
+      ...renderChatReport(lesson()),
+      ...renderChatReport(lesson({ missed: [] })),
+    ].join('\n');
+    for (const w of ['аткаргандар', 'жете электер', 'Баракелде', 'Машаллах', 'Куранга', 'жеткендер', 'жете албагандар'])
+      expect(all).not.toContain(w);
   });
 
-  it('Т2: выполнили все — похвала и все со своими «x/норма», без упоминаний', () => {
-    const ok = [P('Эмир'), { ...P('Адилет'), read: 9 }];
-    expect(renderChatReport(daily({ missed: [], done: ok, total: 2 }))).toEqual([
+  it('Т3: урочное — сколько каждый прочитал часть до урока, сверху меньше всех', () => {
+    const done = [R('Эрмек', 30, 0, 30), R('Нурлан', 34, 0, 30)];
+    const missed = [R('Айбек', 12, 7, 30), R('Бакыт', 4, 8, 30)];
+    expect(renderChatReport(lesson({ dow: 0, time: '18:00', done, missed, total: 4 }))).toEqual([
       [
-        '🌟 Машаллах! Бүгүн баары бүгүнкү планды аткарды (2/2).',
-        'Баракелде, Аллах кабыл кылсын 🤲 Эртең да ушундай улантабыз!',
-        '',
-        'Адилет — 9/6',
-        'Эмир — 1/6',
-      ].join('\n'),
-    ]);
-  });
-
-  it('Т2: список не влезает в 3 сообщения — короткая похвала без списка', () => {
-    const many = Array.from({ length: 400 }, (_, i) => P(`Абдурахмангазы${i} ${'Ж'.repeat(40)}`));
-    expect(renderChatReport(daily({ missed: [], done: many, total: 400 }))).toEqual([
-      '🌟 Машаллах! Бүгүн баары бүгүнкү планды аткарды (400/400).\nБаракелде, Аллах кабыл кылсын 🤲 Эртең да ушундай улантабыз!',
-    ]);
-  });
-
-  it('Т3: урочное — дошли не все', () => {
-    expect(renderChatReport(lesson())).toEqual([
-      [
-        '🕘 Сабак убактысы · бейшемби, 21:00',
+        '🕘 Сабак убактысы · жекшемби, 18:00',
         'Бул бөлүктүн максаты — 30 жолу.',
         '',
-        '✅ Максатка жеткендер (5):',
-        'Адилет, Айбек, Бекзат, Нурлан, Эмир',
-        'Машаллах, баракелде!',
-        '',
-        '⏳ Максатка жете албагандар (2):',
-        `${a(111, 'Азамат')}, ${a(222, 'Улан')}`,
-        'Кийинки бөлүккө Куранга көбүрөөк убакыт бөлүп окуйлу — ошондо максатка жетебиз, ин шаа Аллах!',
+        `${a(8, 'Бакыт')} — 4/30`,
+        `${a(7, 'Айбек')} — 12/30`,
+        'Эрмек — 30/30',
+        'Нурлан — 34/30',
       ].join('\n'),
     ]);
-    expect(renderChatReport(lesson({ dow: 0, time: '18:00' }))[0].split('\n')[0]).toBe('🕘 Сабак убактысы · жекшемби, 18:00');
   });
 
-  it('Т4: урочное — дошли все', () => {
-    expect(renderChatReport(lesson({ missed: [] }))).toEqual(['🕘 Сабак убактысы\n🌟 Машаллах! Баары максатка жетти (7/7). Баракелде!']);
+  it('Т4: урочное — дошли все: тот же список без упоминаний', () => {
+    const [m] = renderChatReport(lesson({ missed: [] }));
+    expect(mentions(m)).toBe(0);
+    expect(m.split('\n').slice(3)).toEqual(['Адилет — 1/6', 'Айбек — 1/6', 'Бекзат — 1/6', 'Нурлан — 1/6', 'Эмир — 1/6']);
   });
 
   it('CR-13: < > & в именах экранируются — и в списке, и в упоминании', () => {
@@ -120,28 +103,21 @@ describe('chat-report-texts', () => {
     expect(m).not.toMatch(/<b>|<i>/);
   });
 
-  it('CR-13: упоминание tg://user?id только у невыполнивших; без tg_id — просто имя', () => {
+  it('CR-13: упоминание tg://user?id только у не дошедших; без tg_id — просто имя', () => {
     const [m] = renderChatReport(daily());
     expect(mentions(m)).toBe(2);
-    expect(m.split('\n')[3]).not.toContain('<a ');
     expect(mention({ name: 'Нет id', tg_id: null })).toBe('Нет id');
     expect(mention({ name: 'Строка', tg_id: '603' })).toBe(a(603, 'Строка'));
   });
 
-  it('сортировка по кыргызскому алфавиту (Ң после Н, Ө после О, Ү после У)', () => {
+  it('при равных числах — по кыргызскому алфавиту (Ң после Н, Ө после О, Ү после У)', () => {
     const names = ['Үмүт', 'Улан', 'Өмүр', 'Орозбек', 'Ңыр', 'Нурлан', 'Ыйман', 'Азамат'];
-    const [m] = renderChatReport(daily({ done: names.map((n) => P(n)), missed: [P('Эмир', 1)], total: 9 }));
-    expect(m.split('\n').slice(3, 11).map((l) => l.split(' — ')[0])).toEqual(['Азамат', 'Нурлан', 'Ңыр', 'Орозбек', 'Өмүр', 'Улан', 'Үмүт', 'Ыйман']);
+    const [m] = renderChatReport(daily({ done: names.map((n) => P(n)), missed: [], total: 8 }));
+    expect(m.split('\n').slice(2).map((l) => l.split(' — ')[0])).toEqual(['Азамат', 'Нурлан', 'Ңыр', 'Орозбек', 'Өмүр', 'Улан', 'Үмүт', 'Ыйман']);
   });
 
-  it('отчёт 23:59 — у каждого «x/норма» (решение 2026-12-21); урочное — без чисел у учеников', () => {
-    const body = renderChatReport(daily()).join('\n');
-    for (const n of ['Адилет', 'Айбек', 'Бекзат', 'Нурлан', 'Эмир']) expect(body).toContain(`${n} — 1/6`);
-    expect(body).toContain(`${a(111, 'Азамат')} — 1/6`);
-    const les = renderChatReport(lesson()).join('\n').replace(/tg:\/\/user\?id=\d+/g, '');
-    expect(les).not.toMatch(/\d+\/\d+/);
-    // Нет чисел в payload — только имя
-    expect(renderChatReport(daily({ done: [{ name: 'Без чисел' }], total: 3 })).join('\n')).toContain('\nБез чисел\n');
+  it('нет чисел в payload — только имя', () => {
+    expect(renderChatReport(daily({ done: [{ name: 'Без чисел' }], missed: [], total: 1 })).join('\n')).toContain('\nБез чисел');
   });
 
   it('CR-16: нет заучивания — слов «жаттоо», «заучивание», «сүрө», «аят»', () => {
@@ -158,7 +134,7 @@ describe('chat-report-texts', () => {
   it('CR-20: 60 учеников с длинными именами → ≤ 3 сообщения по ≤ 4096, ни одно упоминание не потеряно', () => {
     const long = (i: number) => `Абдурахмангазы${i} Мамыткожоев Нурбекович-Узакбаев ${'Ж'.repeat(20)}`;
     const missed = Array.from({ length: 60 }, (_, i) => P(long(i), 1_000_000_000 + i));
-    const done = Array.from({ length: 40 }, (_, i) => P(long(100 + i)));
+    const done = Array.from({ length: 40 }, (_, i) => R(long(100 + i), 6));
     const parts = renderChatReport(daily({ missed, done, total: 100 }));
     expect(parts.length).toBeGreaterThan(0);
     expect(parts.length).toBeLessThanOrEqual(MAX_PARTS);
@@ -167,20 +143,18 @@ describe('chat-report-texts', () => {
     for (let i = 0; i < 60; i++) expect(parts.join('\n')).toContain(`tg://user?id=${1_000_000_000 + i}"`);
   });
 
-  it('CR-20: длинный отчёт делится по целым именам; не влезает — сначала сворачивается список выполнивших', () => {
+  it('CR-20: длинный отчёт делится по целым строкам; не влезает — сначала дошедшие сворачиваются в число', () => {
     const missed = Array.from({ length: 100 }, (_, i) => P(`Ученик ${i} ${'Ы'.repeat(50)}`, 500 + i));
-    const done = Array.from({ length: 60 }, (_, i) => P(`Выполнил ${i} ${'Ө'.repeat(60)}`));
+    const done = Array.from({ length: 60 }, (_, i) => R(`Выполнил ${i} ${'Ө'.repeat(60)}`, 6));
     const parts = renderChatReport(daily({ missed, done, total: 160 }));
-    expect(parts.length).toBe(MAX_PARTS);
+    expect(parts.length).toBeLessThanOrEqual(MAX_PARTS);
     const all = parts.join('\n');
     expect(mentions(all)).toBe(100);
-    // Каждое упоминание целое: открывающих и закрывающих тегов поровну в каждой части
     for (const p of parts) {
       expect(p.length).toBeLessThanOrEqual(TG_LIMIT);
       expect((p.match(/<a /g) ?? []).length).toBe((p.match(/<\/a>/g) ?? []).length);
     }
-    // Выполнившие — только числом, имена в упоминаниях не сокращены (хватило первого шага)
-    expect(all).toContain('✅ Нормасын аткаргандар (60):');
+    expect(all).toContain('✅ Дагы 60 шакирт максатка жетти.');
     expect(all).not.toContain('Выполнил 0 ');
     expect(all).toContain(`Ученик 0 ${'Ы'.repeat(50)}</a>`);
   });
@@ -188,7 +162,8 @@ describe('chat-report-texts', () => {
   it('CR-20: короткий отчёт не сворачивается', () => {
     const parts = renderChatReport(daily());
     expect(parts).toHaveLength(1);
-    expect(parts[0]).toContain('Адилет — 1/6\nАйбек — 1/6');
+    expect(parts[0]).not.toContain('Дагы');
+    expect(parts[0]).toContain('Бекзат — 1/6\nНурлан — 1/6');
   });
 
   it('дни недели и dd.mm', () => {
