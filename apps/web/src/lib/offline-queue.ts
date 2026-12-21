@@ -132,6 +132,16 @@ export class OfflineQueue {
     if (this.ops.length !== before) this.write();
   }
 
+  /**
+   * Убрать доставленные операции, принятые сервером раньше cutoff (progress-catchup): prune идёт по неделе, и
+   * операции недели, которую больше не открывали, иначе лежали бы в очереди вечно. Недоставленные не трогаются.
+   */
+  pruneAcked(cutoff: number) {
+    const before = this.ops.length;
+    this.ops = this.ops.filter((o) => !o.ackedAt || o.ackedAt > cutoff);
+    if (this.ops.length !== before) this.write();
+  }
+
   schedule(ms: number) {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {

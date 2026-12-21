@@ -242,3 +242,46 @@ export function weekToPart(w: Pick<WeekProgress, 'week_start' | 'parts'>): { wee
 export function weekLabel(week: string, word: string): string {
   return fmt(word, { a: ddmm(week), b: ddmm(addDays(week, 7)) });
 }
+
+// ===== progress-catchup: компактная строка «Недель» (AC-5) =====
+
+/** «13.12 – 20.12» — подпись недели без слова «Неделя» (AC-1: вид уже выбран переключателем). */
+export function weekRangeLabel(week: string): string {
+  return `${ddmm(week)} – ${ddmm(addDays(week, 7))}`;
+}
+
+/** День «Пт 18.12» — через неразрывный пробел, чтобы не разрывался при переносе. */
+const dayDate = (date: string, days: readonly string[]) => `${days[dowOf(date)]} ${ddmm(date)}`;
+
+const ICON: Record<PartStatus, string> = { on_time: '✓', late: '⏱', missed: '✗', running: '…' };
+
+/** Ячейка строки «Недель»: значок статуса, «n/цель» и у «Позже» — день «Пт 18.12» второй строкой (AC-5). */
+export function weekCellText(cell: WeekCell, reps: number, days: readonly string[]): { icon: string; value: string; date: string | null } {
+  return {
+    icon: ICON[cell.status] ?? '…',
+    value: `${cell.n}/${reps}`,
+    date: cell.status === 'late' && cell.reached_on ? dayDate(cell.reached_on, days) : null,
+  };
+}
+
+export interface CellAriaDict {
+  cellAria: string; // «Часть {p}: {status}, {n} из {reps}»
+  ariaOnTime: string;
+  ariaLate: string; // «Позже, {day}»
+  ariaMissed: string;
+  ariaRunning: string;
+  days: readonly string[];
+}
+
+/** Полное значение ячейки для экранного диктора: «Часть A: Позже, Пт 18.12, 30 из 30» (AC-5). */
+export function weekCellAria(part: 'A' | 'B', cell: WeekCell, reps: number, t: CellAriaDict): string {
+  const status =
+    cell.status === 'on_time'
+      ? t.ariaOnTime
+      : cell.status === 'late'
+        ? fmt(t.ariaLate, { day: cell.reached_on ? dayDate(cell.reached_on, t.days).replace(' ', ' ') : '' }).replace(/, $/, '')
+        : cell.status === 'missed'
+          ? t.ariaMissed
+          : t.ariaRunning;
+  return fmt(t.cellAria, { p: part, status, n: cell.n, reps });
+}

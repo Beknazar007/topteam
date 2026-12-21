@@ -8,6 +8,8 @@ import { DICTS, useLang } from '../i18n';
 import { toast } from '../toast';
 import { addDays, dateKey, nextPages, partBounds, weekAt, type Lessons } from '../hifz-week';
 import { newOpId, OfflineQueue, type QueueOp } from '../offline-queue';
+import type { PartStatus } from '../group-progress';
+import type { ReadingWeeks } from '../catchup';
 
 export interface PartStats {
   from: number; // мс эпохи: начало части (урок)
@@ -16,6 +18,9 @@ export interface PartStats {
   on_time: number;
   before_today: number;
   today: number;
+  /** Только прошлая неделя (student_week_at, progress-catchup AC-9): статус части и день «дошёл». */
+  status?: PartStatus;
+  reached_on?: string | null;
 }
 export interface DayStats {
   date: string;
@@ -42,6 +47,8 @@ export interface StudentWeek {
   server_now: number;
   /** true — неделя построена на устройстве (урок прошёл, а сервер недоступен), см. rollWeek. */
   _local?: boolean;
+  /** true — прошлая неделя для дочитывания (student_week_at, progress-catchup AC-9). */
+  past?: boolean;
   /** Клиентское время начала загрузки — граница «уже учтено сервером» для очереди. */
   _fetchedAt: number;
 }
@@ -55,6 +62,12 @@ export interface PastWeek {
   on_time: boolean;
   a_passed: boolean | null;
   b_passed: boolean | null;
+  /** progress-catchup AC-17: статус каждой части; у импортированной недели и в старом кеше — нет (тогда чип on_time). */
+  imported?: boolean;
+  a_status?: PartStatus | null;
+  b_status?: PartStatus | null;
+  a_reached_on?: string | null;
+  b_reached_on?: string | null;
 }
 export interface StudentStats {
   streak: number;
@@ -72,6 +85,10 @@ export interface StudentStats {
 
 const WEEK_KEY = 'student_week';
 const STATS_KEY = 'student_stats';
+const WEEKS_KEY = 'student_reading_weeks';
+const WEEK_AT_KEY = 'student_week_at';
+/** Доставленные операции старше суток убираются из очереди: недели, которые больше не открывали, не копят хвост. */
+const ACKED_TTL = 24 * 3_600_000;
 
 // ----- очередь: одна на пользователя (ключ в localStorage — по uid, чужие нажатия на общем телефоне не смешиваются) -----
 const queues = new Map<string, OfflineQueue>();
@@ -114,14 +131,19 @@ export function useQueueRunner(uid: string | undefined, enabled: boolean) {
     const q = getQueue(uid);
     const t = DICTS[lang];
     q.configure({
-      onReject: (status) => {
+      onReject: (status, op) => {
         if (status === 'too_fast') return; // дубль защиты 300 мс — молча
+        // Нажатие в прошлую неделю, где у ученика не было страницы (progress-catchup AC-12) — понятный тост
+        const cur = cacheGet<StudentWeek>(`kz.week.${uid}`)?.week_start;
+        if (status === 'no_page' && op.kind === 'page' && op.week && cur && op.week < cur) return void toast(t.reading.noPastPage);
         toast(errorText({ message: status }, t));
       },
       onFlushed: () => {
         // Фрагменты заучивания (этап 4) — те же нажатия, счётчики в student_goals / goal_detail;
-        // group_progress(_week) — своя строка в «Прогрессе группы» (части и недели) после отправки нажатий (GP-16)
-        for (const k of [WEEK_KEY, STATS_KEY, 'student_goals', 'goal_detail', 'group_progress', 'group_progress_week']) void qc.invalidateQueries({ queryKey: [k] });
+        // group_progress(_week) — своя строка в «Прогрессе группы» (части и недели) после отправки нажатий (GP-16);
+        // student_week_at / student_reading_weeks — прошлая неделя на «Чтении» (progress-catchup AC-14)
+        for (const k of [WEEK_KEY, STATS_KEY, WEEK_AT_KEY, WEEKS_KEY, 'student_goals', 'goal_detail', 'group_progress', 'group_progress_week', 'student_progress'])
+          void qc.invalidateQueries({ queryKey: [k] });
       },
     });
     const flush = () => void q.flush();
@@ -265,9 +287,15 @@ export function useMyWeek(now: number = Date.now()) {
   const week = useStudentWeek();
   const ops = useQueueOps(uid);
   const fetchedAt = week.data?._fetchedAt ?? 0;
+  const weekStart = week.data?.week_start;
   useEffect(() => {
-    if (uid && fetchedAt) getQueue(uid).prune(fetchedAt, (o) => o.kind === 'page');
-  }, [uid, fetchedAt]);
+    if (!uid || !fetchedAt) return;
+    // Только операции этой недели: нажатия прошлой недели учтёт её собственная загрузка (progress-catchup AC-14),
+    // иначе счётчик прошлой недели на миг падал бы до перезагрузки её данных
+    const q = getQueue(uid);
+    q.prune(fetchedAt, (o) => o.kind === 'page' && o.week === weekStart);
+    q.pruneAcked(Date.now() - ACKED_TTL);
+  }, [uid, fetchedAt, weekStart]);
   const data = useMemo(() => (week.data ? applyPending(rollWeek(week.data, now), ops, now) : undefined), [week.data, ops, now]);
   const pending = ops.filter((o) => !o.ackedAt).length;
   return { ...week, data, pending, uid };
@@ -276,4 +304,85 @@ export function useMyWeek(now: number = Date.now()) {
 /** +1 и отмена: запись в очередь с временем нажатия; отправка — useQueueRunner. */
 export function enqueueRep(uid: string, op: 'add' | 'undo', week: string, part: 'A' | 'B') {
   getQueue(uid).enqueue({ id: newOpId(), op, kind: 'page', week, part, at: Date.now() });
+}
+
+// ===== progress-catchup: прошлые недели на «Чтении» (AC-8, AC-9, AC-14) =====
+
+/** Коды ответа, при которых прошлую неделю открыть нельзя: повтор запроса не поможет. */
+export const PAST_WEEK_CODES = ['no_page', 'invalid_week', 'bad_week', 'forbidden', 'not_a_student'];
+const isCode = (e: unknown) => PAST_WEEK_CODES.some((c) => ((e as { message?: string } | null)?.message ?? '').includes(c));
+/** Сколько прошлых недель держать на устройстве для открытия без сети. */
+export const MAX_WEEK_AT_CACHE = 8;
+
+/** Недели ученика для «‹ неделя ›». Грузится, только когда нужна (раскрыты части или открыта ссылка ?week). */
+export function useReadingWeeks(enabled: boolean) {
+  const { session } = useAuth();
+  const uid = session?.user.id;
+  const cacheKey = uid ? `kz.weeks.${uid}` : '';
+  return useQuery({
+    queryKey: [WEEKS_KEY, uid],
+    enabled: Boolean(uid) && enabled,
+    initialData: () => (cacheKey ? cacheGet<ReadingWeeks>(cacheKey) : undefined),
+    initialDataUpdatedAt: 0,
+    queryFn: async (): Promise<ReadingWeeks> => {
+      const { data, error } = await supabase.rpc('student_reading_weeks');
+      if (error) throw error;
+      if (cacheKey) cacheSet(cacheKey, data);
+      return data as ReadingWeeks;
+    },
+  });
+}
+
+/** Оставить на устройстве не больше max прошлых недель (новые — по дате недели). */
+export function trimWeekAtCache(uid: string, max = MAX_WEEK_AT_CACHE) {
+  try {
+    const prefix = `kz.weekat.${uid}.`;
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(prefix)) keys.push(k);
+    }
+    keys.sort().reverse().slice(max).forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* приватный режим */
+  }
+}
+
+/** Прошлая неделя ученика с сервера (student_week_at); без сети — последняя загруженная на этом устройстве. */
+export function useStudentWeekAt(week: string | null) {
+  const { session } = useAuth();
+  const uid = session?.user.id;
+  const cacheKey = uid && week ? `kz.weekat.${uid}.${week}` : '';
+  return useQuery({
+    queryKey: [WEEK_AT_KEY, week, uid],
+    enabled: Boolean(uid && week),
+    initialData: () => (cacheKey ? cacheGet<StudentWeek>(cacheKey) : undefined),
+    initialDataUpdatedAt: 0,
+    retry: (n, e) => !isCode(e) && n < 2,
+    queryFn: async (): Promise<StudentWeek> => {
+      const startedAt = Date.now();
+      const { data, error } = await supabase.rpc('student_week_at', { p_week: week });
+      if (error) throw error;
+      const w = { ...(data as Omit<StudentWeek, '_fetchedAt'>), _fetchedAt: startedAt };
+      if (cacheKey) {
+        cacheSet(cacheKey, w);
+        trimWeekAtCache(uid!);
+      }
+      return w;
+    },
+  });
+}
+
+/** Прошлая неделя для «Чтения»: сервер + недоставленные нажатия этой недели (не других, AC-14). */
+export function usePastWeek(week: string | null, now: number = Date.now()) {
+  const { session } = useAuth();
+  const uid = session?.user.id;
+  const q = useStudentWeekAt(week);
+  const ops = useQueueOps(uid);
+  const fetchedAt = q.data?._fetchedAt ?? 0;
+  useEffect(() => {
+    if (uid && fetchedAt && week) getQueue(uid).prune(fetchedAt, (o) => o.kind === 'page' && o.week === week);
+  }, [uid, fetchedAt, week]);
+  const data = useMemo(() => (q.data && q.data.week_start === week ? applyPending(q.data, ops, now) : undefined), [q.data, ops, now, week]);
+  return { ...q, data, codeError: q.isError && isCode(q.error) ? ((q.error as { message?: string }).message ?? '') : null };
 }
