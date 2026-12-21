@@ -5,7 +5,7 @@
   "hub_issue": "https://github.com/Beknazar007/projects-hub/issues/22",
   "next": "verifier",
   "waiting_for": null,
-  "review_iteration": 0,
+  "review_iteration": 1,
   "verify_attempt": {
     "developer": 0,
     "qa": 0,
@@ -15,12 +15,12 @@
   "artifacts": {
     "spec": "specs/progress-catchup.md",
     "plan": "specs/progress-catchup.plan.md",
-    "review": null,
+    "review": "reviews/progress-catchup.md",
     "e2e": [],
     "user_guide": [],
     "scenario": null,
     "videos": null,
-    "verify": null,
+    "verify": "reviews/progress-catchup.verify.md",
     "code": {
       "branch": "feature/progress-catchup",
       "migration": "supabase/migrations/20261221000030_progress_catchup.sql",
@@ -30,7 +30,8 @@
         "apps/web/src/lib/chat-report-texts.test.ts",
         "apps/web/src/lib/offline-queue.test.ts",
         "apps/web/src/lib/group-progress.test.ts",
-        "apps/web/src/features/reading/ReadingPage.test.tsx"
+        "apps/web/src/features/reading/ReadingPage.test.tsx",
+        "apps/web/src/features/progress/WeekProgressView.test.tsx"
       ]
     }
   },
@@ -69,6 +70,25 @@
       "agent": "developer",
       "at": "2026-12-21T20:50+06:00",
       "result": "шаги плана 1–10 в feature/progress-catchup: миграция 030 (sync_reps — дочитывание прошлых недель, student_reading_weeks, student_week_at, статусы в student_stats/hifz_student_progress, caught_up в отчёте 23:59 — разница снимков с прошлого отчёта группы по уточнению AC-22 от 2026-12-21; индекс по created_at вместо read_at), тексты похвалы (⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ — ky), «Чтение» с ‹ неделя › и режимом прошлой недели, «Дочитать» на «Неделе» и в «Прогрессе группы», компактная шапка и строки «Недель», три статуса в «Заданиях»; db tests, lint, vitest, build — зелёные; не пушено",
+      "next": "verifier (режим developer)"
+    },
+    {
+      "agent": "verifier",
+      "mode": "developer",
+      "at": "2026-12-21T21:00+06:00",
+      "result": "подтверждено (390px не перепроверен)",
+      "next": "reviewer"
+    },
+    {
+      "agent": "reviewer",
+      "at": "2026-12-21T20:55+06:00",
+      "result": "итерация 1: НУЖНЫ ИСПРАВЛЕНИЯ — 0 блокеров, 1 важно (AC-3 нарушен кнопкой «Дочитать неделю», ~221px против 180px, нет теста), 2 мелочи; db/lint/vitest/build зелёные",
+      "next": "developer"
+    },
+    {
+      "agent": "developer",
+      "at": "2026-12-21T21:20+06:00",
+      "result": "итерация 2 по reviews/progress-catchup.md: №1 — кнопка «Дочитать неделю …» перенесена из ряда над списком в строку итога справа как «⏱ Дочитать» (ky «⏱ Бүтүрүү», полная подпись — aria-label), зона нажатия 44px; стенд 390×844 paper/night × ru/ky: шапка «Недель» 178px с кнопкой (165 без неё), 10 из 10 строк видны, горизонтального скролла нет; vitest на показ/скрытие (5 тестов); №2 — оставлено как есть. Расходится с буквой AC-6 (место «под строкой итога», подпись «Дочитать неделю dd.mm – dd.mm», 48px) — нужна правка спеки pm/человеком. db 1531 OK, lint ok, vitest 326 passed, build ok; не пушено",
       "next": "verifier (режим developer)"
     }
   ]
