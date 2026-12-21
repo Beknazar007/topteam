@@ -1,11 +1,11 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
 import type { useGroupProgressWeek } from '../../lib/api/progress';
 import { catchUpHref, firstMissedPart } from '../../lib/catchup';
 import { hhmm, sortWeek, weekRangeLabel, weekSummary } from '../../lib/group-progress';
-import { fmt, useT } from '../../lib/i18n';
+import { fmt, useLang, useT } from '../../lib/i18n';
 import { usePrefs } from '../../lib/prefs';
 import { WeekRow } from './WeekRow';
 
@@ -102,28 +102,15 @@ export function WeekProgressView({
         </div>
       ) : (
         <>
-          {/* AC-6 + AC-3: кнопка «Дочитать» — справа в строке итога, а не отдельным рядом над списком, иначе шапка
-              ученика с долгом выходит за 180px. Ряд — 32px (видимая «таблетка»), зона нажатия 44px выходит по 6px
-              вверх и вниз в отступы, не задевая «‹ ›» и первую строку. Итог рядом с кнопкой может уйти в две строки
-              (ky, двузначные числа) — поэтому leading-tight и отступ 6px: шапка остаётся около 178px. */}
-          <div className={`flex items-center gap-2 ${missedPart ? 'mb-1.5 min-h-8' : 'mb-2'}`}>
-            <div className={`num min-w-0 flex-1 text-[13px] font-bold ${missedPart ? 'leading-tight' : 'leading-snug'}`} data-testid="week-summary">
-              {sum.started === 0 ? t.progress.weekRunning : fmt(t.progress.statusLineShort, sum)}
-            </div>
-            {missedPart && (
-              <button
-                type="button"
-                onClick={() => nav(catchUpHref(w.week_start, missedPart))}
-                aria-label={fmt(t.progress.catchUpWeek, { range: weekRangeLabel(w.week_start) })}
-                className="-my-1.5 flex h-11 min-w-11 flex-none items-center"
-                data-testid="catch-up-week"
-              >
-                <span className="flex h-8 items-center whitespace-nowrap rounded-full border border-gold/50 bg-gold/10 px-3 text-[13px] font-bold text-gold">
-                  {t.progress.catchUpShort}
-                </span>
-              </button>
-            )}
-          </div>
+          <SummaryRow
+            full={sum.started === 0 ? t.progress.weekRunning : fmt(t.progress.statusLineShort, sum)}
+            tiny={sum.started === 0 ? null : fmt(t.progress.statusLineTiny, sum)}
+            catchUp={
+              missedPart
+                ? { label: t.progress.catchUpShort, aria: fmt(t.progress.catchUpWeek, { range: weekRangeLabel(w.week_start) }), go: () => nav(catchUpHref(w.week_start, missedPart)) }
+                : null
+            }
+          />
           <ul className="grid grid-cols-1 gap-1.5" data-testid="week-list">
             {rows.map((s) => (
               <WeekRow key={s.user_id} s={s} onOpen={() => nav(`/progress/${s.user_id}`)} />
@@ -132,5 +119,72 @@ export function WeekProgressView({
         </>
       )}
     </>
+  );
+}
+
+/**
+ * Строка итога (AC-4) и справа «⏱ Дочитать» (AC-6). Кнопка не добавляет ряд: шапка «Недель» укладывается в 180px (AC-3).
+ * Видимая «таблетка» нарисована подложкой за пределами кнопки (в зазор и в поле страницы), поэтому место в ряду
+ * занимает только подпись: «✓ Вовремя 1 · ⏱ Позже 0 · ✗ Не дошли 3» и «⏱ Дочитать» помещаются в 358px одной строкой.
+ * Если на ru полный итог рядом с кнопкой всё же не влезает (двузначные числа), показываем «✓ 12 · ⏱ 10 · ✗ 18»
+ * с полным текстом для экранного диктора: AC-4 требует на ru одну строку. На ky AC-4 разрешает перенос — там итог
+ * полный, а две строки с плотным интерлиньяжем (32px) занимают ровно высоту ряда кнопки, шапка остаётся ≤ 180px.
+ */
+function SummaryRow({ full, tiny, catchUp }: { full: string; tiny: string | null; catchUp: { label: string; aria: string; go: () => void } | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  const lang = useLang();
+  const watch = Boolean(catchUp && tiny) && lang === 'ru';
+
+  useLayoutEffect(() => {
+    if (!watch) return;
+    // Ширину полного текста меряет невидимый образец в одну строку; при повороте экрана и смене шрифта — заново
+    const check = () => setFits(!box.current || !probe.current || probe.current.offsetWidth <= box.current.clientWidth);
+    check();
+    if (typeof ResizeObserver === 'undefined' || !box.current) return;
+    const ro = new ResizeObserver(check);
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [watch, full]);
+
+  const short = watch && !fits;
+  return (
+    <div className={`flex items-center ${catchUp ? 'mb-1.5 min-h-8 gap-2.5' : 'mb-2 gap-2'}`}>
+      <div ref={box} className="relative min-w-0 flex-1">
+        <div
+          className={`num text-[13px] font-bold ${catchUp ? 'leading-tight' : 'leading-snug'}`}
+          data-testid="week-summary"
+          data-short={short ? '1' : undefined}
+        >
+          {short ? (
+            <>
+              <span aria-hidden>{tiny}</span>
+              <span className="sr-only">{full}</span>
+            </>
+          ) : (
+            full
+          )}
+        </div>
+        {watch && (
+          <span ref={probe} aria-hidden className="num pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap text-[13px] font-bold">
+            {full}
+          </span>
+        )}
+      </div>
+      {catchUp && (
+        <button
+          type="button"
+          onClick={catchUp.go}
+          aria-label={catchUp.aria}
+          className="relative -my-1.5 flex h-11 min-w-11 flex-none items-center justify-center text-[13px] font-bold text-gold"
+          data-testid="catch-up-week"
+        >
+          {/* подложка шире подписи на 6px с каждой стороны: справа — в поле страницы (16px), слева — в зазор 10px */}
+          <span aria-hidden className="absolute -inset-x-1.5 inset-y-1.5 rounded-full border border-gold/50 bg-gold/10" />
+          <span className="relative whitespace-nowrap">{catchUp.label}</span>
+        </button>
+      )}
+    </div>
   );
 }

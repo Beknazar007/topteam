@@ -1,6 +1,6 @@
 // progress-catchup AC-6 (+ AC-3): кнопка «⏱ Дочитать» в строке итога «Недель» — только ученику, только на прошлой
 // неделе и только при своей части «✗ Не дошёл»; ведёт на «Чтение» той недели, на первую недочитанную часть.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -87,5 +87,27 @@ describe('WeekProgressView: «⏱ Дочитать» (AC-6)', () => {
   it('без своей части «✗» кнопки нет, даже если «✗» у других', () => {
     setup(week([student('me', true, 'on_time', 'late'), student('other', false, 'missed', 'missed')]));
     expect(screen.queryByTestId('catch-up-week')).toBeNull();
+  });
+
+  describe('итог рядом с кнопкой не влезает в строку (AC-4)', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('показывает «✓ k · ⏱ m · ✗ x», полный итог — для экранного диктора; без кнопки — всегда полный', () => {
+      // jsdom не считает ширину: образец текста шире строки
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(260);
+      setup(week([student('me', true, 'on_time', 'missed'), student('other', false, 'missed', 'missed')]));
+      const sum = screen.getByTestId('week-summary');
+      expect(sum).toHaveAttribute('data-short', '1');
+      expect(sum.querySelector('[aria-hidden]')).toHaveTextContent('✓ 1 · ⏱ 0 · ✗ 3');
+      expect(sum.querySelector('.sr-only')).toHaveTextContent('✓ Вовремя 1 · ⏱ Позже 0 · ✗ Не дошли 3');
+    });
+
+    it('у устаза (кнопки нет) итог полный даже в узкой строке', () => {
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(260);
+      setup(week([student('me', true, 'on_time', 'missed'), student('other', false, 'missed', 'missed')]), true);
+      expect(screen.getByTestId('week-summary')).toHaveTextContent(/^✓ Вовремя 1 · ⏱ Позже 0 · ✗ Не дошли 3$/);
+    });
   });
 });
