@@ -28,7 +28,7 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(page).toHaveURL(new RegExp(`/progress/${STU}$`));
     await expect(page.getByTestId('sprog-title')).toHaveText(`Прогресс · ${ST}`);
     const card = page.getByTestId('sprog-card');
-    await expect(card).toHaveText('Карточка ученика');
+    await expect(card).toHaveAccessibleName('Карточка ученика'); // иконка в шапке (решение 2026-12-22)
     expect((await card.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectNoHScroll(page);
     await card.click();
@@ -210,8 +210,9 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(page.getByTestId('plan-after-due')).toHaveCount(afterB);
     if (afterB) await expect(page.getByTestId('plan-after-due').first()).toHaveText(`B · после ${ddmm(due)}, не в плане`);
     // У устаза: «Изменить план», «Удалить план»; строки «Вы» нет
-    await expect(page.getByTestId('plan-edit')).toHaveText('Изменить план');
-    await expect(page.getByTestId('plan-delete')).toHaveText('Удалить план');
+    // Иконки ✎ и корзина в шапке (решение 2026-12-22)
+    await expect(page.getByTestId('plan-edit')).toHaveAccessibleName('Изменить план');
+    await expect(page.getByTestId('plan-delete')).toHaveAccessibleName('Удалить план');
     await expect(page.getByTestId('plan-you')).toHaveCount(0);
     await expect(page.locator('[data-testid="plan-week"][data-current="1"]')).toBeInViewport();
     await expectNoHScroll(page);

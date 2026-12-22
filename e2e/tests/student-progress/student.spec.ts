@@ -119,7 +119,8 @@ test.describe(`student-progress · ${ROLE}`, () => {
     // Тот же выбор — в списке «Ученики» на экране плана (AC-24)
     await createPlan(backend, seed.g1);
     await page.goto('/plan');
-    await expect(page.getByTestId('plan-order').getByRole('button', { name: '↓ Больше всех' })).toHaveAttribute('aria-pressed', 'true');
+    // Порядок на «Плане» — та же кнопка, что в «Прогрессе группы» (решение 2026-12-22)
+    await expect(page.getByTestId('plan-students').getByTestId('progress-order')).toHaveText('↓ Больше всех');
     // Неизвестное значение → «Меньше всех»
     await page.evaluate(() => localStorage.setItem('kz.prefs', JSON.stringify({ ...JSON.parse(localStorage.getItem('kz.prefs')!), progressOrder: 'zzz' })));
     await page.goto('/progress');
@@ -497,7 +498,7 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(studs.filter({ hasText: NP })).toContainText(`сдано ${nr.s}`);
     if (nr.r < me.r) {
       await expect(studs.nth(0)).toContainText(NP);
-      await page.getByTestId('plan-order').getByRole('button', { name: '↓ Больше всех' }).click();
+      await page.getByTestId('plan-students').getByTestId('progress-order').click();
       await expect(studs.nth(0)).toContainText(ST);
     }
     // AC-39: кнопок правки нет, недели не нажимаются

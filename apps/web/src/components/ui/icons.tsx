@@ -163,3 +163,16 @@ export const TargetIcon = () => (
     <circle cx="12" cy="12" r="3.5" />
   </svg>
 );
+/** Удалить */
+export const TrashIcon = () => (
+  <svg {...sm}>
+    <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" />
+  </svg>
+);
+/** Карточка человека */
+export const PersonIcon = () => (
+  <svg {...sm}>
+    <circle cx="12" cy="8" r="3.8" />
+    <path d="M4.5 20.5c0-4 3.4-6.3 7.5-6.3s7.5 2.3 7.5 6.3" />
+  </svg>
+);

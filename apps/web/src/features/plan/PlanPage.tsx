@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chip } from '../../components/ui/Chip';
-import { Segmented } from '../../components/ui/Segmented';
 import { Sheet } from '../../components/ui/Sheet';
 import { Spinner } from '../../components/ui/Spinner';
 import { useDeletePlan, useGroupPlan } from '../../lib/api/plan';
@@ -10,12 +9,15 @@ import { ddmm } from '../../lib/hifz-week';
 import { fmt, useT } from '../../lib/i18n';
 import { useMe } from '../../lib/me';
 import { planErrorText, planHeadline, planPct, sortPlanRows, weekLine, type PlanWeek } from '../../lib/plan';
-import { savePrefs, usePrefs } from '../../lib/prefs';
+import { usePrefs } from '../../lib/prefs';
 import { toast } from '../../lib/toast';
 import { AssignSheet } from '../students/AssignSheet';
 import { PlanSheet } from './PlanSheet';
 import { PlanWeekSheet } from './PlanWeekSheet';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { IconButton } from '../../components/ui/IconButton';
+import { EditIcon, TrashIcon } from '../../components/ui/icons';
+import { OrderButton } from '../progress/OrderButton';
 
 /**
  * «План группы» (/plan, AC-24…AC-28): недели и страницы наперёд, N при заданной дате, «Пройдено группой», цифры
@@ -55,7 +57,25 @@ export function PlanPage() {
 
   return (
     <>
-      <PageHeader title={plan?.title ?? t.plan.title} back={{ label: t.sprog.back, onClick: goBack, testid: 'plan-back' }} />
+      {/* «Изменить план» — ✎, «Удалить план» — корзина в шапке (решение 2026-12-22: раньше две большие кнопки внизу) */}
+      <PageHeader
+        title={plan?.title ?? t.plan.title}
+        back={{ label: t.sprog.back, onClick: goBack, testid: 'plan-back' }}
+        right={
+          staff && plan ? (
+            <div className="flex flex-none gap-2">
+              {plan.status === 'active' && (
+                <IconButton label={t.plan.edit} onClick={() => setSheet('edit')} testid="plan-edit">
+                  <EditIcon />
+                </IconButton>
+              )}
+              <IconButton label={t.plan.del} tone="danger" onClick={() => setSheet('delete')} testid="plan-delete">
+                <TrashIcon />
+              </IconButton>
+            </div>
+          ) : undefined
+        }
+      />
 
       {!d ? (
         failed ? (
@@ -147,17 +167,8 @@ export function PlanPage() {
           {rows.length > 0 && (
             <section className="mb-3" data-testid="plan-students">
               <h2 className="h-section mb-2">{t.plan.students}</h2>
-              <div className="mb-2">
-                <Segmented
-                  value={progressOrder}
-                  onChange={(v) => savePrefs({ progressOrder: v })}
-                  ariaLabel={t.progress.orderLabel}
-                  testId="plan-order"
-                  options={[
-                    { value: 'most', label: t.progress.orderMost },
-                    { value: 'least', label: t.progress.orderLeast },
-                  ]}
-                />
+              <div className="mb-2 flex justify-end">
+                <OrderButton />
               </div>
               <ul className="grid grid-cols-1 gap-2">
                 {rows.map((s) => (
@@ -186,18 +197,6 @@ export function PlanPage() {
             </section>
           )}
 
-          {staff && (
-            <div className="mb-3 flex flex-wrap gap-2">
-              {plan.status === 'active' && (
-                <button type="button" onClick={() => setSheet('edit')} className="min-h-12 flex-1 basis-40 rounded-2xl border border-line bg-surface px-3 font-extrabold text-gold" data-testid="plan-edit">
-                  {t.plan.edit}
-                </button>
-              )}
-              <button type="button" onClick={() => setSheet('delete')} className="min-h-12 flex-1 basis-40 rounded-2xl border border-line bg-surface px-3 font-extrabold text-err" data-testid="plan-delete">
-                {t.plan.del}
-              </button>
-            </div>
-          )}
         </>
       )}
 

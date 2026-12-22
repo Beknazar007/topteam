@@ -16,7 +16,7 @@ import { useGroupPlan } from '../../lib/api/plan';
 import type { GroupPlan } from '../../lib/plan';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { IconButton } from '../../components/ui/IconButton';
-import { CalendarIcon, EditIcon, SortIcon } from '../../components/ui/icons';
+import { CalendarIcon, EditIcon } from '../../components/ui/icons';
 
 /**
  * Страница группы на эту неделю (AC-11, group-page) — одна строка «A — a · B — b» и чип плана рядом
@@ -39,9 +39,9 @@ function GroupPageBlock({ gp, onChange, plan }: { gp: GroupPage; onChange: () =>
   return (
     <div className="card mb-3 px-3.5 py-2.5" data-testid="group-page">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[180px] flex-1">
           <div className="text-[11.5px] font-bold uppercase tracking-wide text-muted">{t.students.groupPage}</div>
-          <div className="num text-[19px] font-black leading-tight text-gold">{fmt(t.students.groupPages, { a: gp.page_a, b: gp.page_b })}</div>
+          <div className="num whitespace-nowrap text-[19px] font-black leading-tight text-gold">{fmt(t.students.groupPages, { a: gp.page_a, b: gp.page_b })}</div>
         </div>
         {plan}
       </div>
@@ -167,13 +167,11 @@ export function StudentsPage() {
               type="button"
               onClick={() => savePrefs({ studentsSort: sort === 'behind' ? 'name' : 'behind' })}
               aria-label={`${sort === 'behind' ? t.students.sortBehind : t.students.sortName}. ${t.students.sortChange}`}
-              className="inline-flex h-11 items-center gap-1 rounded-full border border-line bg-surface px-3 text-[13px] font-extrabold"
+              className="h-11 flex-none whitespace-nowrap rounded-full border border-line bg-surface px-3.5 text-[14px] font-extrabold text-text active:scale-[0.98]"
               data-testid="students-sort"
             >
-              <span className="text-gold">
-                <SortIcon />
-              </span>
-              {sort === 'behind' ? t.students.sortBehindShort : t.students.sortName}
+              {/* Вид — как у кнопки порядка «Прогресса» (OrderButton) */}
+              ⇅ {sort === 'behind' ? t.students.sortBehindShort : t.students.sortName}
             </button>
             {gp.data?.assigned && (
               <IconButton label={t.students.changeForAll} onClick={() => setSheet(true)} testid="change-for-all">

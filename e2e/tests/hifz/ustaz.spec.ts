@@ -122,10 +122,10 @@ test.describe(`hifz · ${ROLE}`, () => {
     expect(box!.height).toBeGreaterThanOrEqual(64);
     // Порядок — одна кнопка в шапке «⇅ Отстают / По имени» (решение 2026-12-22)
     const sort = page.getByTestId('students-sort');
-    await expect(sort).toHaveText('Отстают');
+    await expect(sort).toHaveText('⇅ Отстают');
     await expect(sort).toHaveAccessibleName(/^Отстают первыми/);
     await sort.click();
-    await expect(sort).toHaveText('По имени');
+    await expect(sort).toHaveText('⇅ По имени');
     const names = await page.getByTestId('student-row').locator('b').first().allTextContents();
     expect(names[0]).toBe(ST.name); // «Бакыт» раньше «Нурлан»
     await expect(page.getByTestId('student-row').first()).toContainText(ST.name);

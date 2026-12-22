@@ -6,6 +6,8 @@ import { groupGoals } from '../../lib/goals';
 import type { Group } from '../../lib/me';
 import { GoalRow } from '../hifz/GoalRow';
 import { GoalEditSheet } from '../hifz/GoalEditSheet';
+import { IconButton } from '../../components/ui/IconButton';
+import { PlusIcon } from '../../components/ui/icons';
 
 /**
  * Блок «Заучивание» в карточке ученика (AC-58): все фрагменты ученика со статусом, сроком, повторениями и открытыми
@@ -20,15 +22,13 @@ export function StudentGoals({ userId, group }: { userId: string; group: Group }
   const list = g ? [...g.ready, ...g.work, ...g.passed] : [];
   return (
     <section className="mb-2" data-testid="student-goals">
-      <h2 className="h-section">{t.hifz.title}</h2>
-      <button
-        type="button"
-        onClick={() => setSheet(true)}
-        className="mb-3 flex min-h-12 w-full items-center justify-center rounded-2xl border border-line bg-surface px-4 font-extrabold text-gold"
-        data-testid="set-goal"
-      >
-        + {t.hifz.setGoal}
-      </button>
+      {/* «Задать фрагмент» — «+» у заголовка раздела, как на «Заучивании» (решение 2026-12-22) */}
+      <div className="mt-6 mb-2 flex items-center justify-between gap-2">
+        <h2 className="h-section !my-0">{t.hifz.title}</h2>
+        <IconButton label={t.hifz.setGoal} tone="accent" onClick={() => setSheet(true)} testid="set-goal">
+          <PlusIcon />
+        </IconButton>
+      </div>
       {!q.data ? (
         q.isError ? <div className="card text-center">{t.hifz.loadFail}</div> : <Spinner />
       ) : list.length ? (

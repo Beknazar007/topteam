@@ -15,6 +15,8 @@ import { ProgressTasks } from './ProgressTasks';
 import { PlanBlock } from '../plan/PlanCard';
 import { useGroupPlan } from '../../lib/api/plan';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { IconButton } from '../../components/ui/IconButton';
+import { PersonIcon } from '../../components/ui/icons';
 
 /**
  * Прогресс ученика за период (/progress/:id, specs/student-progress.md AC-4…AC-17): неделя, календарный месяц или
@@ -59,14 +61,10 @@ export function StudentProgressPage() {
         back={{ label: t.sprog.back, onClick: goBack, testid: 'sprog-back' }}
         right={
           staff && (
-            <button
-              type="button"
-              onClick={() => nav(`/students/${id}`)}
-              className="inline-flex h-11 flex-none items-center rounded-full border border-line bg-surface px-4 text-sm font-bold"
-              data-testid="sprog-card"
-            >
-              {t.sprog.card}
-            </button>
+            // Иконкой, чтобы имя ученика в заголовке не ломалось на три строки (решение 2026-12-22)
+            <IconButton label={t.sprog.card} onClick={() => nav(`/students/${id}`)} testid="sprog-card">
+              <PersonIcon />
+            </IconButton>
           )
         }
       />
