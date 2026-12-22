@@ -36,6 +36,22 @@ test.describe(`ui-consistency · ${ROLE}`, () => {
     await expect(hint).toHaveCount(0);
   });
 
+  test('чистый лист без пустоты снизу: лист доходит до маленькой +1, прокрутки почти нет (решение 2026-12-22)', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('kz.prefs', JSON.stringify({ guideAuto: true, sheetHint: true })));
+    await loginAs(page, ROLE, '/');
+    await expect(page.getByTestId('plus-small')).toBeVisible();
+    await expect(page.locator('[data-testid="reading-sheet"] [data-p] [data-k]').first()).toBeVisible(); // мусхаф загружен
+    await page.evaluate(() => window.scrollTo(0, 99999));
+    const m = await page.evaluate(() => ({
+      extra: document.documentElement.scrollHeight - innerHeight,
+      sheet: document.querySelector('[data-testid="reading-sheet"]')!.getBoundingClientRect().bottom,
+      plus: document.querySelector('[data-testid="plus-small"] [data-testid="plus"]')!.getBoundingClientRect().top,
+    }));
+    expect(m.sheet).toBeLessThanOrEqual(m.plus); // +1 не закрывает лист
+    expect(m.plus - m.sheet).toBeLessThan(24); // и пустоты между ними нет
+    expect(m.extra).toBeLessThan(80); // прокрутка — не больше верхней строки
+  });
+
   test('«Итог части» до урока — пунктир и замок, не бледная кнопка', async ({ page }) => {
     await loginAs(page, ROLE, '/progress');
     const chip = page.getByTestId('lesson-chip');

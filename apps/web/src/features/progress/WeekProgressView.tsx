@@ -53,14 +53,15 @@ export function WeekProgressView({
   const missedPart = !staff && w.next && mine ? firstMissedPart(mine.parts) : null;
   return (
     <>
+      {/* Как в Коране — справа налево: следующая неделя слева (‹), прошлая справа (›); решение 2026-12-22 */}
       <div className="mb-2 flex items-center gap-2" data-testid="week-switch">
         <button
           type="button"
-          disabled={!w.prev}
-          onClick={() => w.prev && onWeek(w.prev)}
-          aria-label={t.progress.prevWeek}
+          disabled={!w.next}
+          onClick={() => w.next && onWeek(w.next)}
+          aria-label={t.progress.nextWeek}
           className="h-11 w-11 flex-none rounded-full border border-line bg-surface text-xl font-black text-gold disabled:opacity-35"
-          data-testid="week-prev"
+          data-testid="week-next"
         >
           ‹
         </button>
@@ -69,11 +70,11 @@ export function WeekProgressView({
         </div>
         <button
           type="button"
-          disabled={!w.next}
-          onClick={() => w.next && onWeek(w.next)}
-          aria-label={t.progress.nextWeek}
+          disabled={!w.prev}
+          onClick={() => w.prev && onWeek(w.prev)}
+          aria-label={t.progress.prevWeek}
           className="h-11 w-11 flex-none rounded-full border border-line bg-surface text-xl font-black text-gold disabled:opacity-35"
-          data-testid="week-next"
+          data-testid="week-prev"
         >
           ›
         </button>
