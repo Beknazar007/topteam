@@ -2,6 +2,7 @@
 // здесь поднимается бэкенд стенда (PGlite) и стоит предохранитель от прода и внешней сети.
 import fs from 'node:fs';
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+import { shiftDateScript } from '../stand/clock';
 import { Backend, RpcError, sessionOf } from '../stand/backend';
 import { API_URL, SEED_INFO, STORAGE_KEY } from '../stand/env';
 import { PEOPLE, type Role } from '../stand/people';
@@ -36,6 +37,7 @@ export const test = base.extend<Opts & { backend: Backend; seed: SeedInfo }>({
       return route.abort('blockedbyclient');
     });
     await context.route(`${API_URL}/**`, (route) => backend.handle(route));
+    await context.addInitScript({ content: shiftDateScript }); // браузер живёт в том же «сейчас», что и БД стенда
     await context.addInitScript(
       ([th, gs]) => {
         if (sessionStorage.getItem('e2e.init')) return; // только при первом открытии: тест может менять настройки
