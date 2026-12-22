@@ -19,6 +19,7 @@ import { savePrefs, usePrefs } from '../../lib/prefs';
 import { haptic, tick, useWakeLock } from '../../lib/feedback';
 import { toast } from '../../lib/toast';
 import { useNow } from '../../lib/use-now';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 const ClockIcon = () => (
   <svg viewBox="0 0 24 24" className="h-4 w-4 flex-none" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
@@ -200,7 +201,7 @@ export function ReadingPage() {
     // AC-22: страница не назначена — кнопки +1 нет, остальные разделы работают
     return (
       <>
-        <h1 className="mb-4 text-[28px] font-black leading-tight tracking-tight">{t.tabs.reading}</h1>
+        <PageHeader title={t.tabs.reading} />
         <div className="card flex flex-col items-center gap-3 py-10 text-center" data-testid="no-page">
           <div className="font-hafs text-4xl text-gold" aria-hidden>
             ﷽
@@ -414,7 +415,7 @@ export function ReadingPage() {
               marks={words.marks}
               onWordTap={words.onWordTap}
               holdToMark
-              onSheetTap={() => savePrefs({ readingChrome: !chrome })}
+              onSheetTap={() => savePrefs({ readingChrome: !chrome, sheetHint: true })}
             />
           </>
         ) : (
@@ -423,6 +424,16 @@ export function ReadingPage() {
       </div>
 
       {/* Чистый лист: только маленькая +1 у нижнего края; док и меню — по нажатию на лист */}
+      {/* 1. Разовая подсказка (ревью дизайна 2026-12-22): без меню новичок не находил разделы и не знал про удержание.
+          Пропускает нажатия к листу; исчезает после первого нажатия на лист */}
+      {!chrome && !prefs.sheetHint && (
+        <div
+          className="dock-pos-low pointer-events-none fixed inset-x-4 z-20 mx-auto mb-[90px] max-w-[360px] rounded-2xl border border-line bg-surface/95 px-4 py-2.5 text-center text-[14px] font-semibold shadow-xl backdrop-blur md:left-64"
+          data-testid="sheet-hint"
+        >
+          {t.reading.sheetHint}
+        </div>
+      )}
       {!chrome && (
         <div className="dock-pos-low pointer-events-none fixed inset-x-0 z-20 flex justify-center md:left-64" data-testid="plus-small">
           <div className="pointer-events-auto">

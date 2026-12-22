@@ -11,6 +11,7 @@ import { InviteCard } from './InviteCard';
 import { ChatCard } from './ChatCard';
 import { GroupSettingsCard } from './GroupSettings';
 import { memberActions, sortMembers, type Member, type MemberAction } from './members';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 const membersKey = (gid: string) => ['group-members', gid];
 const settingsKey = (g: Group) => [g.lesson_sun, g.lesson_thu, g.morning_at, g.reps_default].join('|');
@@ -41,7 +42,7 @@ export function GroupPage() {
   if (!me.data?.group) return null;
   return (
     <>
-      <h1 className="mb-4 text-[28px] font-black leading-tight tracking-tight">{me.data.group.name}</h1>
+      <PageHeader title={me.data.group.name} />
       <InviteCard group={me.data.group} />
       <ChatCard group={me.data.group} />
       {/* Ключ — значения с сервера: после сохранения (или правки с другого устройства) форма берёт их заново */}

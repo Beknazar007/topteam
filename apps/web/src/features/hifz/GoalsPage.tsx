@@ -8,6 +8,7 @@ import { groupGoals, MAX_OPEN_GOALS, openGoalsCount } from '../../lib/goals';
 import { useMe } from '../../lib/me';
 import { GoalRow } from './GoalRow';
 import { GoalEditSheet } from './GoalEditSheet';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 /**
  * «Заучивание» ученика (/hifz, AC-49, AC-50, AC-52): группы «В работе», «К сдаче», «Сданные», кнопка «Новая цель».
@@ -44,7 +45,7 @@ export function GoalsPage() {
 
   return (
     <>
-      <h1 className="mb-3 text-[28px] font-black leading-tight tracking-tight">{t.hifz.title}</h1>
+      <PageHeader title={t.hifz.title} />
       {!goals ? (
         q.isError ? (
           <div className="card text-center">{t.hifz.loadFail}</div>

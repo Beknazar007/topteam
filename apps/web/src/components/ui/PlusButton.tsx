@@ -56,7 +56,16 @@ export function PlusButton({
         className={`absolute ${small ? 'inset-[7px]' : 'inset-[9px]'} flex flex-col items-center justify-center rounded-full border shadow-lg transition-transform active:scale-[0.93] ${inner} ${pop ? 'plus-pop' : ''}`}
       >
         <span className={`plus-n num font-bold leading-none tracking-tight ${small ? 'text-[26px]' : 'text-[34px]'}`}>{count}</span>
-        <span className="mt-0.5 text-[11px] text-muted">{done ? '✓' : `/ ${reps}`}</span>
+        {/* «+1» прямо на кнопке (ревью дизайна 2026-12-22): без подписи круг «3/30» не читался как кнопка */}
+        <span className="num mt-0.5 whitespace-nowrap text-[11px] text-muted">
+          {done ? (
+            '✓'
+          ) : (
+            <>
+              <b className="text-gold">+1</b> · {reps}
+            </>
+          )}
+        </span>
       </span>
     </button>
   );

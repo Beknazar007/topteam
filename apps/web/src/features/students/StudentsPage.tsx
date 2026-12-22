@@ -15,6 +15,7 @@ import { AssignSheet } from './AssignSheet';
 import { PlanSheet } from '../plan/PlanSheet';
 import { useGroupPlan } from '../../lib/api/plan';
 import type { GroupPlan } from '../../lib/plan';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 /**
  * Страница группы на эту неделю (AC-11, group-page): «A — a · B — b» и «Изменить для всех»; у группы ещё нет
@@ -146,10 +147,14 @@ export function StudentsPage() {
 
   return (
     <>
-      <h1 className="mb-3 text-[28px] font-black leading-tight tracking-tight">
-        {t.students.title}
-        {q.data ? <span className="num ml-2 text-lg font-bold text-muted">{q.data.length}</span> : null}
-      </h1>
+      <PageHeader
+        title={
+          <>
+            {t.students.title}
+            {q.data ? <span className="num ml-2 text-lg font-bold text-muted">{q.data.length}</span> : null}
+          </>
+        }
+      />
       {gp.data && (
         <GroupPageBlock gp={gp.data} onChange={() => setSheet(true)} plan={<PlanButton data={plan.data} onCreate={() => setPlanSheet(true)} />} />
       )}

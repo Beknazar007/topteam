@@ -23,12 +23,12 @@ const lateDay = (today: string, days = DAYS_RU) => `${days[dowOf(today)]} ${ddmm
 
 test.describe(`progress-catchup · ${ROLE}`, () => {
   // ---------- Часть 1: компактный «Прогресс группы» ----------
-  test('AC-1, AC-2, AC-7: шапка — заголовок 22px без подзаголовка, «Части | Недели» и одна кнопка порядка в ряду 44px; порядок меняет первую строку и сохраняется', async ({ page, backend, seed }) => {
+  test('AC-1, AC-2, AC-7: шапка — заголовок 24px без подзаголовка, «Части | Недели» и одна кнопка порядка в ряду 44px; порядок меняет первую строку и сохраняется', async ({ page, backend, seed }) => {
     const w = await seedPast(backend, seed.g1);
     await loginAs(page, ROLE, '/progress');
     const title = page.getByTestId('progress-title');
     await expect(title).toHaveText('Прогресс группы');
-    expect(await title.evaluate((e) => getComputedStyle(e).fontSize)).toBe('22px');
+    expect(await title.evaluate((e) => getComputedStyle(e).fontSize)).toBe('24px'); // общая шапка экранов (решение 2026-12-22), было 22px
     expect((await title.boundingBox())!.height).toBeLessThan(40); // одна строка
     await expect(page.getByText('Кто сколько прочитал')).toHaveCount(0);
     const head = page.getByTestId('progress-head');

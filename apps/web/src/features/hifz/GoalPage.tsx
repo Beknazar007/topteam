@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
 import { PageChip } from '../../components/mushaf/PageChip';
@@ -19,6 +19,7 @@ import { toast } from '../../lib/toast';
 import { GoalStatusChip } from './GoalRow';
 import { GoalEditSheet } from './GoalEditSheet';
 import { dueText } from './goal-text';
+import { BackButton } from '../../components/ui/PageHeader';
 
 const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -65,9 +66,7 @@ export function GoalPage() {
     if (q.isError)
       return (
         <>
-          <Link to={staff ? '/students' : '/hifz'} className="mb-3 inline-flex h-11 items-center rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold">
-            ← {staff ? t.card.back : t.hifz.back}
-          </Link>
+          <BackButton to={staff ? '/students' : '/hifz'} label={staff ? t.card.back : t.hifz.back} className="mb-3" />
           <div className="card py-8 text-center font-bold" data-testid="goal-not-found">
             {t.hifz.notFound}
           </div>
@@ -107,16 +106,13 @@ export function GoalPage() {
       <div className="card mb-3" data-testid="goal-head">
         {/* «Назад» — круглой кнопкой в строке заголовка, а не отдельной строкой над карточкой: лист фрагмента ближе к верху (reading-compact) */}
         <div className="flex items-start gap-2">
-          <Link
+          <BackButton
             to={staff ? `/students/${g.user_id}` : '/hifz'}
-            aria-label={staff ? t.card.back : t.hifz.back}
-            title={staff ? t.card.back : t.hifz.back}
-            className="-ml-1 -mt-1 flex h-11 w-11 flex-none items-center justify-center rounded-full border border-line bg-surface2 text-gold active:scale-95"
-            data-testid="goal-back"
-          >
-            <Arrow dir="l" />
-          </Link>
-          <h1 className="num min-w-0 flex-1 pt-0.5 text-[20px] font-black leading-tight tracking-tight">
+            label={staff ? t.card.back : t.hifz.back}
+            className="-ml-1 -mt-1"
+            testid="goal-back"
+          />
+          <h1 className="num min-w-0 flex-1 pt-1 text-[22px] font-black leading-tight tracking-tight">
             {g.surah_name} · <span className="whitespace-nowrap">{fmt(t.hifz.ayahs, { a: g.ayah_from, b: g.ayah_to })}</span>
           </h1>
           <GoalStatusChip status={g.status} />
