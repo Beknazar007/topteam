@@ -7,6 +7,8 @@ import { useT } from '../../lib/i18n';
 import { ME_KEY, type Me, type Profile } from '../../lib/me';
 import { errorText, supabase } from '../../lib/supabase';
 import { toast } from '../../lib/toast';
+import { EditIcon } from '../../components/ui/icons';
+import { Avatar } from '../../components/ui/Avatar';
 
 /** Ключ списка участников на экране «Группа» (GroupPage, membersKey) — по префиксу, для любой группы. */
 const MEMBERS_KEY = 'group-members';
@@ -26,7 +28,7 @@ const validName = (s: string) => {
  * грант update(display_name) и RLS «правлю себя» уже в БД. Вход через Telegram имя не перезаписывает
  * (upsert_tg_profile при повторном входе обновляет только tg_username).
  */
-export function NameEditor({ profile, groupName }: { profile: Profile; groupName?: string }) {
+export function NameEditor({ profile, groupName, roleName }: { profile: Profile; groupName?: string; roleName?: string }) {
   const t = useT();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -57,12 +59,14 @@ export function NameEditor({ profile, groupName }: { profile: Profile; groupName
 
   return (
     <>
-      <div className="mb-2 flex min-w-0 items-center gap-3">
+      {/* Профиль сверху вкладки «Я» (решение 2026-12-22): аватар, имя, группа и роль, ✎ — сменить имя */}
+      <div className="card mb-2 flex min-w-0 items-center gap-3 p-3">
+        <Avatar name={profile.display_name} url={profile.avatar_url} size={52} />
         <div className="min-w-0 flex-1">
-          <div data-testid="my-name" className="truncate font-bold">
+          <div data-testid="my-name" className="truncate text-[18px] font-extrabold">
             {profile.display_name}
           </div>
-          {groupName && <div className="truncate text-sm text-muted">{groupName}</div>}
+          {(groupName || roleName) && <div className="truncate text-sm text-muted">{[groupName, roleName].filter(Boolean).join(' · ')}</div>}
         </div>
         <button
           type="button"
@@ -71,9 +75,11 @@ export function NameEditor({ profile, groupName }: { profile: Profile; groupName
             setDraft(profile.display_name);
             setOpen(true);
           }}
-          className="h-11 shrink-0 rounded-2xl border border-line bg-surface2 px-3.5 text-sm font-bold"
+          title={t.more.nameEdit}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-gold active:scale-95"
         >
-          {t.more.nameEdit}
+          {/* ✎ вместо кнопки «Изменить» (решение 2026-12-22) */}
+          <EditIcon />
         </button>
       </div>
 

@@ -9,6 +9,8 @@ import { useMe } from '../../lib/me';
 import { GoalRow } from './GoalRow';
 import { GoalEditSheet } from './GoalEditSheet';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { IconButton } from '../../components/ui/IconButton';
+import { PlusIcon } from '../../components/ui/icons';
 
 /**
  * «Заучивание» ученика (/hifz, AC-49, AC-50, AC-52): группы «В работе», «К сдаче», «Сданные», кнопка «Новая цель».
@@ -45,7 +47,17 @@ export function GoalsPage() {
 
   return (
     <>
-      <PageHeader title={t.hifz.title} />
+      {/* «+ Новая цель» — иконкой в шапке, когда фрагменты уже есть (решение 2026-12-22); пустой экран — большой призыв ниже */}
+      <PageHeader
+        title={t.hifz.title}
+        right={
+          goals && goals.length > 0 ? (
+            <IconButton label={t.hifz.newGoal} tone="accent" disabled={!group || full} onClick={() => setSheet(true)} testid="new-goal">
+              <PlusIcon />
+            </IconButton>
+          ) : undefined
+        }
+      />
       {!goals ? (
         q.isError ? (
           <div className="card text-center">{t.hifz.loadFail}</div>
@@ -67,9 +79,6 @@ export function GoalsPage() {
         </div>
       ) : (
         <>
-          <Button onClick={() => setSheet(true)} disabled={!group || full} data-testid="new-goal">
-            + {t.hifz.newGoal}
-          </Button>
           {full && <p className="mt-2 text-center text-sm text-muted">{t.hifz.limit}</p>}
           {grp && section(t.hifz.inWork, grp.work, 'goals-work')}
           {grp && section(t.hifz.toPass, grp.ready, 'goals-ready')}

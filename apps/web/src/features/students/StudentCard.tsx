@@ -16,6 +16,8 @@ import { VerdictBlock } from './VerdictBlock';
 import { StudentErrors } from './StudentErrors';
 import { StudentGoals } from './StudentGoals';
 import { BackButton } from '../../components/ui/PageHeader';
+import { IconButton } from '../../components/ui/IconButton';
+import { EditIcon, FlagIcon, TargetIcon, TrendIcon } from '../../components/ui/icons';
 
 /**
  * Карточка ученика (/students/:id, AC-12): «Неделя» ученика только для чтения (без +1 — AC-19), «Своя страница»
@@ -56,7 +58,6 @@ export function StudentCard() {
   }
   const w = week.data;
   const partNow: Part = w && now >= w.parts.A.to ? 'B' : 'A';
-  const btn = 'min-h-12 flex-1 basis-40 rounded-2xl border border-line bg-surface px-3 text-[15px] font-extrabold';
 
   return (
     <>
@@ -75,27 +76,29 @@ export function StudentCard() {
         </div>
       </div>
 
+      {/* Действия — ряд иконок с короткой подписью (решение 2026-12-22): раньше четыре большие кнопки на пол-экрана */}
       {row && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          <button type="button" className={`${btn} text-gold`} onClick={() => setSheet('page')}>
-            {t.card.changePage}
-          </button>
-          <button type="button" className={btn} onClick={() => setSheet('goal')}>
-            {t.card.goal} · <span className="num">{row.reps}</span>
-          </button>
-          <button
-            type="button"
-            aria-expanded={errs}
-            className={`${btn} ${(row.open_marks ?? 0) > 0 ? 'text-err' : ''}`}
+        <div className="card mb-4 flex justify-around gap-1 px-2 py-3">
+          <IconButton label={t.card.changePage} caption={t.card.pageShort} onClick={() => setSheet('page')} testid="card-page">
+            <EditIcon />
+          </IconButton>
+          <IconButton label={`${t.card.goal} · ${row.reps}`} caption={`${t.card.goalShort} ${row.reps}`} onClick={() => setSheet('goal')} testid="card-goal">
+            <TargetIcon />
+          </IconButton>
+          <IconButton
+            label={fmt(t.errors.count, { n: row.open_marks ?? 0 })}
+            caption={fmt(t.errors.count, { n: row.open_marks ?? 0 })}
+            pressed={errs}
+            tone={(row.open_marks ?? 0) > 0 ? 'danger' : 'default'}
             onClick={() => setErrs((v) => !v)}
-            data-testid="card-errors"
+            testid="card-errors"
           >
-            {fmt(t.errors.count, { n: row.open_marks ?? 0 })}
-          </button>
+            <FlagIcon />
+          </IconButton>
           {/* Прогресс за неделю, месяц или свои даты (student-progress AC-3) */}
-          <button type="button" className={btn} onClick={() => nav(`/progress/${id}`)} data-testid="card-progress">
-            {t.sprog.forPeriod}
-          </button>
+          <IconButton label={t.sprog.forPeriod} caption={t.card.progressShort} onClick={() => nav(`/progress/${id}`)} testid="card-progress">
+            <TrendIcon />
+          </IconButton>
         </div>
       )}
       {row && errs && <StudentErrors userId={id} page={row.page_a} />}

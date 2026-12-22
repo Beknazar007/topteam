@@ -46,10 +46,10 @@ const otherPart = (p: 'A' | 'B') => (p === 'A' ? 'B' : 'A');
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
 test.describe(`hifz · ${ROLE}`, () => {
-  test('AC-6: нижняя навигация ученика — Чтение, Заучивание, Прогресс, Ошибки, Ещё', async ({ page }) => {
+  test('AC-6: нижняя навигация ученика — Чтение, Заучивание, Прогресс, Ошибки, Я', async ({ page }) => {
     await loginAs(page, ROLE, '/');
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Чтение', 'Заучивание', 'Прогресс', 'Ошибки', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Чтение', 'Заучивание', 'Прогресс', 'Ошибки', 'Я']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect(nav.getByRole('link', { name: /Ученики|Группа|Мусхаф/ })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Неделя' })).toBeVisible();
   });
@@ -443,7 +443,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/more');
     await page.getByRole('button', { name: 'Кыргызча' }).click();
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Окуу', 'Жаттоо', 'Прогресс', 'Каталар', 'Дагы']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Окуу', 'Жаттоо', 'Прогресс', 'Каталар', 'Мен']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect.poll(async () => (await backend.sql<{ lang: string }>(`select lang from profiles where id = $1`, [ME]))[0].lang).toBe('ky');
     await page.evaluate(() => localStorage.clear()); // язык не из устройства, а с сервера
     await loginAs(page, ROLE, '/');
@@ -751,7 +751,7 @@ test.describe(`hifz · ${ROLE} · первый вход`, () => {
     await expect(guide).toHaveCount(0);
     // Первый вход — чистый лист «Чтения»: нижнее меню появляется по нажатию на лист (решение 2026-12-22)
     await page.locator('[data-p] [data-k]').first().click();
-    await page.getByRole('link', { name: 'Ещё' }).click();
+    await page.getByRole('link', { name: 'Я', exact: true }).click();
     await page.getByText('Как пользоваться', { exact: true }).click();
     await expect(guide).toBeVisible();
   });

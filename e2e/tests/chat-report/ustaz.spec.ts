@@ -118,7 +118,9 @@ test.describe(`chat-report · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/group');
     await linkViaUi(page, backend, seed.g1);
     await expect(card(page).getByText('Telegram-группа привязана: Шакирттер стенда')).toBeVisible({ timeout: 12_000 });
-    await card(page).getByRole('button', { name: 'Привязать заново' }).click();
+    // «Привязать заново» и «Отвязать» — в «⋯» (решение 2026-12-22)
+    await card(page).getByTestId('chat-menu').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Привязать заново' }).click();
     await expect(card(page).getByTestId('chat-code')).toBeVisible();
     const code = await pendingCode(backend, seed.g1);
     await linkFromChat(backend, code, CHAT2, 'Новый чат шакиртов');
@@ -145,7 +147,8 @@ test.describe(`chat-report · ${ROLE}`, () => {
     await captureOpen(page);
     await loginAs(page, ROLE, '/group');
     await linkViaUi(page, backend, seed.g1);
-    await card(page).getByRole('button', { name: 'Отвязать' }).click({ timeout: 12_000 });
+    await card(page).getByTestId('chat-menu').click({ timeout: 12_000 });
+    await page.getByRole('dialog').getByRole('button', { name: 'Отвязать' }).click();
     const dlg = page.getByRole('dialog');
     await expect(dlg.getByText('Отвязать группу «Шакирттер стенда»? Бот перестанет присылать туда отчёты.')).toBeVisible();
     await dlg.getByRole('button', { name: 'Отвязать' }).click();

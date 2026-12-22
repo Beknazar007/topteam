@@ -7,6 +7,11 @@ import { READS_SEEDED } from '../../stand/seed';
 
 const ROLE = 'owner' as const;
 const member = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name });
+/** Действия участника — в «⋯» строки (решение 2026-12-22): открыть шторку и вернуть её. */
+async function memberMenu(page: Page, name: string) {
+  await member(page, name).getByTestId('member-menu').click();
+  return page.getByRole('dialog');
+}
 
 test.describe(`hifz · ${ROLE}`, () => {
   test('AC-3: владелец без группы — «Создать группу» (2–80 символов) → код, уроки Вс 18:00 / Чт 21:00, 08:00, цель 30, экран «Ученики»', async ({ page, backend }) => {
@@ -40,31 +45,35 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(page.getByRole('spinbutton', { name: 'Повторений на страницу' })).toHaveValue('30');
   });
 
-  test('AC-6: навигация владельца — Ученики, Прогресс, Группа, Ещё', async ({ page }) => {
+  test('AC-6: навигация владельца — Ученики, Прогресс, Группа, Я', async ({ page }) => {
     await loginAs(page, ROLE, '/');
     await expect(page).toHaveURL(/\/students$/);
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Я']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect(nav.getByRole('link', { name: /Чтение|Заучивание|Ошибки|Мусхаф/ })).toHaveCount(0);
   });
 
   test('AC-9: владелец — «Сделать устазом» / «Снять роль устаза» и «Убрать из группы» с подтверждением; себя — cannot_change_own_role', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/group');
     await expect(member(page, PEOPLE.owner.name).getByRole('button')).toHaveCount(0);
-    await expect(member(page, PEOPLE.ustaz.name).getByRole('button', { name: 'Снять роль устаза' })).toBeVisible();
-    await expect(member(page, PEOPLE.ustaz.name).getByRole('button', { name: 'Убрать из группы' })).toBeVisible();
-    await expect(member(page, PEOPLE.student.name).getByRole('button', { name: 'Сделать устазом' })).toBeVisible();
+    let menu = await memberMenu(page, PEOPLE.ustaz.name);
+    await expect(menu.getByRole('button', { name: 'Снять роль устаза' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Убрать из группы' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    menu = await memberMenu(page, PEOPLE.student.name);
+    await expect(menu.getByRole('button', { name: 'Сделать устазом' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expectNoHScroll(page);
     // Назначить и снять устаза
-    await member(page, PEOPLE.nopage.name).getByRole('button', { name: 'Сделать устазом' }).click();
+    await (await memberMenu(page, PEOPLE.nopage.name)).getByRole('button', { name: 'Сделать устазом' }).click();
     await expect(member(page, PEOPLE.nopage.name).getByText('Устаз', { exact: true })).toBeVisible();
     expect((await backend.sql<{ role: string }>(`select role from gym_members where user_id = $1`, [PEOPLE.nopage.id]))[0].role).toBe('ustaz');
-    await member(page, PEOPLE.nopage.name).getByRole('button', { name: 'Снять роль устаза' }).click();
+    await (await memberMenu(page, PEOPLE.nopage.name)).getByRole('button', { name: 'Снять роль устаза' }).click();
     await expect(member(page, PEOPLE.nopage.name).getByText('Ученик', { exact: true })).toBeVisible();
     // Убрать — с подтверждением «Убрать <имя> из группы?»
-    await member(page, PEOPLE.nopage.name).getByRole('button', { name: 'Убрать из группы' }).click();
+    await (await memberMenu(page, PEOPLE.nopage.name)).getByRole('button', { name: 'Убрать из группы' }).click();
     await expect(page.getByText(`Убрать ${PEOPLE.nopage.name} из группы?`)).toBeVisible();
-    await page.getByRole('button', { name: 'Убрать из группы' }).last().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Убрать из группы' }).click();
     await expect(member(page, PEOPLE.nopage.name)).toHaveCount(0);
     // Себя понизить или убрать нельзя
     await expectRpcError(backend, ROLE, 'set_member_role', { p_gym: seed.g1, p_user: PEOPLE.owner.id, p_role: 'student' }, 'cannot_change_own_role');

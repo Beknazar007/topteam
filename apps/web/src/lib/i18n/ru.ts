@@ -11,11 +11,12 @@ export const ru = {
     mushaf: 'Мусхаф',
     progress: 'Прогресс',
     errors: 'Ошибки',
-    more: 'Ещё',
+    more: 'Я',
     students: 'Ученики',
     group: 'Группа',
   },
   common: {
+    actions: 'Действия',
     loading: 'Загрузка…',
     retry: 'Повторить',
     cancel: 'Отмена',
@@ -57,6 +58,10 @@ export const ru = {
     creating: 'Создаём…',
   },
   group: {
+    copyShort: 'Ссылка',
+    qr: 'QR-код',
+    memberActions: 'Действия: {name}',
+    chatActions: 'Действия с Telegram-группой',
     title: 'Группа',
     invite: 'Приглашение',
     inviteHint: 'По ссылке ученик откроет приложение в Telegram и сразу вступит в группу',
@@ -103,6 +108,8 @@ export const ru = {
     },
   },
   students: {
+    sortChange: 'Нажмите, чтобы изменить порядок',
+    sortBehindShort: 'Отстают',
     title: 'Ученики',
     sortBehind: 'Отстают первыми',
     sortName: 'По имени',
@@ -122,6 +129,9 @@ export const ru = {
     personalCount: 'Своя страница у учеников: {n}',
   },
   card: {
+    pageShort: 'Страница',
+    goalShort: 'Цель',
+    progressShort: 'Прогресс',
     back: 'Ученики',
     changePage: 'Своя страница',
     goal: 'Цель ученика',
@@ -163,7 +173,7 @@ export const ru = {
     student: 'Ученик',
   },
   more: {
-    title: 'Ещё',
+    title: 'Я',
     language: 'Язык',
     theme: 'Тема',
     paper: 'Бумага',

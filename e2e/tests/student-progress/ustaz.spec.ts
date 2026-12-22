@@ -28,19 +28,20 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(page).toHaveURL(new RegExp(`/progress/${STU}$`));
     await expect(page.getByTestId('sprog-title')).toHaveText(`Прогресс · ${ST}`);
     const card = page.getByTestId('sprog-card');
-    await expect(card).toHaveText('Карточка ученика');
+    await expect(card).toHaveAccessibleName('Карточка ученика'); // иконка в шапке (решение 2026-12-22)
     expect((await card.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectNoHScroll(page);
     await card.click();
     await expect(page).toHaveURL(new RegExp(`/students/${STU}$`));
   });
 
-  test('AC-3, AC-4: в карточке ученика «Прогресс за период» (≥ 48px) → /progress/<id>; «← Назад» возвращает в карточку', async ({ page }) => {
+  test('AC-3, AC-4: в карточке ученика иконка «Прогресс за период» (≥ 48px с подписью) → /progress/<id>; «← Назад» возвращает в карточку', async ({ page }) => {
     await loginAs(page, ROLE, `/students/${PEER}`);
     const btn = page.getByTestId('card-progress');
-    await expect(btn).toHaveText('Прогресс за период');
+    // Ряд иконок с подписью (решение 2026-12-22): «Страница / Цель / Ошибки / Прогресс»
+    await expect(btn).toHaveAccessibleName('Прогресс за период');
+    await expect(btn).toHaveText('Прогресс');
     expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(48);
-    // Рядом с «Своя страница», «Цель ученика», «Ошибки (n)»
     for (const name of [/Своя страница/, /Цель ученика/, /Ошибки \(\d+\)/]) await expect(page.getByRole('button', { name })).toBeVisible();
     await btn.click();
     await expect(page).toHaveURL(new RegExp(`/progress/${PEER}$`));
@@ -84,11 +85,11 @@ test.describe(`student-progress · ${ROLE}`, () => {
   });
 
   // ---------- Этап 2: создание ----------
-  test('AC-18, AC-19: «План» на «Учениках» (≥ 48px) → шторка с умолчаниями; сохранение → /plan и «План сохранён»', async ({ page, backend, seed }) => {
+  test('AC-18, AC-19: «План» на «Учениках» (≥ 44px) → шторка с умолчаниями; сохранение → /plan и «План сохранён»', async ({ page, backend, seed }) => {
     await loginAs(page, ROLE, '/students');
     const btn = page.getByTestId('plan-button');
     await expect(btn).toHaveText('План');
-    expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(44); // чип с календарём (решение 2026-12-22)
     // В блоке «Страница группы на эту неделю»
     await expect(page.getByTestId('group-page').getByTestId('plan-button')).toHaveCount(1);
     await btn.click();
@@ -209,8 +210,9 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(page.getByTestId('plan-after-due')).toHaveCount(afterB);
     if (afterB) await expect(page.getByTestId('plan-after-due').first()).toHaveText(`B · после ${ddmm(due)}, не в плане`);
     // У устаза: «Изменить план», «Удалить план»; строки «Вы» нет
-    await expect(page.getByTestId('plan-edit')).toHaveText('Изменить план');
-    await expect(page.getByTestId('plan-delete')).toHaveText('Удалить план');
+    // Иконки ✎ и корзина в шапке (решение 2026-12-22)
+    await expect(page.getByTestId('plan-edit')).toHaveAccessibleName('Изменить план');
+    await expect(page.getByTestId('plan-delete')).toHaveAccessibleName('Удалить план');
     await expect(page.getByTestId('plan-you')).toHaveCount(0);
     await expect(page.locator('[data-testid="plan-week"][data-current="1"]')).toBeInViewport();
     await expectNoHScroll(page);

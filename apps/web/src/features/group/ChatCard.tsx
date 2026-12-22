@@ -11,6 +11,7 @@ import { errorText } from '../../lib/supabase';
 import { BOT_USERNAME, openTgLink } from '../../lib/telegram';
 import { toast } from '../../lib/toast';
 import { useNow } from '../../lib/use-now';
+import { ActionMenu } from '../../components/ui/ActionMenu';
 
 /**
  * «Telegram-группа» (фича chat-report): привязка чата шакиртов одноразовым кодом (CR-1, CR-2), статус привязки
@@ -78,8 +79,22 @@ export function ChatCard({ group }: { group: Group }) {
 
             {linked && (
               <div className="mb-3">
-                <div className="break-words font-extrabold">{fmt(c.linked, { title })}</div>
-                <div className="text-[13px] text-muted">{last ? fmt(c.lastReport, last) : c.noReports}</div>
+                {/* «Перепривязать» и «Отвязать» — в «⋯», а не двумя большими кнопками (решение 2026-12-22) */}
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="break-words font-extrabold">{fmt(c.linked, { title })}</div>
+                    <div className="text-[13px] text-muted">{last ? fmt(c.lastReport, last) : c.noReports}</div>
+                  </div>
+                  <ActionMenu
+                    label={t.group.chatActions}
+                    title={title}
+                    testid="chat-menu"
+                    actions={[
+                      { label: c.relink, onSelect: link, disabled: getCode.isPending },
+                      { label: c.unlink, onSelect: () => setConfirm(true), danger: true, disabled: unlink.isPending },
+                    ]}
+                  />
+                </div>
                 <div className="mt-2 flex min-h-12 items-center gap-3 border-t border-line pt-2">
                   <span className="min-w-0 flex-1 font-semibold">{c.daily}</span>
                   <Switch
@@ -114,24 +129,7 @@ export function ChatCard({ group }: { group: Group }) {
               </div>
             )}
 
-            {linked ? (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  disabled={getCode.isPending}
-                  onClick={link}
-                  className="min-h-12 rounded-2xl bg-surface2 px-2 text-sm font-extrabold disabled:opacity-50"
-                >
-                  {c.relink}
-                </button>
-                <button
-                  disabled={unlink.isPending}
-                  onClick={() => setConfirm(true)}
-                  className="min-h-12 rounded-2xl border border-line bg-surface px-2 text-sm font-extrabold text-err disabled:opacity-50"
-                >
-                  {c.unlink}
-                </button>
-              </div>
-            ) : (
+            {linked ? null : (
               <Button disabled={getCode.isPending} onClick={link}>
                 {c.link}
               </Button>

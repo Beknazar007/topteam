@@ -13,11 +13,12 @@ export const ky: Dict = {
     mushaf: 'Мусхаф',
     progress: 'Прогресс',
     errors: 'Каталар',
-    more: 'Дагы',
+    more: 'Мен',
     students: 'Шакирттер',
     group: 'Топ',
   },
   common: {
+    actions: 'Аракеттер',
     loading: 'Жүктөлүүдө…',
     retry: 'Кайталоо',
     cancel: 'Жокко чыгаруу',
@@ -59,6 +60,10 @@ export const ky: Dict = {
     creating: 'Түзүп жатабыз…',
   },
   group: {
+    copyShort: 'Шилтеме',
+    qr: 'QR код',
+    memberActions: 'Аракеттер: {name}',
+    chatActions: 'Telegram-топ менен аракеттер',
     title: 'Топ',
     invite: 'Чакыруу',
     inviteHint: 'Шилтеме аркылуу шакирт колдонмону Telegram’да ачып, ошол замат топко кошулат',
@@ -105,6 +110,8 @@ export const ky: Dict = {
     },
   },
   students: {
+    sortChange: 'Тартибин өзгөртүү үчүн басыңыз',
+    sortBehindShort: 'Артта',
     title: 'Шакирттер',
     sortBehind: 'Артта калгандар алдыда',
     sortName: 'Аты боюнча',
@@ -124,6 +131,9 @@ export const ky: Dict = {
     personalCount: 'Өз бети бар шакирттер: {n}',
   },
   card: {
+    pageShort: 'Бет',
+    goalShort: 'Максат',
+    progressShort: 'Прогресс',
     back: 'Шакирттер',
     changePage: 'Өз бети',
     goal: 'Шакирттин максаты',
@@ -165,7 +175,7 @@ export const ky: Dict = {
     student: 'Шакирт',
   },
   more: {
-    title: 'Дагы',
+    title: 'Мен',
     language: 'Тил',
     theme: 'Тема',
     paper: 'Кагаз',

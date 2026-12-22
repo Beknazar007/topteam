@@ -43,7 +43,7 @@ export function MorePage() {
   return (
     <>
       <PageHeader title={t.more.title} />
-      <NameEditor profile={profile} groupName={group?.name} />
+      <NameEditor profile={profile} groupName={group?.name} roleName={role ? t.roles[role] : undefined} />
 
       <button
         type="button"
