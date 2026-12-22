@@ -9,6 +9,7 @@ import { WeekView } from './WeekView';
 import { PlanCard } from '../plan/PlanCard';
 import { useGroupPlan } from '../../lib/api/plan';
 import { useMe } from '../../lib/me';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 /** «Неделя» (/week, AC-29): открывается кнопкой с «Чтения». Нажатие на карточку части — назад к чтению этой части. */
 export function WeekPage() {
@@ -23,15 +24,7 @@ export function WeekPage() {
   const w = week.data;
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-end gap-2.5">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[28px] font-black leading-tight tracking-tight">{t.week.title}</h1>
-          {w && <div className="num text-sm text-muted">{weekRange(w.week_start, t.time.days)}</div>}
-        </div>
-        <button type="button" onClick={() => nav('/')} className="h-11 rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold">
-          {t.week.back}
-        </button>
-      </div>
+      <PageHeader title={t.week.title} sub={w && weekRange(w.week_start, t.time.days)} back={{ label: t.week.back, onClick: () => nav('/') }} />
       {/* «План группы» — первой карточкой, если план действует (student-progress AC-29) */}
       <PlanCard data={plan.data} userId={session?.user.id} />
       {/* «Прогресс группы» (GP-1): кто сколько прочитал в группе */}

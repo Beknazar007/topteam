@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast';
 import { AssignSheet } from '../students/AssignSheet';
 import { PlanSheet } from './PlanSheet';
 import { PlanWeekSheet } from './PlanWeekSheet';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 /**
  * «План группы» (/plan, AC-24…AC-28): недели и страницы наперёд, N при заданной дате, «Пройдено группой», цифры
@@ -54,17 +55,7 @@ export function PlanPage() {
 
   return (
     <>
-      <div className="mb-3 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={goBack}
-          className="inline-flex h-11 flex-none items-center gap-1 rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold"
-          data-testid="plan-back"
-        >
-          ← {t.sprog.back}
-        </button>
-      </div>
-      <h1 className="mb-1 truncate text-[26px] font-black leading-tight tracking-tight">{plan?.title ?? t.plan.title}</h1>
+      <PageHeader title={plan?.title ?? t.plan.title} back={{ label: t.sprog.back, onClick: goBack, testid: 'plan-back' }} />
 
       {!d ? (
         failed ? (

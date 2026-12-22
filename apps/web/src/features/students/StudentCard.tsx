@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Avatar } from '../../components/ui/Avatar';
 import { Chip } from '../../components/ui/Chip';
 import { Spinner } from '../../components/ui/Spinner';
@@ -15,6 +15,7 @@ import { GoalSheet } from './GoalSheet';
 import { VerdictBlock } from './VerdictBlock';
 import { StudentErrors } from './StudentErrors';
 import { StudentGoals } from './StudentGoals';
+import { BackButton } from '../../components/ui/PageHeader';
 
 /**
  * Карточка ученика (/students/:id, AC-12): «Неделя» ученика только для чтения (без +1 — AC-19), «Своя страница»
@@ -43,11 +44,7 @@ export function StudentCard() {
     if (uid && id) void logCardOpen(uid, id).catch(() => {});
   }, [uid, id]);
 
-  const back = (
-    <Link to="/students" className="mb-3 inline-flex h-11 items-center gap-1 rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold">
-      ← {t.card.back}
-    </Link>
-  );
+  const back = <BackButton to="/students" label={t.card.back} className="mb-3" />;
   if (!gid) return null;
   if (list.data && !row) {
     return (
@@ -63,8 +60,9 @@ export function StudentCard() {
 
   return (
     <>
-      {back}
-      <div className="mb-4 flex items-center gap-3">
+      {/* Общая шапка (components/ui/PageHeader): «‹» слева в одном ряду с именем */}
+      <div className="mb-4 flex items-center gap-2.5">
+        <BackButton to="/students" label={t.card.back} />
         <Avatar name={row?.name ?? '…'} url={row?.avatar} size={52} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[24px] font-black leading-tight tracking-tight">{row?.name ?? ''}</h1>

@@ -14,6 +14,7 @@ import { isStaff, useMe } from '../../lib/me';
 import { savePrefs, usePrefs } from '../../lib/prefs';
 import { ProgressRow } from './ProgressRow';
 import { WeekProgressView } from './WeekProgressView';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 type Sel = { week: string; part: 'A' | 'B' } | null;
 
@@ -86,10 +87,9 @@ export function ProgressPage() {
 
   return (
     <>
-      {/* progress-catchup AC-1: заголовок 22px без подзаголовка, «Части | Недели» и кнопка порядка — один ряд 44px */}
-      <h1 className="mb-2 text-[22px] font-black leading-tight tracking-tight" data-testid="progress-title">
-        {t.progress.title}
-      </h1>
+      {/* progress-catchup AC-1: заголовок без подзаголовка, «Части | Недели» и кнопка порядка — один ряд 44px.
+          Шапка общая для всех экранов (24px, решение 2026-12-22) */}
+      <PageHeader title={t.progress.title} titleTestId="progress-title" />
       <div className="mb-2 flex items-center gap-2" data-testid="progress-head">
         <div className="min-w-0 flex-1">
           <Segmented
@@ -170,11 +170,18 @@ export function ProgressPage() {
                 disabled={!p.lesson_done}
                 onClick={() => setPicked('lesson')}
                 aria-pressed={view === 'lesson'}
-                className={`min-h-11 whitespace-nowrap rounded-full border px-3.5 text-[14px] font-bold disabled:opacity-45 ${
+                className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[14px] font-bold disabled:border-dashed disabled:bg-transparent disabled:text-muted ${
                   view === 'lesson' ? 'border-accent bg-accent text-onaccent' : 'border-line bg-surface text-text'
                 }`}
                 data-testid="lesson-chip"
               >
+                {/* До урока — замок: итог откроется с началом урока (ревью дизайна 2026-12-22) */}
+                {!p.lesson_done && (
+                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden>
+                    <rect x="5" y="11" width="14" height="10" rx="2" />
+                    <path d="M8 11V7a4 4 0 018 0v4" />
+                  </svg>
+                )}
                 {t.progress.lessonTotal}
               </button>
             </div>

@@ -13,6 +13,7 @@ import { errorText } from '../../lib/supabase';
 import { haptic } from '../../lib/feedback';
 import { toast } from '../../lib/toast';
 import { ErrorList } from './ErrorList';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 /**
  * «Ошибки» ученика (/errors, AC-33): «К уроку · n» / «Исправлено · m», сортировка по странице,
@@ -35,7 +36,7 @@ export function ErrorsPage() {
 
   return (
     <>
-      <h1 className="mb-3 text-[28px] font-black leading-tight tracking-tight">{t.errors.title}</h1>
+      <PageHeader title={t.errors.title} />
       <Segmented
         value={tab}
         onChange={setTab}

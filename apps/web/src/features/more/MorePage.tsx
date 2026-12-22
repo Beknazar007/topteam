@@ -16,6 +16,7 @@ import { LanguagePicker } from './LanguagePicker';
 import { NameEditor } from './NameEditor';
 import { RemindersSwitch } from './RemindersSwitch';
 import { PlanRemindersSwitch } from './PlanRemindersSwitch';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex min-h-[60px] items-center gap-3 border-b border-line px-4 py-2 last:border-0">
@@ -41,7 +42,7 @@ export function MorePage() {
 
   return (
     <>
-      <h1 className="mb-1 text-[28px] font-black leading-tight tracking-tight">{t.more.title}</h1>
+      <PageHeader title={t.more.title} />
       <NameEditor profile={profile} groupName={group?.name} />
 
       <button

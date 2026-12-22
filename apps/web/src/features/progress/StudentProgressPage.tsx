@@ -14,6 +14,7 @@ import { ProgressChart } from './ProgressChart';
 import { ProgressTasks } from './ProgressTasks';
 import { PlanBlock } from '../plan/PlanCard';
 import { useGroupPlan } from '../../lib/api/plan';
+import { PageHeader } from '../../components/ui/PageHeader';
 
 /**
  * Прогресс ученика за период (/progress/:id, specs/student-progress.md AC-4…AC-17): неделя, календарный месяц или
@@ -52,29 +53,23 @@ export function StudentProgressPage() {
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={goBack}
-          className="inline-flex h-11 flex-none items-center gap-1 rounded-full border border-line bg-surface px-4 text-sm font-bold text-gold"
-          data-testid="sprog-back"
-        >
-          ← {t.sprog.back}
-        </button>
-        {staff && (
-          <button
-            type="button"
-            onClick={() => nav(`/students/${id}`)}
-            className="inline-flex h-11 min-w-0 flex-none items-center rounded-full border border-line bg-surface px-4 text-sm font-bold"
-            data-testid="sprog-card"
-          >
-            {t.sprog.card}
-          </button>
-        )}
-      </div>
-      <h1 className="mb-3 truncate text-[26px] font-black leading-tight tracking-tight" data-testid="sprog-title">
-        {title}
-      </h1>
+      <PageHeader
+        title={title}
+        titleTestId="sprog-title"
+        back={{ label: t.sprog.back, onClick: goBack, testid: 'sprog-back' }}
+        right={
+          staff && (
+            <button
+              type="button"
+              onClick={() => nav(`/students/${id}`)}
+              className="inline-flex h-11 flex-none items-center rounded-full border border-line bg-surface px-4 text-sm font-bold"
+              data-testid="sprog-card"
+            >
+              {t.sprog.card}
+            </button>
+          )
+        }
+      />
 
       {denied ? (
         <div className="card py-8 text-center font-bold" data-testid="sprog-denied">
