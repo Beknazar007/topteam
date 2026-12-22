@@ -489,6 +489,10 @@ html[data-navhidden] .bottom-nav {
 html[data-navhidden] .dock-pos {
   bottom: calc(var(--safe-bottom) + 14px);
 }
+/* Чистый лист: нижнего меню нет — снизу место только под маленькую +1 (76px + отступ), без пустоты под листом */
+html[data-immersive] main.pb-nav {
+  padding-bottom: calc(var(--safe-bottom) + 104px);
+}
 .dock-pos-low {
   bottom: calc(var(--safe-bottom) + 14px);
 }

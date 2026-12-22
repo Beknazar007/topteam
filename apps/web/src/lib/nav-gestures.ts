@@ -13,6 +13,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 export function isPageSwipeScreen(path: string, studentHome: boolean): boolean {
   if (path === '/mushaf') return true;
   if (/^\/students\/[^/]+\/page\/[^/]+$/.test(path)) return true;
+  // Фрагмент заучивания листается свайпом, как «Чтение» (решение 2026-12-22); назад — «‹» в шапке
+  if (/^\/hifz\/[^/]+$/.test(path)) return true;
   return studentHome && path === '/';
 }
 

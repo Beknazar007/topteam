@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { MushafSheet } from '../../components/mushaf/MushafSheet';
 import { MushafStatus } from '../../components/mushaf/MushafStatus';
@@ -22,6 +22,7 @@ import { dueText } from './goal-text';
 import { BackButton } from '../../components/ui/PageHeader';
 import { IconButton } from '../../components/ui/IconButton';
 import { EditIcon } from '../../components/ui/icons';
+import { savePrefs, usePrefs } from '../../lib/prefs';
 
 const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -56,10 +57,24 @@ export function GoalPage() {
   const [edit, setEdit] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [glowKey, setGlowKey] = useState(0);
+  const [turn, setTurn] = useState(0);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const prefs = usePrefs();
   const lastTap = useRef(0);
   const ready = useGoalReady();
   const verdict = useGoalVerdict();
   const saveNote = useGoalNote();
+  // Как на «Чтении» (решение 2026-12-22, видео человека): ученик считает повторения своего фрагмента — чистый лист,
+  // меню и док по нажатию на лист (тот же выбор prefs.readingChrome), маленькая +1, ошибка — удержанием слова
+  const counting = Boolean(q.data && q.data.user_id === me.data?.profile.id && q.data.status !== 'passed' && !staff);
+  const clean = counting && !prefs.readingChrome;
+  useEffect(() => {
+    if (!clean) return;
+    document.documentElement.dataset.immersive = '1';
+    return () => {
+      delete document.documentElement.dataset.immersive;
+    };
+  }, [clean]);
   const goalFor = useCallback((key: string) => (g && inGoal(key, g) ? g.id : undefined), [g]);
   const words = useWordSheet({ mushaf, userId: g?.user_id, staff, goalFor });
   const fail = (e: unknown) => toast(errorText(e, t));
@@ -213,7 +228,8 @@ export function GoalPage() {
         </div>
       )}
 
-      {pages.length > 1 && (
+      {/* На чистом листе страницы листаются свайпом, номер — под листом */}
+      {pages.length > 1 && !clean && (
         <div className="mb-2 flex items-center gap-2" data-testid="goal-pages">
           {/* Книга читается справа налево: левая стрелка — следующий лист */}
           <button type="button" className={navBtn} aria-label={t.mushaf.next} disabled={idx >= pages.length - 1} onClick={() => setIdx((i) => i + 1)}>
@@ -226,14 +242,42 @@ export function GoalPage() {
         </div>
       )}
 
-      <div className={!staff && mine ? 'pb-[150px]' : 'pb-6'}>
+      <div
+        className={clean ? 'pb-0' : !staff && mine ? 'pb-[150px]' : 'pb-6'}
+        data-testid="goal-sheet"
+        onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+        onTouchEnd={(e) => {
+          const s0 = touch.current;
+          touch.current = null;
+          if (!s0 || pages.length < 2) return;
+          const dx = e.changedTouches[0].clientX - s0.x;
+          const dy = e.changedTouches[0].clientY - s0.y;
+          // Как на «Чтении» и «Мусхафе»: свайп вправо — следующая страница фрагмента (книга справа налево)
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) {
+            const d = dx > 0 ? 1 : -1;
+            const next = Math.min(pages.length - 1, Math.max(0, idx + d));
+            if (next === idx) return;
+            setIdx(next);
+            setTurn(d);
+          }
+        }}
+      >
         {mushaf && page ? (
           <>
             <PageChip mushaf={mushaf} page={page} action={t.mushaf.open} onClick={() => nav(`/mushaf?p=${page}`)} />
-            <MushafSheet mushaf={mushaf} page={page} marks={words.marks} onWordTap={words.onWordTap} />
+            <MushafSheet
+              mushaf={mushaf}
+              page={page}
+              turn={turn}
+              marks={words.marks}
+              onWordTap={words.onWordTap}
+              holdToMark={counting}
+              onSheetTap={counting ? () => savePrefs({ readingChrome: !prefs.readingChrome, sheetHint: true }) : undefined}
+            />
             {/* Диапазон фрагмента — одной строкой вне листа: на листе аяты не выделяются (AC-53) */}
             <p className="num mt-2 text-center text-[13px] font-semibold text-muted" data-testid="goal-range">
               {g.surah_name} · {fmt(t.hifz.ayahs, { a: g.ayah_from, b: g.ayah_to })}
+              {pages.length > 1 && ` · ${idx + 1}/${pages.length}`}
             </p>
           </>
         ) : (
@@ -241,7 +285,28 @@ export function GoalPage() {
         )}
       </div>
 
-      {!staff && mine && (
+      {/* Чистый лист: только маленькая +1, как на «Чтении» */}
+      {clean && (
+        <div className="dock-pos-low pointer-events-none fixed inset-x-0 z-20 flex justify-center md:left-64" data-testid="plus-small">
+          <div className="pointer-events-auto">
+            {g.reps_target ? (
+              <PlusButton part="A" count={g.count} reps={g.reps_target} label={t.hifz.plus} onPress={add} glowKey={glowKey} small />
+            ) : (
+              <button
+                type="button"
+                aria-label={`${t.hifz.plus} ${g.count}`}
+                onClick={add}
+                className="flex h-[76px] w-[76px] select-none flex-col items-center justify-center rounded-full border-[3px] border-gold/40 bg-surface2 shadow-lg [touch-action:manipulation] active:scale-[0.93]"
+                data-testid="plus"
+              >
+                <span className="num text-[26px] font-bold leading-none tracking-tight">{g.count}</span>
+                <span className="mt-0.5 text-[11px] font-bold text-gold">+1</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {!staff && mine && !clean && (
         <div className="dock-pos fixed inset-x-3 z-20 mx-auto grid max-w-[520px] grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-[32px] border border-line bg-surface/90 px-4 pb-3 pt-2.5 shadow-2xl backdrop-blur-xl md:left-64">
           {closed ? (
             <p className="col-span-3 py-3 text-center font-bold text-ok" data-testid="goal-closed">

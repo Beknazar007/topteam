@@ -346,20 +346,8 @@ export function ReadingPage() {
       {prefs.partsOpen && (
         <div id="parts" className="pt-2">
           {/* AC-8: «‹ Эта неделя ›» — листание по неделям ученика (недели без страницы сервер не отдаёт) */}
+          {/* Как в Коране — справа налево: следующая неделя слева (‹), прошлая справа (›); решение 2026-12-22 */}
           <div className="mb-2 flex h-11 items-center gap-2" data-testid="week-nav">
-            <button
-              type="button"
-              disabled={prevW === undefined}
-              onClick={() => prevW !== undefined && goWeek(prevW)}
-              aria-label={t.reading.prevWeek}
-              className="h-11 w-11 flex-none rounded-full border border-line bg-surface text-xl font-black text-gold disabled:opacity-35"
-              data-testid="week-nav-prev"
-            >
-              ‹
-            </button>
-            <div className="num min-w-0 flex-1 truncate text-center text-[15px] font-extrabold" data-testid="week-nav-label">
-              {isPast ? weekRangeLabel(w.week_start) : t.reading.thisWeek}
-            </div>
             <button
               type="button"
               disabled={nextW === undefined}
@@ -368,11 +356,25 @@ export function ReadingPage() {
               className="h-11 w-11 flex-none rounded-full border border-line bg-surface text-xl font-black text-gold disabled:opacity-35"
               data-testid="week-nav-next"
             >
+              ‹
+            </button>
+            <div className="num min-w-0 flex-1 truncate text-center text-[15px] font-extrabold" data-testid="week-nav-label">
+              {isPast ? weekRangeLabel(w.week_start) : t.reading.thisWeek}
+            </div>
+            <button
+              type="button"
+              disabled={prevW === undefined}
+              onClick={() => prevW !== undefined && goWeek(prevW)}
+              aria-label={t.reading.prevWeek}
+              className="h-11 w-11 flex-none rounded-full border border-line bg-surface text-xl font-black text-gold disabled:opacity-35"
+              data-testid="week-nav-prev"
+            >
               ›
             </button>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            {(['A', 'B'] as const).map((g) => (
+            {/* Справа налево, как листается лист: A справа, B слева — свайп по листу ведёт к соседней карточке */}
+            {(['B', 'A'] as const).map((g) => (
               <PartCard key={g} w={w} part={g} active={g === part} onClick={() => pickPart(g)} dict={dict} />
             ))}
           </div>
@@ -390,8 +392,10 @@ export function ReadingPage() {
         </div>
       )}
 
+      {/* Место под док с +1 — только когда док показан; на чистом листе лист идёт до маленькой +1 без пустоты
+          (решение 2026-12-22, скриншоты человека) */}
       <div
-        className="mt-2 pb-[150px]"
+        className={`mt-2 ${chrome ? 'pb-[150px]' : 'pb-0'}`}
         data-testid="reading-sheet"
         onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
         onTouchEnd={(e) => {

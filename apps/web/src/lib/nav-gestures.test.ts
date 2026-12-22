@@ -6,10 +6,11 @@ describe('isPageSwipeScreen', () => {
     expect(isPageSwipeScreen('/', true)).toBe(true);
     expect(isPageSwipeScreen('/mushaf', true)).toBe(true);
     expect(isPageSwipeScreen('/students/u1/page/63', false)).toBe(true);
+    expect(isPageSwipeScreen('/hifz/g1', true)).toBe(true); // фрагмент листается, как «Чтение»
   });
   it('остальные экраны — свайп «назад»', () => {
     expect(isPageSwipeScreen('/', false)).toBe(false); // у устаза «/» — переход на «Учеников»
-    for (const p of ['/progress', '/hifz', '/hifz/g1', '/more', '/errors', '/students', '/students/u1', '/plan', '/week'])
+    for (const p of ['/progress', '/hifz', '/more', '/errors', '/students', '/students/u1', '/plan', '/week'])
       expect(isPageSwipeScreen(p, true)).toBe(false);
   });
 });

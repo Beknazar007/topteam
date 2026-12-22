@@ -142,7 +142,7 @@ describe('ReadingPage: прошлая неделя (progress-catchup AC-8…AC-1
     expect(screen.getByTestId('past-remain').textContent).toBe('Осталось 8');
     expect(screen.queryByTestId('today')).toBeNull();
     expect(screen.queryByText(/До урока/)).toBeNull();
-    expect(screen.getAllByTestId('part-status').map((x) => x.textContent)).toEqual(['✗ Не дошёл', '✓ Вовремя']);
+    expect(screen.getAllByTestId('part-status').map((x) => x.textContent)).toEqual(['✓ Вовремя', '✗ Не дошёл']); // B, A — справа налево (2026-12-22)
     expect(screen.getByTestId('week-nav-label').textContent).toBe('06.12 – 13.12');
     expect(screen.getByTestId('week-nav-prev')).toBeDisabled(); // самая ранняя неделя ученика
   });
