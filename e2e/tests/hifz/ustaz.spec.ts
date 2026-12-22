@@ -13,6 +13,11 @@ const card = `/students/${ST.id}`;
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const row = (page: Page, name: string) => page.getByRole('listitem').filter({ has: page.getByRole('button', { name, exact: true }) });
 const member = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name });
+/** Действия участника — в «⋯» строки (решение 2026-12-22): открыть шторку и вернуть её. */
+async function memberMenu(page: Page, name: string) {
+  await member(page, name).getByTestId('member-menu').click();
+  return page.getByRole('dialog');
+}
 const weekRow = async (b: Backend, week: string) =>
   (await b.sql<{ page_a: number; page_b: number; reps: number }>(`select page_a, page_b, reps from week_pages where user_id = $1 and week_start = $2`, [ST.id, week]))[0];
 // Следующая неделя не хранится заранее: ensure_week выводит её от страницы группы (+2) — как увидит ученик в воскресенье
@@ -28,7 +33,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/');
     await expect(page).toHaveURL(/\/students$/);
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Я']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect(nav.getByRole('link', { name: /Чтение|Заучивание|Ошибки/ })).toHaveCount(0);
     // Экраны ученика уводят на «Ученики»
     for (const path of ['/week', '/hifz', '/errors']) {
@@ -41,9 +46,13 @@ test.describe(`hifz · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/group');
     await expect(page.getByRole('heading', { name: GROUP.name })).toBeVisible();
     await expect(page.getByText(GROUP.code, { exact: true })).toBeVisible();
-    await expect(page.getByText(new RegExp(`https://t\\.me/\\w+\\?startapp=${GROUP.code}`))).toBeVisible();
+    // Ссылка, «Поделиться» и QR — иконками; сама ссылка и QR — в шторке «QR-код» (решение 2026-12-22)
     await expect(page.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Поделиться' })).toBeVisible();
+    await page.getByRole('button', { name: 'QR-код' }).click();
+    await expect(page.getByRole('dialog').getByText(new RegExp(`https://t\\.me/\\w+\\?startapp=${GROUP.code}`))).toBeVisible();
+    await expect(page.getByRole('dialog').getByRole('img')).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(page.getByLabel('Урок в воскресенье')).toHaveValue('18:00');
     await expect(page.getByLabel('Урок в четверг')).toHaveValue('21:00');
     await expect(page.getByLabel('Утреннее напоминание')).toHaveValue('08:00');
@@ -81,15 +90,17 @@ test.describe(`hifz · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/group');
     await expect(member(page, PEOPLE.owner.name).getByRole('button')).toHaveCount(0);
     await expect(member(page, PEOPLE.ustaz.name).getByRole('button')).toHaveCount(0);
-    await expect(member(page, ST.name).getByRole('button', { name: 'Убрать из группы' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Сделать устазом|Снять роль устаза/ })).toHaveCount(0);
+    const menu = await memberMenu(page, ST.name);
+    await expect(menu.getByRole('button', { name: 'Убрать из группы' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: /Сделать устазом|Снять роль устаза/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await expectRpcError(backend, ROLE, 'set_member_role', { p_gym: seed.g1, p_user: ST.id, p_role: 'ustaz' }, 'forbidden');
     await expectRpcError(backend, ROLE, 'remove_member', { p_gym: seed.g1, p_user: PEOPLE.owner.id }, 'forbidden');
     await expectRpcError(backend, ROLE, 'remove_member', { p_gym: seed.g1, p_user: PEOPLE.ustaz.id }, 'cannot_change_own_role');
     // Убрать ученика — с подтверждением
-    await member(page, PEOPLE.nopage.name).getByRole('button', { name: 'Убрать из группы' }).click();
+    await (await memberMenu(page, PEOPLE.nopage.name)).getByRole('button', { name: 'Убрать из группы' }).click();
     await expect(page.getByText(`Убрать ${PEOPLE.nopage.name} из группы?`)).toBeVisible();
-    await page.getByRole('button', { name: 'Убрать из группы' }).last().click(); // кнопка в шторке подтверждения
+    await page.getByRole('dialog').getByRole('button', { name: 'Убрать из группы' }).click(); // кнопка в шторке подтверждения
     await expect(member(page, PEOPLE.nopage.name)).toHaveCount(0);
     expect(await backend.sql(`select 1 from gym_members where user_id = $1`, [PEOPLE.nopage.id])).toHaveLength(0);
   });
@@ -109,8 +120,12 @@ test.describe(`hifz · ${ROLE}`, () => {
     await expect(r).toContainText('К сдаче: 1');
     const box = await r.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(64);
-    await expect(page.getByRole('button', { name: 'Отстают первыми' })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: 'По имени' }).click();
+    // Порядок — одна кнопка в шапке «⇅ Отстают / По имени» (решение 2026-12-22)
+    const sort = page.getByTestId('students-sort');
+    await expect(sort).toHaveText('Отстают');
+    await expect(sort).toHaveAccessibleName(/^Отстают первыми/);
+    await sort.click();
+    await expect(sort).toHaveText('По имени');
     const names = await page.getByTestId('student-row').locator('b').first().allTextContents();
     expect(names[0]).toBe(ST.name); // «Бакыт» раньше «Нурлан»
     await expect(page.getByTestId('student-row').first()).toContainText(ST.name);
@@ -126,7 +141,7 @@ test.describe(`hifz · ${ROLE}`, () => {
     for (const n of [ST.name, PEOPLE.nopage.name]) await expect(row(page, n)).toContainText(`Стр. ${PAGE_A} · ${PAGE_A + 1}`);
     await expect(page.getByText('Страница не назначена')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Назначить', exact: true })).toHaveCount(0);
-    await block.getByRole('button', { name: 'Изменить для всех' }).click();
+    await page.getByRole('button', { name: 'Изменить для всех' }).click(); // ✎ в шапке (решение 2026-12-22)
     await expect(page.getByTestId('group-sheet')).toContainText('Страница группы');
     await page.getByLabel('Номер страницы (1–604)').fill('10');
     await expect(page.getByTestId('group-sheet')).toContainText('A — 10');

@@ -7,17 +7,16 @@ import { NP, ST, openCurrent, openPrev, progressOf, rowOf, seedPrevPart } from '
 const ROLE = 'student' as const;
 
 test.describe(`group-progress · ${ROLE}`, () => {
-  test('GP-1, GP-3: карточка «Прогресс группы» первой на «Неделе» (≥ 48px) → /progress; порядок блоков; без горизонтального скролла', async ({ page }) => {
+  test('GP-1, GP-3: иконка «Прогресс группы» в шапке «Недели» (≥ 44px; решение 2026-12-22 — вместо карточки) → /progress; порядок блоков; без горизонтального скролла', async ({ page }) => {
     await loginAs(page, ROLE, '/week');
     const card = page.getByTestId('progress-card');
     await expect(card).toBeVisible();
-    await expect(card).toContainText('Прогресс группы');
-    await expect(card).toContainText('Кто сколько прочитал');
-    expect((await card.boundingBox())!.height).toBeGreaterThanOrEqual(48);
-    // Первая карточка под заголовком: выше любой другой карточки экрана
+    await expect(card).toHaveAccessibleName('Прогресс группы');
+    expect((await card.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // В шапке: выше любой карточки экрана
     const cardTop = (await card.boundingBox())!.y;
-    const tops = await page.locator('main .card, .card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
-    expect(Math.min(...tops)).toBeGreaterThanOrEqual(cardTop - 1);
+    const tops = await page.locator('main .card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+    expect(Math.min(...tops)).toBeGreaterThan(cardTop);
     await card.click();
     await expect(page).toHaveURL(/\/progress$/);
     await expect(page.getByRole('heading', { name: 'Прогресс группы' })).toBeVisible();
@@ -37,10 +36,10 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(page.getByRole('navigation').last().getByRole('link', { name: /Прогресс/ })).toHaveClass(/text-gold/);
   });
 
-  test('вкладка «Прогресс» вместо «Мусхафа»: с «Чтения» одним нажатием → /progress; мусхаф — в «Ещё»', async ({ page }) => {
+  test('вкладка «Прогресс» вместо «Мусхафа»: с «Чтения» одним нажатием → /progress; мусхаф — во вкладке «Я»', async ({ page }) => {
     await loginAs(page, ROLE, '/');
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Чтение', 'Заучивание', 'Прогресс', 'Ошибки', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Чтение', 'Заучивание', 'Прогресс', 'Ошибки', 'Я']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect(nav.getByRole('link', { name: /Мусхаф/ })).toHaveCount(0);
     await expectNoHScroll(page);
     await nav.getByRole('link', { name: /Прогресс/ }).click();
@@ -49,7 +48,7 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await expect(page.getByTestId('progress-row')).toHaveCount(2);
     // Ученик только смотрит: строки не ссылки
     await expect(page.getByTestId('progress-list').getByRole('link')).toHaveCount(0);
-    await nav.getByRole('link', { name: /Ещё/ }).click();
+    await nav.getByRole('link', { name: /^Я$/ }).click();
     await page.getByTestId('more-mushaf').click();
     await expect(page).toHaveURL(/\/mushaf/);
   });
@@ -268,8 +267,7 @@ test.describe(`group-progress · ${ROLE} · Ночь, ky`, () => {
   test('GP-25: кыргызский интерфейс в теме «Ночь» без горизонтального скролла', async ({ page, backend }) => {
     await backend.sql(`update profiles set lang = 'ky' where id = $1`, [PEOPLE[ROLE].id]);
     await loginAs(page, ROLE, '/week');
-    await expect(page.getByTestId('progress-card')).toContainText('Топтун прогресси');
-    await expect(page.getByTestId('progress-card')).toContainText('Ким канча окуду');
+    await expect(page.getByTestId('progress-card')).toHaveAccessibleName('Топтун прогресси');
     await page.getByTestId('progress-card').click();
     await expect(page.getByRole('heading', { name: 'Топтун прогресси' })).toBeVisible();
     await expect(page.getByTestId('lesson-chip')).toHaveText('Бөлүктүн жыйынтыгы');

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Dict } from '../../lib/i18n';
 import { isStaff, type Role } from '../../lib/me';
-import { ErrorsIcon, GroupIcon, HifzIcon, MoreIcon, ProgressIcon, ReadIcon, StudentsIcon } from './icons';
+import { ErrorsIcon, GroupIcon, HifzIcon, MeIcon, ProgressIcon, ReadIcon, StudentsIcon } from './icons';
 
 export interface NavItem {
   to: string;
@@ -24,7 +24,7 @@ export function navItems(role: Role | null | undefined, t: Dict, openErrors = 0)
       { to: '/students', label: t.tabs.students, icon: <StudentsIcon /> },
       { to: '/progress', label: t.tabs.progress, icon: <ProgressIcon /> },
       { to: '/group', label: t.tabs.group, icon: <GroupIcon /> },
-      { to: '/more', label: t.tabs.more, icon: <MoreIcon /> },
+      { to: '/more', label: t.tabs.more, icon: <MeIcon /> },
     ];
   }
   return [
@@ -32,6 +32,6 @@ export function navItems(role: Role | null | undefined, t: Dict, openErrors = 0)
     { to: '/hifz', label: t.tabs.hifz, icon: <HifzIcon /> },
     { to: '/progress', label: t.tabs.progress, icon: <ProgressIcon /> },
     { to: '/errors', label: t.tabs.errors, icon: <ErrorsIcon />, badge: openErrors },
-    { to: '/more', label: t.tabs.more, icon: <MoreIcon /> },
+    { to: '/more', label: t.tabs.more, icon: <MeIcon /> },
   ];
 }

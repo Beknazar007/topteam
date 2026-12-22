@@ -34,7 +34,9 @@ describe('i18n (AC-37)', () => {
       // «Прогресс · <имя>» и названия месяцев в кыргызском обиходе — те же слова (student-progress)
       'sprog.titleOf', 'sprog.months[12]', 'plan.button',
       // «✓ 1 · ⏱ 0 · ✗ 3» рядом с «⏱ Дочитать» — только значки и числа (progress-catchup AC-4)
-      'progress.statusLineTiny'];
+      'progress.statusLineTiny',
+      // подпись иконки в карточке ученика (решение 2026-12-22) — то же слово
+      'card.progressShort'];
     const flat = (o: unknown, p = ''): [string, unknown][] =>
       o && typeof o === 'object' && !Array.isArray(o)
         ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => flat(v, p ? `${p}.${k}` : k))
@@ -43,9 +45,9 @@ describe('i18n (AC-37)', () => {
     const same = flat(DICTS.ru).filter(([k, v]) => typeof v !== 'function' && ky[k] === JSON.stringify(v)).map(([k]) => k);
     expect(same.filter((k) => !SAME.includes(k))).toEqual([]);
   });
-  it('вкладки ученика на кыргызском — «Окуу, Жаттоо, Прогресс, Каталар, Дагы»', () => {
+  it('вкладки ученика на кыргызском — «Окуу, Жаттоо, Прогресс, Каталар, Мен»', () => {
     const t = DICTS.ky.tabs;
-    expect([t.reading, t.hifz, t.progress, t.errors, t.more]).toEqual(['Окуу', 'Жаттоо', 'Прогресс', 'Каталар', 'Дагы']);
+    expect([t.reading, t.hifz, t.progress, t.errors, t.more]).toEqual(['Окуу', 'Жаттоо', 'Прогресс', 'Каталар', 'Мен']);
   });
   it('без упоминаний CrossFit (AC-47)', () => {
     for (const d of [DICTS.ru, DICTS.ky]) expect(values(d).join(' ')).not.toMatch(/TopTeam|WOD|\bXP\b|лидерборд|зал\b/);

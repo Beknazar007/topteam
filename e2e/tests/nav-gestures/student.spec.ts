@@ -20,7 +20,7 @@ async function swipe(page: Page, selector: string, x0: number, dx: number) {
 test.describe(`nav-gestures · ${ROLE}`, () => {
   test('свайп вправо — назад по истории; открытый первым экран уходит на «Чтение»', async ({ page }) => {
     await loginAs(page, ROLE, '/');
-    await page.locator('.bottom-nav').getByRole('link', { name: 'Ещё' }).click();
+    await page.locator('.bottom-nav').getByRole('link', { name: 'Я', exact: true }).click();
     await expect(page).toHaveURL(/\/more$/);
     await swipe(page, 'main', 250, -120); // влево — не «назад»
     await expect(page).toHaveURL(/\/more$/);
@@ -34,7 +34,7 @@ test.describe(`nav-gestures · ${ROLE}`, () => {
 
   test('на «Мусхафе» свайп листает, а не уходит назад', async ({ page }) => {
     await loginAs(page, ROLE, '/');
-    await page.locator('.bottom-nav').getByRole('link', { name: 'Ещё' }).click();
+    await page.locator('.bottom-nav').getByRole('link', { name: 'Я', exact: true }).click();
     await page.goto('/mushaf');
     await swipe(page, 'main', 20, 140);
     await expect(page).toHaveURL(/\/mushaf/);

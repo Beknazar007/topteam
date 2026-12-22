@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { Avatar } from '../../components/ui/Avatar';
 import { Chip } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Segmented } from '../../components/ui/Segmented';
 import { Spinner } from '../../components/ui/Spinner';
 import { useGroupPage, useGroupStudents, type GroupPage } from '../../lib/api/group';
 import { fmt, useT } from '../../lib/i18n';
@@ -16,10 +15,13 @@ import { PlanSheet } from '../plan/PlanSheet';
 import { useGroupPlan } from '../../lib/api/plan';
 import type { GroupPlan } from '../../lib/plan';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { IconButton } from '../../components/ui/IconButton';
+import { CalendarIcon, EditIcon, SortIcon } from '../../components/ui/icons';
 
 /**
- * Страница группы на эту неделю (AC-11, group-page): «A — a · B — b» и «Изменить для всех»; у группы ещё нет
- * страницы — большой призыв «Назначить страницу для группы». Ставится один раз на всех, дальше +2 каждую неделю.
+ * Страница группы на эту неделю (AC-11, group-page) — одна строка «A — a · B — b» и чип плана рядом
+ * (решение 2026-12-22: раньше — карточка с двумя большими кнопками, список начинался с середины экрана).
+ * «Изменить для всех» — иконка ✎ в шапке. Страницы ещё нет — большой призыв «Назначить страницу для группы».
  */
 function GroupPageBlock({ gp, onChange, plan }: { gp: GroupPage; onChange: () => void; plan: ReactNode }) {
   const t = useT();
@@ -35,21 +37,22 @@ function GroupPageBlock({ gp, onChange, plan }: { gp: GroupPage; onChange: () =>
     );
   }
   return (
-    <div className="card mb-3 grid gap-2 p-4" data-testid="group-page">
-      <div className="text-[13px] font-bold uppercase tracking-wide text-muted">{t.students.groupPage}</div>
-      <div className="num text-[22px] font-black leading-tight text-gold">{fmt(t.students.groupPages, { a: gp.page_a, b: gp.page_b })}</div>
-      {gp.personal > 0 && <div className="text-[13px] text-muted">{fmt(t.students.personalCount, { n: gp.personal })}</div>}
-      <button type="button" onClick={onChange} className="mt-1 min-h-12 rounded-2xl border border-line bg-surface2 px-4 font-extrabold text-gold" data-testid="change-for-all">
-        {t.students.changeForAll}
-      </button>
-      {plan}
+    <div className="card mb-3 px-3.5 py-2.5" data-testid="group-page">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div className="min-w-0 flex-1">
+          <div className="text-[11.5px] font-bold uppercase tracking-wide text-muted">{t.students.groupPage}</div>
+          <div className="num text-[19px] font-black leading-tight text-gold">{fmt(t.students.groupPages, { a: gp.page_a, b: gp.page_b })}</div>
+        </div>
+        {plan}
+      </div>
+      {gp.personal > 0 && <div className="mt-1 text-[13px] text-muted">{fmt(t.students.personalCount, { n: gp.personal })}</div>}
     </div>
   );
 }
 
 /**
- * Кнопка «План» в блоке страницы группы (student-progress AC-18): есть действующий план — открыть /plan, нет — шторка
- * создания. Под ней — строка о завершённом плане (AC-28).
+ * «План» (student-progress AC-18) — чип с календарём: есть действующий план — «План · название», открывает /plan;
+ * нет — шторка создания. Под ним — строка о завершённом плане (AC-28).
  */
 function PlanButton({ data, onCreate }: { data: GroupPlan | undefined; onCreate: () => void }) {
   const t = useT();
@@ -61,13 +64,16 @@ function PlanButton({ data, onCreate }: { data: GroupPlan | undefined; onCreate:
         type="button"
         disabled={!data}
         onClick={() => (active ? nav('/plan') : onCreate())}
-        className="min-h-12 rounded-2xl border border-line bg-surface2 px-4 font-extrabold disabled:opacity-50"
+        className="inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border border-line bg-surface2 px-3.5 text-[14px] font-extrabold disabled:opacity-50"
         data-testid="plan-button"
       >
-        {active ? `${t.plan.button} · ${data!.plan!.title}` : t.plan.button}
+        <span className="flex-none text-gold">
+          <CalendarIcon />
+        </span>
+        <span className="truncate">{active ? `${t.plan.button} · ${data!.plan!.title}` : t.plan.button}</span>
       </button>
       {data?.plan?.status === 'done' && data.state && (
-        <button type="button" onClick={() => nav('/plan')} className="text-left text-[13px] text-muted underline" data-testid="plan-done">
+        <button type="button" onClick={() => nav('/plan')} className="w-full text-left text-[13px] text-muted underline" data-testid="plan-done">
           {fmt(t.plan.doneLine, { title: data.plan.title, p: data.state.p })}
         </button>
       )}
@@ -147,6 +153,7 @@ export function StudentsPage() {
 
   return (
     <>
+      {/* Действия экрана — иконки в шапке (решение 2026-12-22); «Прогресс группы» — вкладка нижнего меню, отдельной карточки нет */}
       <PageHeader
         title={
           <>
@@ -154,34 +161,31 @@ export function StudentsPage() {
             {q.data ? <span className="num ml-2 text-lg font-bold text-muted">{q.data.length}</span> : null}
           </>
         }
+        right={
+          <div className="flex flex-none items-center gap-2">
+            <button
+              type="button"
+              onClick={() => savePrefs({ studentsSort: sort === 'behind' ? 'name' : 'behind' })}
+              aria-label={`${sort === 'behind' ? t.students.sortBehind : t.students.sortName}. ${t.students.sortChange}`}
+              className="inline-flex h-11 items-center gap-1 rounded-full border border-line bg-surface px-3 text-[13px] font-extrabold"
+              data-testid="students-sort"
+            >
+              <span className="text-gold">
+                <SortIcon />
+              </span>
+              {sort === 'behind' ? t.students.sortBehindShort : t.students.sortName}
+            </button>
+            {gp.data?.assigned && (
+              <IconButton label={t.students.changeForAll} onClick={() => setSheet(true)} testid="change-for-all">
+                <EditIcon />
+              </IconButton>
+            )}
+          </div>
+        }
       />
       {gp.data && (
         <GroupPageBlock gp={gp.data} onChange={() => setSheet(true)} plan={<PlanButton data={plan.data} onCreate={() => setPlanSheet(true)} />} />
       )}
-      <button
-        type="button"
-        onClick={() => nav('/progress')}
-        className="card mb-3 flex min-h-12 w-full items-center gap-3 p-3 text-left"
-        data-testid="progress-button"
-      >
-        <span className="min-w-0 flex-1">
-          <b className="block truncate text-[16px]">{t.progress.title}</b>
-          <span className="block truncate text-[13px] text-muted">{t.progress.subtitle}</span>
-        </span>
-        <span className="flex-none text-2xl font-black text-gold" aria-hidden>
-          ›
-        </span>
-      </button>
-      <div className="mb-3">
-        <Segmented<StudentsSort>
-          value={sort}
-          onChange={(v) => savePrefs({ studentsSort: v })}
-          options={[
-            { value: 'behind', label: t.students.sortBehind },
-            { value: 'name', label: t.students.sortName },
-          ]}
-        />
-      </div>
       {!q.data ? (
         q.isError ? (
           <div className="card text-center">

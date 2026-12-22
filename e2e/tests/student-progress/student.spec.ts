@@ -19,23 +19,16 @@ const weekLabel = (today: string) => `${ddmm(addDays(today, -6))} – ${ddmm(tod
 
 test.describe(`student-progress · ${ROLE}`, () => {
   // ---------- Этап 1: вход ----------
-  test('AC-1: карточка «Мой прогресс» сразу под «Прогрессом группы» (≥ 48px) → /progress/<свой id>', async ({ page }) => {
+  test('AC-1 (изменён 2026-12-22): «Мой прогресс» — иконка в шапке «Недели» рядом с «Прогрессом группы» (≥ 44px) → /progress/<свой id>', async ({ page }) => {
     await loginAs(page, ROLE, '/week');
     const card = page.getByTestId('my-progress-card');
     await expect(card).toBeVisible();
-    await expect(card).toContainText('Мой прогресс');
-    await expect(card).toContainText('Неделя, месяц или свои даты');
-    await expect(card).toContainText('›');
+    await expect(card).toHaveAccessibleName('Мой прогресс');
     const box = (await card.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(48);
+    expect(box.height).toBeGreaterThanOrEqual(44);
     const gp = (await page.getByTestId('progress-card').boundingBox())!;
-    expect(box.y).toBeGreaterThan(gp.y);
-    // Ни одной карточки между «Прогрессом группы» и «Моим прогрессом»
-    const between = await page.locator('.card').evaluateAll(
-      (els, [a, b]) => els.filter((e) => { const y = e.getBoundingClientRect().top; return y > a + 1 && y < b - 1; }).length,
-      [gp.y, box.y] as const,
-    );
-    expect(between).toBe(0);
+    expect(Math.abs(box.y - gp.y)).toBeLessThan(2); // в одном ряду
+    expect(box.x).toBeGreaterThan(gp.x);
     await expectNoHScroll(page);
     await card.click();
     await expect(page).toHaveURL(new RegExp(`/progress/${ME}$`));
@@ -439,7 +432,7 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(page.getByTestId('plan-card')).toHaveCount(0);
   });
 
-  test('AC-29: карточка «План группы» первой, выше «Прогресса группы» (≥ 48px): название, «дата будет позже», «Вы: r из P» → /plan', async ({ page, backend, seed }) => {
+  test('AC-29: карточка «План группы» первой среди карточек «Недели» (≥ 48px): название, «дата будет позже», «Вы: r из P» → /plan', async ({ page, backend, seed }) => {
     await createPlan(backend, seed.g1);
     const pl = await planOf(backend, ROLE, seed.g1);
     const me = pl.state!.students.find((s) => s.me)!;
@@ -451,8 +444,8 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expect(card).toContainText(`Вы: ${me.r} из ${pl.state!.p}`);
     const box = (await card.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(48);
-    expect(box.y).toBeLessThan((await page.getByTestId('progress-card').boundingBox())!.y);
-    const tops = await page.locator('.card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
+    // Иконки прогресса — в шапке (решение 2026-12-22); среди карточек экрана план — первый
+    const tops = await page.locator('main .card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
     expect(Math.min(...tops)).toBeGreaterThanOrEqual(box.y - 1);
     await expectNoHScroll(page);
     await card.click();

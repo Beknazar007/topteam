@@ -12,6 +12,7 @@ import { ChatCard } from './ChatCard';
 import { GroupSettingsCard } from './GroupSettings';
 import { memberActions, sortMembers, type Member, type MemberAction } from './members';
 import { PageHeader } from '../../components/ui/PageHeader';
+import { ActionMenu } from '../../components/ui/ActionMenu';
 
 const membersKey = (gid: string) => ['group-members', gid];
 const settingsKey = (g: Group) => [g.lesson_sun, g.lesson_thu, g.morning_at, g.reps_default].join('|');
@@ -98,31 +99,27 @@ function Members({ group, myRole, myId }: { group: Group; myRole: Role | null; m
         {members.data?.map((m) => {
           const actions = memberActions(myRole, myId, m);
           return (
-            <li key={m.user_id} className="card flex flex-wrap items-center gap-3 p-3" data-testid="member">
+            <li key={m.user_id} className="card flex items-center gap-3 p-3" data-testid="member">
               <Avatar name={m.name} url={m.avatar_url} size={40} />
-              <div className="min-w-0 flex-1 basis-32">
+              <div className="min-w-0 flex-1">
                 <div className="truncate font-bold">
                   {m.name}
                   {m.user_id === myId && <span className="font-normal text-muted"> ({t.group.you})</span>}
                 </div>
                 <div className={`text-[13px] ${m.role === 'student' ? 'text-muted' : 'text-gold'}`}>{t.roles[m.role]}</div>
               </div>
-              {actions.length > 0 && (
-                <div className="flex w-full flex-wrap gap-2">
-                  {actions.map((a) => (
-                    <button
-                      key={a}
-                      disabled={act.isPending}
-                      onClick={() => (a === 'remove' ? setConfirm(m) : act.mutate({ m, action: a }))}
-                      className={`min-h-12 flex-1 basis-36 rounded-2xl border border-line px-3 text-sm font-extrabold disabled:opacity-50 ${
-                        a === 'remove' ? 'bg-surface text-err' : 'bg-surface2 text-text'
-                      }`}
-                    >
-                      {label[a]}
-                    </button>
-                  ))}
-                </div>
-              )}
+              {/* Роль и удаление — в «⋯» (решение 2026-12-22): раньше две большие кнопки в каждой строке */}
+              <ActionMenu
+                label={fmt(t.group.memberActions, { name: m.name })}
+                title={m.name}
+                testid="member-menu"
+                actions={actions.map((a) => ({
+                  label: label[a],
+                  danger: a === 'remove',
+                  disabled: act.isPending,
+                  onSelect: () => (a === 'remove' ? setConfirm(m) : act.mutate({ m, action: a })),
+                }))}
+              />
             </li>
           );
         })}

@@ -20,6 +20,8 @@ import { GoalStatusChip } from './GoalRow';
 import { GoalEditSheet } from './GoalEditSheet';
 import { dueText } from './goal-text';
 import { BackButton } from '../../components/ui/PageHeader';
+import { IconButton } from '../../components/ui/IconButton';
+import { EditIcon } from '../../components/ui/icons';
 
 const Arrow = ({ dir }: { dir: 'l' | 'r' }) => (
   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -99,7 +101,7 @@ export function GoalPage() {
   };
 
   const navBtn = 'flex h-12 w-12 flex-none items-center justify-center rounded-2xl border border-line bg-surface text-text active:scale-95 disabled:opacity-35';
-  const big = 'min-h-[54px] flex-1 basis-36 rounded-2xl px-3 text-base font-extrabold disabled:opacity-50';
+  const big = 'min-h-12 flex-1 basis-36 rounded-2xl px-3 text-base font-extrabold disabled:opacity-50';
 
   return (
     <>
@@ -116,6 +118,12 @@ export function GoalPage() {
             {g.surah_name} · <span className="whitespace-nowrap">{fmt(t.hifz.ayahs, { a: g.ayah_from, b: g.ayah_to })}</span>
           </h1>
           <GoalStatusChip status={g.status} />
+          {/* «Изменить» — иконкой ✎ в строке заголовка (решение 2026-12-22) */}
+          {canEdit && group && (
+            <IconButton label={t.hifz.edit} onClick={() => setEdit(true)} testid="goal-edit-btn" className="-mr-1 -mt-1">
+              <EditIcon />
+            </IconButton>
+          )}
         </div>
         <div className="num mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
           <span>{dueText(t, g.due_date)}</span>
@@ -128,7 +136,7 @@ export function GoalPage() {
             <p className="mt-0.5 whitespace-pre-wrap text-[15px] [overflow-wrap:anywhere]">{g.ustaz_note}</p>
           </div>
         )}
-        {(canEdit || (!staff && mine && !closed)) && (
+        {!staff && mine && !closed && (
           <div className="mt-3 flex flex-wrap gap-2">
             {!staff && mine && !closed && (
               <button
@@ -141,11 +149,7 @@ export function GoalPage() {
                 {g.status === 'ready' ? t.hifz.notReady : t.hifz.ready}
               </button>
             )}
-            {canEdit && group && (
-              <button type="button" onClick={() => setEdit(true)} className={`${big} border border-line bg-surface text-gold`} data-testid="goal-edit-btn">
-                {t.hifz.edit}
-              </button>
-            )}
+
           </div>
         )}
       </div>

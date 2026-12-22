@@ -6,13 +6,10 @@ import { NP, ST, openCurrent, openPrev, progressOf, rowOf, seedPrevPart } from '
 const ROLE = 'ustaz' as const;
 
 test.describe(`group-progress · ${ROLE}`, () => {
-  test('GP-2: кнопка «Прогресс группы» под страницей группы на «Ученики» (≥ 48px) → /progress; вкладка «Прогресс» в меню', async ({ page }) => {
+  test('GP-2 (изменён 2026-12-22): на «Учениках» отдельной кнопки «Прогресс группы» нет — вход вкладкой «Прогресс» в меню', async ({ page }) => {
     await loginAs(page, ROLE, '/students');
-    const btn = page.getByTestId('progress-button');
-    await expect(btn).toBeVisible();
-    await expect(btn).toContainText('Прогресс группы');
-    expect((await btn.boundingBox())!.height).toBeGreaterThanOrEqual(48);
-    expect((await btn.boundingBox())!.y).toBeGreaterThan((await page.getByTestId('group-page').boundingBox())!.y);
+    await expect(page.getByTestId('progress-button')).toHaveCount(0);
+    const btn = page.getByRole('navigation').last().getByRole('link', { name: /Прогресс/ });
     await btn.click();
     await expect(page).toHaveURL(/\/progress$/);
     await expect(page.getByTestId('progress-row')).toHaveCount(2);
@@ -24,7 +21,7 @@ test.describe(`group-progress · ${ROLE}`, () => {
     // «Назад» нет: у устаза «Прогресс» — вкладка меню вместо «Мусхафа»
     await expect(page.getByTestId('progress-back')).toHaveCount(0);
     const nav = page.getByRole('navigation').last();
-    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Ещё']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
+    for (const tab of ['Ученики', 'Прогресс', 'Группа', 'Я']) await expect(nav.getByRole('link', { name: new RegExp(tab) })).toBeVisible();
     await expect(nav.getByRole('link', { name: /Мусхаф/ })).toHaveCount(0);
     await nav.getByRole('link', { name: /Ученики/ }).click();
     await expect(page).toHaveURL(/\/students$/);
@@ -90,7 +87,7 @@ test.describe(`group-progress · ${ROLE}`, () => {
     await loginAs(page, ROLE, '/progress');
     await expect(page.getByTestId('progress-row')).toHaveCount(2);
     await switchUser(page, 'owner', '/students');
-    await page.getByTestId('progress-button').click();
+    await page.getByRole('navigation').last().getByRole('link', { name: /Прогресс/ }).click();
     await expect(page).toHaveURL(/\/progress$/);
     await expect(page.getByTestId('progress-row')).toHaveCount(2);
     expect((await progressOf(backend, 'owner', seed.g1)).staff).toBe(true);
@@ -110,7 +107,7 @@ test.describe(`group-progress · ${ROLE} · Ночь`, () => {
   test.use({ theme: 'night' });
   test('GP-3: тема «Ночь», 390px — без горизонтального скролла', async ({ page }) => {
     await loginAs(page, ROLE, '/students');
-    await page.getByTestId('progress-button').click();
+    await page.getByRole('navigation').last().getByRole('link', { name: /Прогресс/ }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
     await expect(page.getByTestId('progress-row')).toHaveCount(2);
     await expectNoHScroll(page);
