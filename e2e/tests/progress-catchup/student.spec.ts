@@ -699,7 +699,6 @@ test.describe(`progress-catchup · ${ROLE} · строка «Долг»`, () => 
     const w = await seedPast(backend, seed.g1);
     await loginAs(page, ROLE, '/');
     const toggle = page.getByTestId('parts-toggle');
-    await expect(toggle).toContainText('Стр. 64');
     // Свайп пальцем: touchstart → touchend по листу со сдвигом dx (как на экране «Мусхаф»)
     const swipe = async (dx: number) => {
       await page.getByTestId('reading-sheet').evaluate((el, d) => {
@@ -708,6 +707,13 @@ test.describe(`progress-catchup · ${ROLE} · строка «Долг»`, () => 
         el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [mk(200 + d)] }));
       }, dx);
     };
+    // В части B «Чтение» открывается на B (стр. 65) — свайп влево ведёт на A этой же недели, без смены адреса
+    if (seed.part === 'B') {
+      await expect(toggle).toContainText('Стр. 65');
+      await swipe(-120);
+      await expect(page).not.toHaveURL(/week=/);
+    }
+    await expect(toggle).toContainText('Стр. 64');
     await swipe(-120);
     await expect(page).toHaveURL(new RegExp(`week=${w.w1}&part=B`));
     await expect(toggle).toContainText('Стр. 63');

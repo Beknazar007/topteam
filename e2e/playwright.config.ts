@@ -1,3 +1,4 @@
+import './stand/clock'; // первым: общее «сейчас» стенда для сида и воркеров (hub #18)
 import { defineConfig, devices } from '@playwright/test';
 import { ANON_KEY, API_URL, WEB_PORT, WEB_URL } from './stand/env';
 

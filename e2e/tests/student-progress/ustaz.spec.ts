@@ -142,9 +142,10 @@ test.describe(`student-progress · ${ROLE}`, () => {
     await expectRpcError(backend, ROLE, 'create_group_plan', { ...base, p_start: addDays(c.week, -63) }, 'invalid_week');
     await expectRpcError(backend, ROLE, 'create_group_plan', { ...base, p_page: 605 }, 'invalid_page');
     await expectRpcError(backend, ROLE, 'create_group_plan', { ...base, p_page: 0 }, 'invalid_page');
-    // «До этой даты нет ни одного урока»: дата раньше ближайшего урока сдачи
+    // «До этой даты нет ни одного урока»: дата раньше первого урока плана. Сервер считает уроки с недели старта плана,
+    // в том числе уже прошедший сегодня (часть A этой недели), а не только будущие
     const [{ next }] = await backend.sql<{ next: string }>(
-      `select to_char(bishkek_date(min(e)), 'YYYY-MM-DD') next from (select hifz_part_end($1, hifz_week_at($1, now()), p) e from (values ('A'), ('B')) v(p)) x where e > now()`,
+      `select to_char(bishkek_date(hifz_part_end($1, hifz_week_at($1, now()), 'A')), 'YYYY-MM-DD') next`,
       [seed.g1],
     );
     if (next > addDays(c.today, 1)) await expectRpcError(backend, ROLE, 'create_group_plan', { ...base, p_due: addDays(c.today, 1) }, 'invalid_due');
