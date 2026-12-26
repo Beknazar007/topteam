@@ -5,13 +5,22 @@
 // Отчёты уходят с parse_mode: HTML — только так упоминание <a href="tg://user?id=…"> присылает ученику уведомление
 // (CR-13). Поэтому каждое имя экранируется: имя «<b>Ali</b>» выводится как текст и не ломает разметку.
 // Ответы на команды привязки — простым текстом (без parse_mode), экранировать там нечего.
-// Отчёт 23:59 и урочное сообщение — один список «Имя — x/цель», сверху прочитавшие меньше всех, внизу больше всех,
+// Отчёт 23:59 и урочное сообщение — один список «Имя — x/цель» (в 23:59 ещё «· жалпы n/цель части», 2026-12-24), сверху прочитавшие меньше всех, внизу больше всех,
 // без деления на «выполнили / не выполнили», без похвалы и совета (решение человека 2026-12-21: на уроке видно,
 // кто сколько прочитал до урока). Не дошедшие до цели — с упоминанием. Отчёт плана — по-прежнему только имена.
 // После списка отчёта 23:59 — блок дочитавших прошлые недели (progress-catchup AC-22…AC-24): похвала одной строкой и
 // «⏱ Өткөн апталарды бүтүргөндөр: Имя (63, 65-бет), …» — без упоминаний, чисел и дат. Нет дочитавших — блока нет.
 
-export type ChatPerson = { user_id?: string; name: string; tg_id?: number | string | null; read?: number; target?: number };
+export type ChatPerson = {
+  user_id?: string;
+  name: string;
+  tg_id?: number | string | null;
+  read?: number;
+  target?: number;
+  /** Отчёт 23:59: прочтений за всю текущую часть и цель части (миграция 032). Нет — строка как раньше. */
+  part_read?: number;
+  part_target?: number;
+};
 /** Дочитал прошлые недели с прошлого отчёта 23:59 (AC-22): страницы — по возрастанию недели, как пришли из БД. */
 export type CaughtUp = { user_id?: string; name: string; pages: number[] };
 export type DailyPayload = {
@@ -146,9 +155,12 @@ export function caughtEntry(c: CaughtUp): string {
   return `${escapeHtml(c.name)} (${pages.join(', ')}-бет)`;
 }
 
-/** «Имя — x/цель»; без чисел в payload — только имя. */
+// ⚠ ТРЕБУЕТ ПРОВЕРКИ УСТАЗОМ: слово «жалпы» (всего за часть) в отчёте 23:59 — решение человека 2026-12-24, перевод developer
+const partTotal = (x: ChatPerson) => (x.part_read == null || x.part_target == null ? '' : ` · жалпы ${x.part_read}/${x.part_target}`);
+
+/** «Имя — x/цель» (в 23:59 — «Имя — сегодня/норма · жалпы за часть/цель»); без чисел в payload — только имя. */
 const withCount = (x: ChatPerson, label: string) =>
-  x.read == null || x.target == null ? label : `${label} — ${x.read}/${x.target}`;
+  x.read == null || x.target == null ? label : `${label} — ${x.read}/${x.target}${partTotal(x)}`;
 
 type Row = { p: ChatPerson; missed: boolean };
 

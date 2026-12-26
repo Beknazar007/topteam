@@ -1933,6 +1933,11 @@ console.log('\n===== Этап 8: отчёт по чтению в Telegram-гру
   ok('CR-8: часть набрана → норма 0 → выполнил', p1.done.find((x) => x.name === 's3').target === 0);
   ok('CR-8: отменённое и повторения фрагмента не считаются (7 из 8)', p1.missed.find((x) => x.name === 's5').read === 7 && p1.missed.find((x) => x.name === 's5').target === 8);
   ok('CR-12: прочтения, пришедшие после 23:59, не считаются', p1.missed.find((x) => x.name === 's6').read === 0);
+  // Миграция 032 (решение 2026-12-24): рядом с нормой дня — прочитано за всю часть и цель части
+  const pt = (n) => [...p1.done, ...p1.missed].find((x) => x.name === n);
+  ok(`032: за часть — s1 12/30 (${pt('s1').part_read}/${pt('s1').part_target}), s3 20/20, s5 7/30 без отменённого, s6 0/30 без пришедших после 23:59`,
+    pt('s1').part_read === 12 && pt('s1').part_target === 30 && pt('s3').part_read === 20 && pt('s3').part_target === 20
+    && pt('s5').part_read === 7 && pt('s5').part_target === 30 && pt('s6').part_read === 0);
   ok('CR-13: у не выполнивших есть tg_id для упоминания', Number(p1.missed.find((x) => x.name === 's4').tg_id) === TGc.s4 && p1.done.every((x) => !('tg_id' in x)));
   ok('CR-25, CR-26, решение 10: off (без напоминаний) есть; own, ust, gone, nop — нет',
     [...p1.done, ...p1.missed].every((x) => !['own', 'ust', 'gone', 'nop'].includes(x.name)) && p1.done.some((x) => x.name === 'off'));
@@ -1947,7 +1952,7 @@ console.log('\n===== Этап 8: отчёт по чтению в Telegram-гру
   ok('CR-15: дубль упирается в unique (gym_id, kind, ref)', dup instanceof Error && /unique|duplicate/.test(dup.message));
   // progress-catchup AC-22: + caught_up (дочитавшие прошлые недели), здесь пустой
   const KEYS_D = ['kind', 'date', 'dow', 'total', 'done', 'missed', 'caught_up'];
-  const ITEM = ['user_id', 'name', 'tg_id', 'read', 'target'];
+  const ITEM = ['user_id', 'name', 'tg_id', 'read', 'target', 'part_read', 'part_target']; // + за часть (миграция 032)
   ok('CR-16: payload daily — только нужные ключи, без фрагментов',
     Object.keys(p1).sort().join() === [...KEYS_D].sort().join() && [...p1.done, ...p1.missed].every((x) => Object.keys(x).every((k) => ITEM.includes(k))));
 

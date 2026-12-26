@@ -62,6 +62,15 @@ describe('chat-report-texts', () => {
     ]);
   });
 
+  it('23:59: рядом с нормой дня — сколько прочитано за всю часть от цели («· жалпы n/цель», решение 2026-12-24)', () => {
+    const W = (name: string, read: number, part: number, tg = 0) => ({ ...R(name, read, tg), part_read: part, part_target: 30 });
+    const m = renderChatReport(daily({ done: [W('Адилет', 6, 22)], missed: [W('Азамат', 2, 9, 111)], total: 2 }))[0];
+    expect(m.split('\n').slice(2)).toEqual([`${a(111, 'Азамат')} — 2/6 · жалпы 9/30`, 'Адилет — 6/6 · жалпы 22/30']);
+    // Старые строки журнала без полей части — как раньше; урочное сообщение «жалпы» не добавляет
+    expect(renderChatReport(daily({ done: [R('Адилет', 6)], missed: [], total: 1 }))[0]).not.toContain('жалпы');
+    expect(renderChatReport(lesson())[0]).not.toContain('жалпы');
+  });
+
   it('нет деления на два списка, похвалы и совета — ни в 23:59, ни на уроке, ни когда выполнили все', () => {
     const all = [
       ...renderChatReport(daily()),
